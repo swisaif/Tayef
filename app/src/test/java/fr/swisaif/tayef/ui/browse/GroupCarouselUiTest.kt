@@ -3,6 +3,7 @@ package fr.swisaif.tayef.ui.browse
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +24,7 @@ import androidx.tv.material3.Button
 import androidx.tv.material3.Text
 import fr.swisaif.tayef.domain.catalog.GroupId
 import fr.swisaif.tayef.domain.catalog.Shortcut
+import fr.swisaif.tayef.ui.common.LocalReducedMotion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -47,8 +49,8 @@ class GroupCarouselUiTest {
     private val opened = mutableListOf<GroupId>()
     private var searches = 0
 
-    private fun start() {
-        rule.setContent {
+    private fun start(reducedMotion: Boolean = false) {
+        rule.setContent { CompositionLocalProvider(LocalReducedMotion provides reducedMotion) {
             var open by remember { mutableStateOf<GroupId?>(null) }
             val carouselFocus = remember { FocusRequester() }
             val searchFocus = remember { FocusRequester() }
@@ -70,7 +72,7 @@ class GroupCarouselUiTest {
                     LaunchedEffect(Unit) { searchFocus.requestFocus() }
                 }
             }
-        }
+        } }
         rule.waitForIdle()
     }
 
@@ -121,5 +123,16 @@ class GroupCarouselUiTest {
         rule.waitForIdle()
 
         assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun `with animations removed the carousel still navigates and opens instantly`() {
+        start(reducedMotion = true)
+
+        press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+
+        assertEquals(listOf(GroupId.SERIES_ARABIC), opened)
+        assertEquals(0, searches)
     }
 }

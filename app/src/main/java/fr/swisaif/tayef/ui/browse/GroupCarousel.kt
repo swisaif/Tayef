@@ -64,6 +64,7 @@ import fr.swisaif.tayef.domain.catalog.CircularCarousel
 import fr.swisaif.tayef.domain.catalog.GroupId
 import fr.swisaif.tayef.domain.catalog.Shortcut
 import fr.swisaif.tayef.ui.common.LocalNavigationSound
+import fr.swisaif.tayef.ui.common.LocalReducedMotion
 import fr.swisaif.tayef.ui.theme.AppColors
 import fr.swisaif.tayef.ui.theme.Design
 import fr.swisaif.tayef.ui.theme.TayefType
@@ -145,8 +146,13 @@ fun GroupCarousel(
         val slide = remember { Animatable(0f) }
         var previous by remember { mutableStateOf(index) }
         val step = with(LocalDensity.current) { (SideWidth + CardGap).toPx() }
+        val reducedMotion = LocalReducedMotion.current
         LaunchedEffect(index) {
-            if (index == previous || size < 2) return@LaunchedEffect
+            // Animations réduites (ticket #14) : changement de carte immédiat, sans glissement.
+            if (index == previous || size < 2 || reducedMotion) {
+                previous = index
+                return@LaunchedEffect
+            }
             val forward = index == CircularCarousel.next(previous, size)
             previous = index
             val direction = (if (forward) 1f else -1f) * (if (rtl) -1f else 1f)
@@ -178,10 +184,11 @@ fun GroupCarousel(
 @Composable
 private fun GroupCard(label: String, image: String?, center: Boolean, focused: Boolean) {
     val shape = RoundedCornerShape(Design.RadiusLarge)
-    val spec = tween<Dp>(AnimationMs, easing = FastOutSlowInEasing)
+    val duration = if (LocalReducedMotion.current) 0 else AnimationMs
+    val spec = tween<Dp>(duration, easing = FastOutSlowInEasing)
     val width by animateDpAsState(if (center) CenterWidth else SideWidth, spec, label = "groupCardWidth")
     val height by animateDpAsState(if (center) CenterHeight else SideHeight, spec, label = "groupCardHeight")
-    val alpha by animateFloatAsState(if (center) 1f else 0.6f, tween(AnimationMs), label = "groupCardAlpha")
+    val alpha by animateFloatAsState(if (center) 1f else 0.6f, tween(duration), label = "groupCardAlpha")
     Box(
         Modifier
             .width(width)
