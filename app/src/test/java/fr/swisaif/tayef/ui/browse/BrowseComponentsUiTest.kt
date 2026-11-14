@@ -68,10 +68,10 @@ class BrowseComponentsUiTest {
             }
         }
 
-        compose.onNodeWithText("Séries").assertIsDisplayed()
+        compose.onNodeWithText("Dernières séries").assertIsDisplayed()
         compose.onNodeWithText("Aflem 3arabi / أفلام عربية").assertIsDisplayed()
         compose.onNodeWithText("Autres catégories").assertIsDisplayed()
-        compose.onNodeWithText("Séries").performClick()
+        compose.onNodeWithText("Dernières séries").performClick()
         compose.onNodeWithText("Autres catégories").performClick()
 
         assertEquals(listOf(GroupId.SERIES, GroupId.OTHER_MOVIES), chosen)

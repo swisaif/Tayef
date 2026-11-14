@@ -59,6 +59,9 @@ class BrowseViewModelTest {
     private val retried = mutableListOf<ContentType>()
 
     private companion object {
+        /** « Dernières séries » et les deux groupes de films, sans les groupes thématiques de séries. */
+        val MAIN_GROUPS = setOf(GroupId.SERIES, GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES)
+
         /** Secondes Unix plausibles : une date d'ajout trop ancienne serait rejetée comme invalide. */
         const val BASE = 1_700_000_000L
     }
@@ -144,7 +147,9 @@ class BrowseViewModelTest {
         val vm = viewModel(synced(), BrowseFamily.VIDEO, ContentType.MOVIE)
 
         val state = vm.state.value
-        assertEquals(listOf(GroupId.SERIES, GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES), state.shortcuts.map { it.id })
+        // Les groupes thématiques de séries (ticket #5, testés dans SeriesGroupsTest) s'intercalent après « Dernières séries ».
+        assertEquals(listOf(GroupId.SERIES, GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES), state.shortcuts.map { it.id }.filter { it in MAIN_GROUPS })
+        assertEquals(GroupId.SERIES, state.shortcuts.first().id)
         assertEquals(GroupId.ARABIC_MOVIES, state.selection.group)
         assertEquals("films arabes, ajouts récents en premier", listOf("202", "201"), vm.ids())
         assertEquals(2, vm.total.value)
@@ -227,7 +232,7 @@ class BrowseViewModelTest {
         ContentType.entries.forEach { repo.refresh(it) }
         val vm = viewModel(repo, BrowseFamily.VIDEO, ContentType.MOVIE)
 
-        assertEquals(listOf(GroupId.SERIES, GroupId.OTHER_MOVIES), vm.state.value.shortcuts.map { it.id })
+        assertEquals(listOf(GroupId.SERIES, GroupId.OTHER_MOVIES), vm.state.value.shortcuts.map { it.id }.filter { it in MAIN_GROUPS })
         assertEquals(GroupId.OTHER_MOVIES, vm.state.value.selection.group)
         assertEquals(listOf("204", "203"), vm.ids())
     }
@@ -297,9 +302,3 @@ class BrowseViewModelTest {
         assertEquals(emptyList<String>(), BrowseViewModel.pathOf(BrowseSelection()))
     }
 }
-
-
-
-
-
-
