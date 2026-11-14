@@ -19,6 +19,7 @@ import fr.swisaif.tayef.testutil.FakeXtreamServer
 import fr.swisaif.tayef.testutil.Fixtures
 import fr.swisaif.tayef.testutil.InMemoryCatalogStore
 import fr.swisaif.tayef.testutil.InMemorySnapshotStore
+import fr.swisaif.tayef.testutil.ViewModelTracker
 import fr.swisaif.tayef.testutil.XtreamFixtures
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +66,8 @@ class BrowseViewModelTest {
         const val BASE = 1_700_000_000L
     }
 
+    private val viewModels = ViewModelTracker()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -72,6 +75,7 @@ class BrowseViewModelTest {
 
     @After
     fun tearDown() {
+        viewModels.closeAll()
         scope.cancel()
         Dispatchers.resetMain()
     }
@@ -133,7 +137,7 @@ class BrowseViewModelTest {
         group: String? = null,
         favorites: MutableStateFlow<List<FavoriteItem>> = MutableStateFlow(emptyList()),
         sync: MutableStateFlow<SyncState> = MutableStateFlow(SyncState()),
-    ) = BrowseViewModel(
+    ) = viewModels.track(BrowseViewModel(
         repository = repository,
         sessionState = SessionStateManager(InMemorySnapshotStore(), clock, scope),
         favoriteItems = favorites,
@@ -143,7 +147,7 @@ class BrowseViewModelTest {
         family = family,
         initialType = type,
         initialGroupKey = group,
-    ).loaded()
+    )).loaded()
 
     private suspend fun BrowseViewModel.ids() = items.asSnapshot().map { it.id }
 
@@ -298,7 +302,7 @@ class BrowseViewModelTest {
     fun `the session context carries the group and the filters in a restorable path`() = runBlocking<Unit> {
         val repo = synced()
         val sessions = SessionStateManager(InMemorySnapshotStore(), clock, scope)
-        val vm = BrowseViewModel(repo, sessions, MutableStateFlow(emptyList()), flowOf(emptyList()), MutableStateFlow(SyncState()), { }, BrowseFamily.SERIES, ContentType.SERIES, null).loaded()
+        val vm = viewModels.track(BrowseViewModel(repo, sessions, MutableStateFlow(emptyList()), flowOf(emptyList()), MutableStateFlow(SyncState()), { }, BrowseFamily.SERIES, ContentType.SERIES, null)).loaded()
         val netflix = vm.state.value.group!!.optionsOf(FilterDimension.PLATFORM).single { it.key == FilterKey.PLATFORM_NETFLIX }
         vm.toggleOption(netflix)
 

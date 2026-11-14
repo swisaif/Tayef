@@ -12,6 +12,7 @@ import fr.swisaif.tayef.testutil.FakeXtreamServer
 import fr.swisaif.tayef.testutil.Fixtures
 import fr.swisaif.tayef.testutil.InMemoryCatalogStore
 import fr.swisaif.tayef.testutil.InMemorySnapshotStore
+import fr.swisaif.tayef.testutil.ViewModelTracker
 import fr.swisaif.tayef.testutil.XtreamFixtures
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +54,8 @@ class BrowseViewModelCoversTest {
     private val clock = FakeClock()
     private val scope = CoroutineScope(SupervisorJob())
 
+    private val viewModels = ViewModelTracker()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -60,6 +63,7 @@ class BrowseViewModelCoversTest {
 
     @After
     fun tearDown() {
+        viewModels.closeAll()
         scope.cancel()
         Dispatchers.resetMain()
     }
@@ -105,7 +109,7 @@ class BrowseViewModelCoversTest {
         return repo
     }
 
-    private fun viewModel(repository: XtreamRepository, family: BrowseFamily, type: ContentType) = BrowseViewModel(
+    private fun viewModel(repository: XtreamRepository, family: BrowseFamily, type: ContentType) = viewModels.track(BrowseViewModel(
         repository = repository,
         sessionState = SessionStateManager(InMemorySnapshotStore(), clock, scope),
         favoriteItems = MutableStateFlow(emptyList()),
@@ -115,7 +119,7 @@ class BrowseViewModelCoversTest {
         family = family,
         initialType = type,
         initialGroupKey = null,
-    )
+    ))
 
     /**
      * Les groupes se calculent hors du thread principal (`Dispatchers.Default`) et les visuels sont publiés **après** eux :
