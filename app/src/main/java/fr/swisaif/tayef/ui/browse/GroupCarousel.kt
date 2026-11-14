@@ -90,6 +90,8 @@ fun GroupCarousel(
         mutableStateOf(shortcuts.indexOfFirst { it.id == current }.coerceAtLeast(0))
     }
     var focused by remember { mutableStateOf(false) }
+    // Appui d'OK commencé sur le carrousel : seul son relâchement ouvre le groupe (un relâchement venu d'ailleurs est ignoré).
+    var okPressed by remember { mutableStateOf(false) }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val centerLabel = stringResource(groupLabelRes(shortcuts[index].id))
 
@@ -106,6 +108,18 @@ fun GroupCarousel(
             .focusRequester(focusRequester)
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { event ->
+                // OK s'ouvre au **relâchement** (ticket #28) : ouvrir à l'appui faisait disparaître le carrousel, et le
+                // relâchement de la même touche cliquait le bouton qui recevait le focus (« Rechercher »).
+                if (event.key in OkKeys) {
+                    when (event.type) {
+                        KeyEventType.KeyDown -> if (event.nativeKeyEvent.repeatCount == 0) okPressed = true
+                        KeyEventType.KeyUp -> if (okPressed) {
+                            okPressed = false
+                            onOpen(shortcuts[index].id)
+                        }
+                    }
+                    return@onPreviewKeyEvent true
+                }
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key) {
                     Key.DirectionRight -> {
@@ -114,11 +128,6 @@ fun GroupCarousel(
                     }
                     Key.DirectionLeft -> {
                         index = if (rtl) CircularCarousel.next(index, size) else CircularCarousel.previous(index, size)
-                        true
-                    }
-                    // Appui court seulement : une répétition d'OK maintenu n'ouvre rien une seconde fois.
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                        if (event.nativeKeyEvent.repeatCount == 0) onOpen(shortcuts[index].id)
                         true
                     }
                     else -> false
@@ -205,6 +214,8 @@ private fun GroupCard(label: String, image: String?, center: Boolean, focused: B
         )
     }
 }
+
+private val OkKeys = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
 
 const val GROUP_CAROUSEL_TAG = "group_carousel"
 private const val TAG = GROUP_CAROUSEL_TAG
