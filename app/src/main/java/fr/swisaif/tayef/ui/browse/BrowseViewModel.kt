@@ -7,6 +7,7 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import fr.swisaif.tayef.data.CatalogItem
 import fr.swisaif.tayef.data.CatalogQuery
+import fr.swisaif.tayef.data.CategoryScope
 import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.data.FavoriteItem
 import fr.swisaif.tayef.data.XtreamRepository
@@ -18,6 +19,7 @@ import fr.swisaif.tayef.domain.catalog.BrowseFamily
 import fr.swisaif.tayef.domain.catalog.BrowseQueries
 import fr.swisaif.tayef.domain.catalog.BrowseSelection
 import fr.swisaif.tayef.domain.catalog.CatalogLayoutBuilder
+import fr.swisaif.tayef.domain.catalog.CategoryCover
 import fr.swisaif.tayef.domain.catalog.FilterDimension
 import fr.swisaif.tayef.domain.catalog.FilterOption
 import fr.swisaif.tayef.domain.catalog.GroupId
@@ -29,9 +31,10 @@ import fr.swisaif.tayef.domain.refresh.SyncState
 import fr.swisaif.tayef.domain.session.ScrollPosition
 import fr.swisaif.tayef.domain.session.SessionSnapshot
 import fr.swisaif.tayef.domain.session.SessionStateManager
+import fr.swisaif.tayef.domain.watchnext.PosterUriPolicy
 import fr.swisaif.tayef.ui.live.ChannelEpg
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -96,6 +99,19 @@ class BrowseViewModel(
     private val layoutsFlow = MutableStateFlow<Map<ContentType, SectionLayout>>(emptyMap())
 
     private val _total = MutableStateFlow(0)
+
+    /**
+     * Carrousel des grands groupes (ticket #4) affiché à la place des contenus : à l'ouverture d'une section depuis
+     * l'Accueil (aucun groupe imposé, aucun contexte restauré). OK sur une carte ouvre ses contenus ([openGroup]) ; Retour
+     * depuis les contenus revient au carrousel ([showGroups]), sur la même carte.
+     */
+    private val _groupsMode = MutableStateFlow(initialGroupKey == null)
+    val groupsMode: StateFlow<Boolean> = _groupsMode.asStateFlow()
+
+    private val _groupCovers = MutableStateFlow<Map<GroupId, String>>(emptyMap())
+
+    /** Image représentative de chaque groupe (miniature de catégorie existante), absente = illustration locale. */
+    val groupCovers: StateFlow<Map<GroupId, String>> = _groupCovers.asStateFlow()
 
     /** Nombre de contenus du groupe et des filtres courants (lu une fois par chargement, jamais en parcourant la liste). */
     val total: StateFlow<Int> = _total.asStateFlow()
@@ -213,10 +229,27 @@ class BrowseViewModel(
                 }
             }
             layoutsFlow.value = layouts
+            loadGroupCovers(layouts)
             val syncing = !(attempt { repository.isComplete(shown) }.getOrDefault(true))
             val error = failure?.takeIf { layouts[shown] == null }?.toUserMessage()
             publish(loading = false, error = error, syncing = syncing)
         }
+    }
+
+    /**
+     * Images des cartes du carrousel : pour un groupe limité à des catégories du serveur, la meilleure miniature déjà en
+     * base ([CategoryCover], une requête indexée par catégorie, sans réseau). Les groupes « tout sauf » gardent
+     * l'illustration locale : on ne parcourt pas tout le catalogue pour une image.
+     */
+    private suspend fun loadGroupCovers(layouts: Map<ContentType, SectionLayout>) {
+        val covers = HashMap<GroupId, String>()
+        for (shortcut in BrowseQueries.shortcuts(family, layouts)) {
+            val ids = (shortcut.spec?.scope as? CategoryScope.Only)?.ids ?: continue
+            if (ids.isEmpty()) continue
+            val candidates = attempt { repository.categoryCovers(shortcut.id.type, ids) }.getOrDefault(emptyMap())
+            CategoryCover.bestOf(ids, candidates)?.image?.let { PosterUriPolicy.sanitize(it) }?.let { covers[shortcut.id] = it }
+        }
+        _groupCovers.value = covers
     }
 
     /** Recalcule l'état affiché depuis la sélection et les groupes : groupe valide, filtres existants. */
@@ -274,6 +307,17 @@ class BrowseViewModel(
         publish()
         // Une section affichée pour la première fois : sa première actualisation démarre ici, pas avant.
         if (needsLoad) loadLayouts(initial = false)
+    }
+
+    /** OK sur une carte du carrousel : ses contenus s'affichent directement. */
+    fun openGroup(group: GroupId) {
+        select(group)
+        _groupsMode.value = false
+    }
+
+    /** Retour depuis les contenus : le carrousel revient, centré sur le groupe ouvert. */
+    fun showGroups() {
+        _groupsMode.value = true
     }
 
     fun toggleOption(option: FilterOption) = changeFilters { it.toggle(option) }
