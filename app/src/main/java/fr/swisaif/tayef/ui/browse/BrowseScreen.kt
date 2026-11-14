@@ -1,5 +1,6 @@
 package fr.swisaif.tayef.ui.browse
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +21,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +62,7 @@ import fr.swisaif.tayef.data.attempt
 import fr.swisaif.tayef.data.ratingLabel
 import fr.swisaif.tayef.domain.catalog.BrowseFamily
 import fr.swisaif.tayef.domain.catalog.GroupId
+import fr.swisaif.tayef.domain.catalog.ImagePrefetchWindow
 import fr.swisaif.tayef.domain.catalog.Subset
 import fr.swisaif.tayef.domain.history.WatchHistory
 import fr.swisaif.tayef.domain.refresh.RefreshReason
@@ -72,6 +73,7 @@ import fr.swisaif.tayef.ui.common.FavoriteBadge
 import fr.swisaif.tayef.ui.common.RemoteImage
 import fr.swisaif.tayef.ui.common.addedLabel
 import fr.swisaif.tayef.ui.common.catalogIndicator
+import fr.swisaif.tayef.ui.common.rememberImagePrefetcher
 import fr.swisaif.tayef.ui.common.requestFocusWhenReady
 import fr.swisaif.tayef.ui.common.safeFocusRestorer
 import fr.swisaif.tayef.ui.design.Breadcrumb
@@ -89,9 +91,10 @@ import fr.swisaif.tayef.ui.navigation.PlayAction
 import fr.swisaif.tayef.ui.theme.AppColors
 import fr.swisaif.tayef.ui.theme.Design
 import fr.swisaif.tayef.ui.theme.TayefType
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -396,6 +399,21 @@ private fun PosterGrid(
     LaunchedEffect(gridState) {
         snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
             .collect { (index, offset) -> vm.onScrolled(index, offset) }
+    }
+    // Ticket #11 : affiches de la portion suivante, dans le sens du défilement, parmi les pages déjà chargées (peek :
+    // jamais de chargement de page déclenché ici, aucune seconde pagination).
+    val prefetcher = rememberImagePrefetcher()
+    LaunchedEffect(gridState, items) {
+        var previousFirst: Int? = null
+        snapshotFlow {
+            val visible = gridState.layoutInfo.visibleItemsInfo
+            Triple(visible.firstOrNull()?.index ?: -1, visible.lastOrNull()?.index ?: -1, items.itemCount)
+        }.distinctUntilChanged().collect { (first, last, loaded) ->
+            if (first < 0) return@collect
+            val range = ImagePrefetchWindow.indices(first, last, previousFirst, loaded)
+            previousFirst = first
+            prefetcher.prefetch(range.mapNotNull { index -> items.peek(index)?.image })
+        }
     }
     LazyVerticalGrid(
         columns = GridCells.FixedSize(Design.CardWidth),
