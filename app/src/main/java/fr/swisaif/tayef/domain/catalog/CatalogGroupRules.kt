@@ -102,6 +102,8 @@ object CatalogGroupRules {
             "sub", "subs", "subtitle", "subtitles", "subtitled", "sous titre", "sous titres", "soustitre", "soustitres",
             "مترجم", "مترجمة", "ترجمة",
         ),
+        // « مصر » (Égypte) ne compte que 3 lettres : sans ce seuil, la construction des règles échouait au démarrage.
+        minSingleToken = 3,
     )
 
     /**
