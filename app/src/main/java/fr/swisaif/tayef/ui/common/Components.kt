@@ -113,13 +113,16 @@ fun InitialFocus(ready: Boolean, vararg requesters: FocusRequester) {
 
 @Composable
 fun Spinner(modifier: Modifier = Modifier, diameter: Dp = 44.dp, color: Color = AppColors.Marquee) {
+    // Animations réduites (ticket #14) : arc fixe, aucune rotation permanente.
+    val reduced = LocalReducedMotion.current
     val transition = rememberInfiniteTransition(label = "spinner")
-    val angle by transition.animateFloat(
+    val rotating by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
         label = "angle",
     )
+    val angle = if (reduced) -90f else rotating
     Canvas(modifier.size(diameter)) {
         drawArc(
             color = color,
@@ -132,7 +135,7 @@ fun Spinner(modifier: Modifier = Modifier, diameter: Dp = 44.dp, color: Color = 
 }
 
 @Composable
-fun LoadingBox(modifier: Modifier = Modifier, text: String = "Chargement…") {
+fun LoadingBox(modifier: Modifier = Modifier, text: String = stringResource(R.string.loading)) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Spinner()

@@ -35,10 +35,12 @@ import fr.swisaif.tayef.domain.refresh.RefreshReason
 import fr.swisaif.tayef.domain.session.FreshReason
 import fr.swisaif.tayef.domain.session.StartDecision
 import fr.swisaif.tayef.ui.common.LocalNavigationSound
+import fr.swisaif.tayef.ui.common.LocalReducedMotion
 import fr.swisaif.tayef.ui.navigation.AppNavHost
 import fr.swisaif.tayef.ui.navigation.HomeRoute
 import fr.swisaif.tayef.ui.navigation.LoginRoute
 import fr.swisaif.tayef.ui.splash.StartupHost
+import fr.swisaif.tayef.ui.splash.isReducedMotion
 import fr.swisaif.tayef.ui.theme.TayefTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -139,7 +141,11 @@ class MainActivity : ComponentActivity() {
                     // Bip de navigation (ticket #33), un seul point d'émission : une flèche que l'écran n'a pas gérée déplace le
                     // focus ici (comme le ferait le système) et le bip ne sonne que si le focus a réellement bougé.
                     val focusManager = LocalFocusManager.current
-                    CompositionLocalProvider(LocalNavigationSound provides { container.navigationSound.onFocusMove(moved = true) }) {
+                    val reducedMotion = remember { isReducedMotion(this@MainActivity) }
+                    CompositionLocalProvider(
+                        LocalNavigationSound provides { container.navigationSound.onFocusMove(moved = true) },
+                        LocalReducedMotion provides reducedMotion,
+                    ) {
                         Box(
                             Modifier.fillMaxSize().onKeyEvent { event ->
                                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
