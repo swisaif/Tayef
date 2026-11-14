@@ -240,6 +240,15 @@ fun BrowseScreen(
                 onReset = vm::resetFilters,
                 filtersModifier = Modifier.focusRequester(filtersFocus),
             )
+            if (group?.id == GroupId.MOVIES_TOP_RATED) {
+                // Ticket #6 : périmètre explicite, jamais présenté comme un classement universel.
+                Text(
+                    stringResource(R.string.movies_top_rated_scope),
+                    style = TayefType.Label,
+                    color = AppColors.TextMuted,
+                    modifier = Modifier.padding(horizontal = Design.SafeH, vertical = 4.dp),
+                )
+            }
             Gap(8)
             ActiveFilters(selection = state.selection, group = group)
             if (state.sectionFailed) {

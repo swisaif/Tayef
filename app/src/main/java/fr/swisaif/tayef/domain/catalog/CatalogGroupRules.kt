@@ -75,6 +75,46 @@ object CatalogGroupRules {
         ),
     )
 
+    /**
+     * Films tunisiens / أفلام تونسية : le **pays** doit figurer dans le nom de la catégorie ; jamais déduit de la langue d'un
+     * titre. Variantes FR / AR / EN centralisées ici (ticket #6).
+     */
+    val TUNISIAN_MOVIES = NameMatcher(
+        patterns = listOf(
+            "tunisie", "tunisien", "tunisienne", "tunisiens", "tunisiennes", "tunisia", "tunisian", "tounsi", "tounsia",
+            "تونس", "تونسي", "تونسية", "أفلام تونسية", "افلام تونسية",
+        ),
+        codes = setOf("tn"),
+        vetoes = listOf(
+            "sub", "subs", "subtitle", "subtitles", "subtitled", "sous titre", "sous titres", "soustitre", "soustitres",
+            "مترجم", "مترجمة", "ترجمة",
+        ),
+    )
+
+    /** Films égyptiens / أفلام مصرية : pays dans le nom de la catégorie seulement. */
+    val EGYPTIAN_MOVIES = NameMatcher(
+        patterns = listOf(
+            "egypte", "egyptien", "egyptienne", "egyptiens", "egyptiennes", "egypt", "egyptian", "masri", "masry",
+            "مصر", "مصري", "مصرية", "أفلام مصرية", "افلام مصرية",
+        ),
+        codes = setOf("eg"),
+        vetoes = listOf(
+            "sub", "subs", "subtitle", "subtitles", "subtitled", "sous titre", "sous titres", "soustitre", "soustitres",
+            "مترجم", "مترجمة", "ترجمة",
+        ),
+    )
+
+    /**
+     * Films d'animation / أفلام أنمي : animation et anime d'après le nom de la catégorie (« Animation », « Dessins animés »,
+     * « Anime », « كرتون »…). Aucune analyse des titres.
+     */
+    val ANIMATION_MOVIES = NameMatcher(
+        listOf(
+            "animation", "animations", "anime", "animes", "dessin anime", "dessins animes", "cartoon", "cartoons", "manga",
+            "انمي", "أنمي", "انيمي", "أنيمي", "كرتون", "رسوم متحركة", "افلام انمي", "أفلام أنمي",
+        ),
+    )
+
     // ----------------------------------------------------------- Séries
 
     /**

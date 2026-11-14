@@ -231,7 +231,13 @@
     <string name="series_group_apple">Apple TV+</string>
     <string name="series_group_other">Autres catégories</string>
     <string name="series_group_anime">Anime</string>
-    <string name="browse_shortcut_arabic_movies">Aflem 3arabi / أفلام عربية</string>
+    <string name="browse_shortcut_arabic_movies">Films arabes / أفلام عربية</string>
+    <string name="movies_group_latest">Derniers films</string>
+    <string name="movies_group_tunisian">Films tunisiens / أفلام تونسية</string>
+    <string name="movies_group_egyptian">Films égyptiens / أفلام مصرية</string>
+    <string name="movies_group_animation">Films d’animation / أفلام أنمي</string>
+    <string name="movies_group_top_rated">Les mieux notés de tous les temps</string>
+    <string name="movies_top_rated_scope">Parmi les films de votre catalogue, selon la note fournie par la source</string>
     <string name="browse_shortcut_other_movies">Autres catégories</string>
     <string name="live_group_maghreb">Tunisie / Maghreb</string>
     <string name="live_group_bein">beIN Sports</string>

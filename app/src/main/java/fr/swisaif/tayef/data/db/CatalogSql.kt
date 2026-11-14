@@ -101,6 +101,7 @@ internal object CatalogSql {
             if (ids.isEmpty()) sql.append(" AND 0") else sql.append(" AND item.id IN ").append(idList(ids, args))
         }
         if (query.collapseVariants) sql.append(" AND item.isPrimary = 1")
+        if (query.ratedOnly) sql.append(" AND $RATING_EXPR > 0 AND $RATING_EXPR <= 10")
         return sql.toString()
     }
 
@@ -117,7 +118,14 @@ internal object CatalogSql {
         ItemOrder.RECENT -> "item.addedAt DESC, item.position ASC, item.id ASC"
         ItemOrder.SOURCE -> "item.position ASC, item.id ASC"
         ItemOrder.TITLE -> "item.normTitle ASC, item.id ASC"
+        ItemOrder.RATING -> "$RATING_EXPR DESC, item.addedAt DESC, item.position ASC, item.id ASC"
     }
+
+    /**
+     * Note numérique de la source (règle de `MovieRating`) : virgule décimale acceptée, premier nombre lu par SQLite
+     * (« 8/10 » → 8), texte ou absence → 0 (non noté).
+     */
+    internal const val RATING_EXPR = "COALESCE(CAST(REPLACE(item.rating, ',', '.') AS REAL), 0)"
 
     private const val MAX_TOKENS = 8
 }

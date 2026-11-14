@@ -52,10 +52,11 @@ class BrowseComponentsUiTest {
     ).group(GroupId.SERIES)!!
 
     private val manyCategories = (1..12).map { "$it" to "Genre numéro $it" } + ("13" to "Western spaghetti")
+    // Une catégorie arabe en plus : sans elle, « Autres catégories » contiendrait tout et serait omis (doublon de Derniers films).
     private val otherGroup = CatalogLayoutBuilder.build(
         ContentType.MOVIE,
-        cats(*manyCategories.toTypedArray()),
-        manyCategories.associate { it.first to 3 },
+        cats(*(manyCategories + ("99" to "AR | Action")).toTypedArray()),
+        manyCategories.associate { it.first to 3 } + ("99" to 3),
     ).group(GroupId.OTHER_MOVIES)!!
 
     @Test
@@ -64,17 +65,16 @@ class BrowseComponentsUiTest {
         val shortcuts = BrowseQueries.shortcuts(BrowseFamily.SERIES, emptyMap()) + BrowseQueries.shortcuts(BrowseFamily.MOVIES, emptyMap())
         compose.setContent {
             TayefTheme {
-                ShortcutBar(shortcuts, selected = GroupId.ARABIC_MOVIES, onSelect = { chosen += it }, selectedFocus = remember { FocusRequester() })
+                ShortcutBar(shortcuts, selected = GroupId.MOVIES_LATEST, onSelect = { chosen += it }, selectedFocus = remember { FocusRequester() })
             }
         }
 
         compose.onNodeWithText("Dernières séries").assertIsDisplayed()
-        compose.onNodeWithText("Aflem 3arabi / أفلام عربية").assertIsDisplayed()
-        compose.onNodeWithText("Autres catégories").assertIsDisplayed()
+                compose.onNodeWithText("Derniers films").assertIsDisplayed()
         compose.onNodeWithText("Dernières séries").performClick()
-        compose.onNodeWithText("Autres catégories").performClick()
+        compose.onNodeWithText("Derniers films").performClick()
 
-        assertEquals(listOf(GroupId.SERIES, GroupId.OTHER_MOVIES), chosen)
+        assertEquals(listOf(GroupId.SERIES, GroupId.MOVIES_LATEST), chosen)
     }
 
     @Test
