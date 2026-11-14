@@ -1,18 +1,27 @@
 package fr.swisaif.tayef
 
 import android.app.Application
+import android.content.Context
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.memory.MemoryCache
 import fr.swisaif.tayef.data.AppContainer
+import fr.swisaif.tayef.data.AppLanguage
+import fr.swisaif.tayef.data.UserText
 
 class TayefApp : Application(), ImageLoaderFactory {
 
     lateinit var container: AppContainer
         private set
 
+    /** Langue d'interface choisie (ticket #3) : aussi pour les textes produits hors des écrans ([UserText]). */
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(AppLanguage.wrap(base))
+    }
+
     override fun onCreate() {
         super.onCreate()
+        UserText.attach(this)
         container = AppContainer(this)
     }
 

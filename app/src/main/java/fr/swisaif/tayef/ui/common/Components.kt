@@ -62,6 +62,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -80,6 +81,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import fr.swisaif.tayef.R
 import fr.swisaif.tayef.data.initials
 import fr.swisaif.tayef.ui.theme.AppColors
 import fr.swisaif.tayef.ui.theme.marqueeButtonColors
@@ -153,7 +155,7 @@ fun ErrorBox(message: String, onRetry: (() -> Unit)?, modifier: Modifier = Modif
                 Button(onClick = onRetry, colors = marqueeButtonColors(), modifier = Modifier.focusRequester(retryFocus)) {
                     Icon(Icons.Default.Refresh, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Réessayer")
+                    Text(stringResource(R.string.retry))
                 }
                 InitialFocus(true, retryFocus)
             }
@@ -209,7 +211,7 @@ fun InfoChips(parts: List<String>, modifier: Modifier = Modifier) {
 @Composable
 fun LiveBadge(modifier: Modifier = Modifier) {
     Text(
-        "Direct",
+        stringResource(R.string.live_badge),
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.Bold,
         color = Color.White,

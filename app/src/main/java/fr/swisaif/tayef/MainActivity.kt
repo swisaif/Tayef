@@ -1,5 +1,6 @@
 package fr.swisaif.tayef
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
@@ -14,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import fr.swisaif.tayef.data.AppContainer
+import fr.swisaif.tayef.data.AppLanguage
 import fr.swisaif.tayef.data.watchnext.ResumeIntents
 import fr.swisaif.tayef.data.watchnext.TvProviderWatchNextGateway
 import fr.swisaif.tayef.data.watchnext.WRITE_EPG_DATA_PERMISSION
@@ -63,6 +65,11 @@ class MainActivity : ComponentActivity() {
         if (flags.getBoolean(KEY_WATCH_NEXT_ASKED, false)) return
         flags.edit().putBoolean(KEY_WATCH_NEXT_ASKED, true).apply()
         runCatching { watchNextPermission.launch(WRITE_EPG_DATA_PERMISSION) }
+    }
+
+    /** Langue de l'interface choisie dans l'en-tête (ticket #3), appliquée avant le premier dessin. */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.wrap(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -256,8 +256,8 @@ fun MovieDetailContent(
                 if (detailFailed) {
                     Text(stringResource(R.string.detail_partial_info), style = MaterialTheme.typography.bodyMedium, color = AppColors.TextMuted)
                 }
-                m.director?.let { Credit("Réalisation", it) }
-                m.cast?.let { Credit("Avec", it) }
+                m.director?.let { Credit(stringResource(R.string.detail_director), it) }
+                m.cast?.let { Credit(stringResource(R.string.detail_cast), it) }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (choice is StartChoice.OfferResume) {
@@ -288,7 +288,7 @@ fun MovieDetailContent(
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text("Lire le film")
+                            Text(stringResource(R.string.detail_play_movie))
                         }
                     }
                     FavoriteButton(isFavorite = isFavorite, onClick = onToggleFavorite, modifier = Modifier.focusRequester(favoriteFocus))

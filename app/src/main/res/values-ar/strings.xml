@@ -6,6 +6,8 @@
     <string name="nav_series">مسلسلات</string>
     <string name="nav_movies">أفلام</string>
     <string name="nav_search">بحث</string>
+    <string name="language_fr_description">الواجهة بالفرنسية</string>
+    <string name="language_ar_description">الواجهة بالعربية</string>
     <string name="nav_settings">الإعدادات</string>
     <string name="section_recent">أضيف حديثًا</string>
     <string name="section_continue">متابعة المشاهدة</string>
@@ -309,4 +311,53 @@
     <string name="search_recent_clear">مسح السجل</string>
     <string name="resume_needs_source">سجّل الدخول إلى مصدرك لمتابعة هذا المحتوى.</string>
     <string name="resume_other_source">هذه البطاقة تخص مصدرًا آخر.</string>
+
+    <!-- Textes extraits du code (ticket #3 : interface entièrement FR / AR) -->
+    <string name="error_host_not_found">الخادم غير موجود. تحقّق من العنوان.</string>
+    <string name="error_timeout">الخادم لا يستجيب (انتهت المهلة).</string>
+    <string name="error_connect">تعذّر الاتصال بالخادم.</string>
+    <string name="error_ssl">خطأ في الاتصال الآمن (SSL).</string>
+    <string name="error_network">خطأ في الشبكة.</string>
+    <string name="error_unexpected">خطأ غير متوقّع.</string>
+    <string name="account_title">الحساب</string>
+    <string name="account_server">الخادم</string>
+    <string name="account_user">المستخدم</string>
+    <string name="account_status">الحالة</string>
+    <string name="account_status_unknown">غير معروفة</string>
+    <string name="account_expires">ينتهي في</string>
+    <string name="account_no_limit">بلا حدّ</string>
+    <string name="account_connections">الاتصالات</string>
+    <string name="account_connections_value">%1$s من %2$s</string>
+    <string name="account_refresh">تحديث</string>
+    <string name="account_refreshing">جارٍ التحديث…</string>
+    <string name="account_clear_cache">مسح ذاكرة التخزين المؤقت</string>
+    <string name="account_cache_cleared">تم مسح ذاكرة التخزين المؤقت. ستُعاد تحميل القوائم من الخادم.</string>
+    <string name="account_logout">تسجيل الخروج</string>
+    <string name="live_badge">مباشر</string>
+    <string name="detail_director">إخراج</string>
+    <string name="detail_cast">بطولة</string>
+    <string name="detail_play_movie">تشغيل الفيلم</string>
+    <string name="detail_no_episodes">لا توجد حلقات متاحة لهذا المسلسل.</string>
+    <string name="detail_season">الموسم %1$d</string>
+    <string name="detail_episode">الحلقة %1$d</string>
+    <string name="detail_episode_duration">الحلقة %1$d، %2$s</string>
+    <string name="favorites_title">المفضّلة</string>
+    <string name="favorites_empty">لا توجد مفضّلات بعد. اضغط مطوّلًا على OK فوق قناة أو فيلم أو مسلسل لإضافته هنا.</string>
+    <string name="favorites_movies">أفلام</string>
+    <string name="favorites_series">مسلسلات</string>
+    <string name="login_intro">اربط حساب Xtream Codes لتجد قنواتك وأفلامك ومسلسلاتك.</string>
+    <string name="login_server">الخادم</string>
+    <string name="login_user">اسم المستخدم</string>
+    <string name="login_password">كلمة المرور</string>
+    <string name="login_connect">تسجيل الدخول</string>
+    <string name="login_connecting">جارٍ الاتصال…</string>
+    <string name="login_missing_fields">املأ الخادم واسم المستخدم وكلمة المرور.</string>
+    <plurals name="detail_seasons">
+        <item quantity="zero">%d مواسم</item>
+        <item quantity="one">موسم واحد</item>
+        <item quantity="two">موسمان</item>
+        <item quantity="few">%d مواسم</item>
+        <item quantity="many">%d موسمًا</item>
+        <item quantity="other">%d موسم</item>
+    </plurals>
 </resources>

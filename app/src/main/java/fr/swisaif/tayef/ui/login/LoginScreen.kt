@@ -45,6 +45,7 @@ import fr.swisaif.tayef.R
 import fr.swisaif.tayef.data.AppContainer
 import fr.swisaif.tayef.data.DevSource
 import fr.swisaif.tayef.data.SessionStore
+import fr.swisaif.tayef.data.UserText
 import fr.swisaif.tayef.data.XtreamRepository
 import fr.swisaif.tayef.data.attempt
 import fr.swisaif.tayef.data.toUserMessage
@@ -105,7 +106,7 @@ class LoginViewModel(
         val s = _state.value
         if (s.loading) return
         if (s.server.isBlank() || s.username.isBlank() || s.password.isBlank()) {
-            _state.update { it.copy(error = "Remplis le serveur, l’utilisateur et le mot de passe.") }
+            _state.update { it.copy(error = UserText.get(R.string.login_missing_fields, "Remplis le serveur, l’utilisateur et le mot de passe.")) }
             return
         }
         viewModelScope.launch {
@@ -165,7 +166,7 @@ fun LoginScreen(container: AppContainer, onLoggedIn: () -> Unit) {
                 Text(stringResource(R.string.app_name), style = MaterialTheme.typography.displaySmall)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Connecte ton compte Xtream Codes pour retrouver tes chaînes, tes films et tes séries.",
+                    stringResource(R.string.login_intro),
                     style = MaterialTheme.typography.bodyLarge,
                     color = AppColors.TextMuted,
                 )
@@ -174,8 +175,8 @@ fun LoginScreen(container: AppContainer, onLoggedIn: () -> Unit) {
                 TvTextField(
                     value = state.server,
                     onValueChange = vm::onServerChange,
-                    label = "Serveur",
-                    placeholder = "http://exemple.com:8080",
+                    label = stringResource(R.string.login_server),
+                    placeholder = stringResource(R.string.login_server_placeholder),
                     keyboardType = KeyboardType.Uri,
                     onImeAction = { focusManager.moveFocus(FocusDirection.Down) },
                     fieldModifier = Modifier.focusRequester(serverFocus),
@@ -183,13 +184,13 @@ fun LoginScreen(container: AppContainer, onLoggedIn: () -> Unit) {
                 TvTextField(
                     value = state.username,
                     onValueChange = vm::onUsernameChange,
-                    label = "Nom d’utilisateur",
+                    label = stringResource(R.string.login_user),
                     onImeAction = { focusManager.moveFocus(FocusDirection.Down) },
                 )
                 TvTextField(
                     value = state.password,
                     onValueChange = vm::onPasswordChange,
-                    label = "Mot de passe",
+                    label = stringResource(R.string.login_password),
                     isPassword = true,
                     imeAction = ImeAction.Done,
                     onImeAction = vm::login,
@@ -204,9 +205,9 @@ fun LoginScreen(container: AppContainer, onLoggedIn: () -> Unit) {
                     if (state.loading) {
                         Spinner(diameter = 20.dp, color = AppColors.Text)
                         Spacer(Modifier.width(12.dp))
-                        Text("Connexion…")
+                        Text(stringResource(R.string.login_connecting))
                     } else {
-                        Text("Se connecter")
+                        Text(stringResource(R.string.login_connect))
                     }
                 }
                 state.error?.let { Text(it, color = AppColors.Error, style = MaterialTheme.typography.bodyMedium) }

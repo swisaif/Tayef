@@ -144,7 +144,7 @@ class AccountViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             repository.clearCache()
             cachedRefresh.value = null
-            _state.update { it.copy(message = "Cache vidé. Les listes seront rechargées depuis le serveur.", messageRes = null) }
+            _state.update { it.copy(message = null, messageRes = R.string.account_cache_cleared) }
         }
     }
 
@@ -202,7 +202,7 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
             .padding(start = Dimens.ContentStart, end = Dimens.SafeH, top = Dimens.SafeV, bottom = Dimens.SafeV),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        SectionTitle("Compte")
+        SectionTitle(stringResource(R.string.account_title))
         Column(
             Modifier
                 .widthIn(max = 640.dp)
@@ -211,11 +211,11 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
                 .padding(28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            InfoRow("Serveur", state.server)
-            InfoRow("Utilisateur", state.username)
-            InfoRow("Statut", info?.status ?: "Inconnu")
-            InfoRow("Expire le", formatDate(info?.expDate))
-            InfoRow("Connexions", "${info?.activeConnections ?: "0"} sur ${info?.maxConnections ?: "?"}")
+            InfoRow(stringResource(R.string.account_server), state.server)
+            InfoRow(stringResource(R.string.account_user), state.username)
+            InfoRow(stringResource(R.string.account_status), info?.status ?: stringResource(R.string.account_status_unknown))
+            InfoRow(stringResource(R.string.account_expires), formatDate(info?.expDate) ?: stringResource(R.string.account_no_limit))
+            InfoRow(stringResource(R.string.account_connections), stringResource(R.string.account_connections_value, info?.activeConnections ?: "0", info?.maxConnections ?: "?"))
             val last = lastRefresh
             Text(
                 stringResource(R.string.sync_last_refresh, last?.let(::formatDateTime) ?: stringResource(R.string.sync_never)),
@@ -227,10 +227,10 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
             Button(onClick = vm::refresh, colors = marqueeButtonColors(), modifier = Modifier.focusRequester(refreshFocus)) {
                 Icon(Icons.Default.Refresh, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text(if (state.refreshing || sync.inProgress) "Actualisation…" else "Actualiser")
+                Text(stringResource(if (state.refreshing || sync.inProgress) R.string.account_refreshing else R.string.account_refresh))
             }
             Button(onClick = vm::clearCache, colors = marqueeButtonColors()) {
-                Text("Vider le cache")
+                Text(stringResource(R.string.account_clear_cache))
             }
             Button(onClick = vm::fullReload, colors = marqueeButtonColors()) {
                 Text(stringResource(R.string.settings_full_reload))
@@ -270,7 +270,7 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
                 Text(stringResource(R.string.action_exit))
             }
             Button(onClick = { confirmDelete = true }, colors = marqueeButtonColors()) {
-                Text("Se déconnecter")
+                Text(stringResource(R.string.account_logout))
             }
         }
         val message = state.messageRes?.let { stringResource(it) } ?: state.message

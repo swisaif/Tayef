@@ -15,10 +15,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import fr.swisaif.tayef.R
 import fr.swisaif.tayef.data.AppContainer
 import fr.swisaif.tayef.data.CatalogItem
 import fr.swisaif.tayef.data.ContentType
@@ -75,12 +77,9 @@ fun FavoritesScreen(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPl
             .fillMaxSize()
             .padding(start = Dimens.ContentStart, end = Dimens.SafeH, top = Dimens.SafeV),
     ) {
-        SectionTitle("Favoris")
+        SectionTitle(stringResource(R.string.favorites_title))
         when {
-            list.isEmpty() -> EmptyHint(
-                "Aucun favori pour l’instant. Fais un appui long sur OK sur une chaîne, " +
-                    "un film ou une série pour l’ajouter ici.",
-            )
+            list.isEmpty() -> EmptyHint(stringResource(R.string.favorites_empty))
             else -> {
                 InitialFocus(true, firstFocus)
                 val live = list.filter { it.type == ContentType.LIVE }
@@ -116,7 +115,7 @@ fun FavoritesScreen(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPl
                     }
                     if (movies.isNotEmpty()) {
                         item(key = "movies") {
-                            ContentRow("Films", movies.size) {
+                            ContentRow(stringResource(R.string.favorites_movies), movies.size) {
                                 itemsIndexed(movies, key = { _, f -> "${f.type}:${f.id}" }) { index, fav ->
                                     PosterCard(
                                         title = fav.title,
@@ -134,7 +133,7 @@ fun FavoritesScreen(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPl
                     }
                     if (series.isNotEmpty()) {
                         item(key = "series") {
-                            ContentRow("Séries", series.size) {
+                            ContentRow(stringResource(R.string.favorites_series), series.size) {
                                 itemsIndexed(series, key = { _, f -> "${f.type}:${f.id}" }) { index, fav ->
                                     PosterCard(
                                         title = fav.title,
