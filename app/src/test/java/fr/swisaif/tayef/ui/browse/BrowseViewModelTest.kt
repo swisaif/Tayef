@@ -26,11 +26,13 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -116,7 +118,15 @@ class BrowseViewModelTest {
         return repo
     }
 
-    private fun viewModel(
+    /**
+     * Le ViewModel calcule ses groupes hors du thread principal : on attend la fin du chargement avant de lire son état
+     * (sinon course entre le test et le calcul, cause des échecs intermittents de ces tests).
+     */
+    private suspend fun BrowseViewModel.loaded(): BrowseViewModel = apply {
+        withTimeout(10_000) { state.first { !it.loading } }
+    }
+
+    private suspend fun viewModel(
         repository: XtreamRepository,
         family: BrowseFamily,
         type: ContentType,
@@ -133,7 +143,7 @@ class BrowseViewModelTest {
         family = family,
         initialType = type,
         initialGroupKey = group,
-    )
+    ).loaded()
 
     private suspend fun BrowseViewModel.ids() = items.asSnapshot().map { it.id }
 
@@ -288,7 +298,7 @@ class BrowseViewModelTest {
     fun `the session context carries the group and the filters in a restorable path`() = runBlocking<Unit> {
         val repo = synced()
         val sessions = SessionStateManager(InMemorySnapshotStore(), clock, scope)
-        val vm = BrowseViewModel(repo, sessions, MutableStateFlow(emptyList()), flowOf(emptyList()), MutableStateFlow(SyncState()), { }, BrowseFamily.SERIES, ContentType.SERIES, null)
+        val vm = BrowseViewModel(repo, sessions, MutableStateFlow(emptyList()), flowOf(emptyList()), MutableStateFlow(SyncState()), { }, BrowseFamily.SERIES, ContentType.SERIES, null).loaded()
         val netflix = vm.state.value.group!!.optionsOf(FilterDimension.PLATFORM).single { it.key == FilterKey.PLATFORM_NETFLIX }
         vm.toggleOption(netflix)
 
