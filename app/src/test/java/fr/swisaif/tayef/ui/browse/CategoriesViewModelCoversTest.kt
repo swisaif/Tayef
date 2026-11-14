@@ -14,7 +14,9 @@ import fr.swisaif.tayef.testutil.FakeXtreamServer
 import fr.swisaif.tayef.testutil.Fixtures
 import fr.swisaif.tayef.testutil.InMemoryCatalogStore
 import fr.swisaif.tayef.testutil.InMemorySnapshotStore
+import fr.swisaif.tayef.testutil.ViewModelTracker
 import fr.swisaif.tayef.testutil.XtreamFixtures
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -32,7 +34,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
-import java.io.IOException
 
 /**
  * Miniatures des cartes de catégories : chaque carte reprend l'image de l'élément illustré le mieux noté (puis le plus
@@ -52,6 +53,8 @@ class CategoriesViewModelCoversTest {
     private val clock = FakeClock()
     private val scope = CoroutineScope(SupervisorJob())
 
+    private val viewModels = ViewModelTracker()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -59,6 +62,7 @@ class CategoriesViewModelCoversTest {
 
     @After
     fun tearDown() {
+        viewModels.closeAll()
         scope.cancel()
         Dispatchers.resetMain()
     }
@@ -83,13 +87,13 @@ class CategoriesViewModelCoversTest {
     }
 
     private fun viewModel(repository: XtreamRepository, type: ContentType = ContentType.MOVIE, parentId: String? = null) =
-        CategoriesViewModel(
+        viewModels.track(CategoriesViewModel(
             repository,
             type,
             parentId,
             SessionStateManager(InMemorySnapshotStore(), clock, scope),
             MutableStateFlow(emptyMap<ProgressKey, ProgressRecord>()),
-        ) { WatchedPolicy() }
+        ) { WatchedPolicy() })
 
     private fun CategoriesViewModel.images() = state.value.cards.associate { it.id to it.imageUrl }
 

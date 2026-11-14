@@ -14,6 +14,7 @@ import fr.swisaif.tayef.testutil.FakeClock
 import fr.swisaif.tayef.testutil.FakeXtreamServer
 import fr.swisaif.tayef.testutil.Fixtures
 import fr.swisaif.tayef.testutil.InMemoryCatalogStore
+import fr.swisaif.tayef.testutil.ViewModelTracker
 import fr.swisaif.tayef.testutil.XtreamFixtures
 import fr.swisaif.tayef.testutil.awaitCondition
 import kotlinx.coroutines.CoroutineScope
@@ -59,6 +60,8 @@ class HomeViewModelTest {
     private val progress = MutableStateFlow<Map<ProgressKey, ProgressRecord>>(emptyMap())
     private val hidden = MutableStateFlow<Map<HistoryKey, Long>>(emptyMap())
 
+    private val viewModels = ViewModelTracker()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -66,6 +69,7 @@ class HomeViewModelTest {
 
     @After
     fun tearDown() {
+        viewModels.closeAll()
         scope.cancel()
         Dispatchers.resetMain()
     }
@@ -73,13 +77,13 @@ class HomeViewModelTest {
     private fun repository(): XtreamRepository =
         XtreamRepository(XtreamApi(server.client, json), json, store, clock).also { it.restore(Fixtures.credentials()) }
 
-    private fun viewModel(repository: XtreamRepository) = HomeViewModel(
+    private fun viewModel(repository: XtreamRepository) = viewModels.track(HomeViewModel(
         repository,
         MutableStateFlow(emptyList<FavoriteItem>()),
         progress,
         MutableStateFlow(WatchedPolicy()),
         hidden,
-    )
+    ))
 
     private fun set(vararg records: ProgressRecord) {
         progress.value = records.associateBy { it.key }
