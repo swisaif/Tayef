@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,7 +69,6 @@ import fr.swisaif.tayef.ui.common.ContentContextMenu
 import fr.swisaif.tayef.ui.common.ContentMenuState
 import fr.swisaif.tayef.ui.common.ContentMenuTarget
 import fr.swisaif.tayef.ui.common.FavoriteBadge
-import fr.swisaif.tayef.ui.common.InitialFocus
 import fr.swisaif.tayef.ui.common.RemoteImage
 import fr.swisaif.tayef.ui.common.addedLabel
 import fr.swisaif.tayef.ui.common.catalogIndicator
@@ -91,7 +91,9 @@ import fr.swisaif.tayef.ui.theme.Design
 import fr.swisaif.tayef.ui.theme.TayefType
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Catalogue par grands groupes (Direct, ou Films et Séries) : fil d'Ariane, raccourcis principaux côte à côte, barre
@@ -136,6 +138,8 @@ fun BrowseScreen(
     val hidden by container.hiddenHistory.collectAsStateWithLifecycle()
     val policy by container.watchedPolicy.collectAsStateWithLifecycle()
     val refocus by vm.refocus.collectAsStateWithLifecycle()
+    val groupsMode by vm.groupsMode.collectAsStateWithLifecycle()
+    val groupCovers by vm.groupCovers.collectAsStateWithLifecycle()
     val sourceId = container.repository.sourceId
     val scope = rememberCoroutineScope()
     val now = remember { container.clock.nowMs() }
@@ -147,14 +151,27 @@ fun BrowseScreen(
     LaunchedEffect(Unit) { vm.publishContext() }
 
     val contentFocus = remember { FocusRequester() }
-    val shortcutFocus = remember { FocusRequester() }
     val filtersFocus = remember { FocusRequester() }
-    // Focus initial : le dernier contenu survolé (ou le premier) dès qu'une page est chargée, sinon le raccourci sélectionné.
-    InitialFocus(items.itemSnapshotList.items.isNotEmpty(), contentFocus, shortcutFocus)
-
+    val carouselFocus = remember { FocusRequester() }
     var filtersOpen by remember { mutableStateOf(false) }
+
+    // Focus, une fois par changement de mode (ouverture, OK sur une carte, Retour) : le carrousel en mode groupes (ticket #4),
+    // sinon le dernier contenu survolé (ou le premier) dès qu'une page est chargée, sinon le bouton Filtres. Jamais rejoué
+    // pendant la navigation (un filtre qui recharge la liste ne déplace pas le focus).
+    LaunchedEffect(groupsMode) {
+        if (groupsMode) {
+            snapshotFlow { vm.state.value.shortcuts.isNotEmpty() }.first { it }
+            carouselFocus.requestFocusWhenReady()
+        } else {
+            val ready = withTimeoutOrNull(CONTENT_FOCUS_WAIT_MS) { snapshotFlow { items.itemSnapshotList.items.isNotEmpty() }.first { it } }
+            if (ready == null || !contentFocus.requestFocusWhenReady()) filtersFocus.requestFocusWhenReady()
+        }
+    }
+
     val menu = remember { ContentMenuState() }
     var variantsFor by remember { mutableStateOf<CatalogItem?>(null) }
+    // Retour depuis les contenus : le carrousel revient sur le groupe ouvert (les fenêtres ouvertes se ferment d'abord).
+    BackHandler(enabled = !groupsMode && !filtersOpen && variantsFor == null) { vm.showGroups() }
 
     // Contenu qui porte le demandeur de focus : le dernier survolé s'il est chargé, sinon le premier.
     val focusTargetId: String? = run {
@@ -191,13 +208,24 @@ fun BrowseScreen(
                 }
                 if (state.syncing) SyncingHint()
             }
-            Gap(12)
-            ShortcutBar(
-                shortcuts = state.shortcuts,
-                selected = state.selection.group,
-                onSelect = vm::select,
-                selectedFocus = shortcutFocus,
-            )
+            if (groupsMode) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    val error = state.error
+                    when {
+                        state.loading && state.shortcuts.isEmpty() -> StateLoading()
+                        error != null && state.shortcuts.isEmpty() -> StateError(error, onRetry = vm::retry)
+                        state.shortcuts.isEmpty() -> StateMessage(stringResource(R.string.browse_no_groups))
+                        else -> GroupCarousel(
+                            shortcuts = state.shortcuts,
+                            current = state.selection.group,
+                            covers = groupCovers,
+                            onOpen = vm::openGroup,
+                            focusRequester = carouselFocus,
+                        )
+                    }
+                }
+                return@Column
+            }
             Gap(12)
             BrowseToolbar(
                 selection = state.selection,
@@ -295,7 +323,7 @@ fun BrowseScreen(
             onReset = vm::resetFilters,
             onDismiss = {
                 filtersOpen = false
-                scope.launch { if (!filtersFocus.requestFocusWhenReady()) shortcutFocus.requestFocusWhenReady() }
+                scope.launch { filtersFocus.requestFocusWhenReady() }
             },
         )
     }
@@ -552,7 +580,5 @@ private fun VersionsButton(count: Int, onClick: () -> Unit) {
     }
 }
 
-
-
-
-
+/** Attente maximale de la première page avant de donner le focus au bouton Filtres. */
+private const val CONTENT_FOCUS_WAIT_MS = 3_000L
