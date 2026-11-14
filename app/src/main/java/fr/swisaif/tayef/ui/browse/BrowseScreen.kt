@@ -71,13 +71,15 @@ import fr.swisaif.tayef.ui.common.ContentContextMenu
 import fr.swisaif.tayef.ui.common.ContentMenuState
 import fr.swisaif.tayef.ui.common.ContentMenuTarget
 import fr.swisaif.tayef.ui.common.FavoriteBadge
+import fr.swisaif.tayef.ui.common.OpeningFocus
 import fr.swisaif.tayef.ui.common.RemoteImage
 import fr.swisaif.tayef.ui.common.addedLabel
 import fr.swisaif.tayef.ui.common.catalogIndicator
+import fr.swisaif.tayef.ui.common.openingTarget
 import fr.swisaif.tayef.ui.common.rememberImagePrefetcher
-import fr.swisaif.tayef.ui.common.retryUntil
 import fr.swisaif.tayef.ui.common.requestFocusWhenReady
 import fr.swisaif.tayef.ui.common.safeFocusRestorer
+import fr.swisaif.tayef.ui.common.trackUserKeys
 import fr.swisaif.tayef.ui.design.Breadcrumb
 import fr.swisaif.tayef.ui.design.ContentCard
 import fr.swisaif.tayef.ui.design.DesignButton
@@ -94,7 +96,6 @@ import fr.swisaif.tayef.ui.theme.AppColors
 import fr.swisaif.tayef.ui.theme.Design
 import fr.swisaif.tayef.ui.theme.TayefType
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -159,25 +160,21 @@ fun BrowseScreen(
     val carouselFocus = remember { FocusRequester() }
     var filtersOpen by remember { mutableStateOf(false) }
 
-    // Focus, une fois par changement de mode (ouverture, OK sur une carte, Retour) : le carrousel en mode groupes (ticket #4),
-    // sinon le dernier contenu survolé (ou le premier) dès qu'une page est chargée, sinon le bouton Filtres. Jamais rejoué
-    // pendant la navigation (un filtre qui recharge la liste ne déplace pas le focus).
-    LaunchedEffect(groupsMode) {
-        if (groupsMode) {
-            snapshotFlow { vm.state.value.shortcuts.isNotEmpty() }.first { it }
-            carouselFocus.requestFocusWhenReady()
-        } else {
-            // Ticket #42 : le focus va au contenu de la catégorie ouverte dès que sa grille est réellement affichée
-            // (chargement terminé), réessayé jusqu'à 3 s ; « Filtres » seulement si la catégorie reste vide. Sans cela,
-            // le focus restait sur le premier bouton de la barre, « Rechercher ».
-            val onContent = retryUntil(CONTENT_FOCUS_WAIT_MS, CONTENT_FOCUS_RETRY_MS) {
-                items.loadState.refresh !is LoadState.Loading &&
-                    items.itemSnapshotList.items.isNotEmpty() &&
-                    contentFocus.requestFocusWhenReady(maxFrames = 1)
-            }
-            if (!onContent) filtersFocus.requestFocusWhenReady()
-        }
-    }
+    // Focus d'ouverture (tickets #4, #42, #47), une garde par changement de mode (ouverture, OK sur une carte, Retour) : le
+    // carrousel en mode groupes, sinon le dernier contenu survolé (ou le premier), sinon « Filtres » si le groupe est vide.
+    // Le focus qui retombe ensuite sur « Rechercher » (liste remplacée, écran précédent qui part) est ramené sur la cible,
+    // jamais après le premier appui de l'utilisateur. Les lectures ci-dessous sont des états Compose : un
+    // `snapshotFlow { vm.state.value… }` ne se réévalue jamais (StateFlow), le carrousel ne recevait donc pas le focus.
+    val opening = remember { OpeningFocus() }
+    BrowseOpeningFocus(
+        opening = opening,
+        groupsMode = groupsMode,
+        carouselReady = { state.shortcuts.isNotEmpty() },
+        content = { contentReadiness(state, items) },
+        carouselFocus = carouselFocus,
+        contentFocus = contentFocus,
+        filtersFocus = filtersFocus,
+    )
 
     val menu = remember { ContentMenuState() }
     var variantsFor by remember { mutableStateOf<CatalogItem?>(null) }
@@ -204,7 +201,7 @@ fun BrowseScreen(
     }
 
     TayefScreen {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().trackUserKeys(opening)) {
             TayefTopBar(onSearch = { onSearch(null, null) }, onSettings = onSettings)
             Gap(20)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -221,7 +218,7 @@ fun BrowseScreen(
                 if (state.syncing) SyncingHint()
             }
             if (groupsMode) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f).fillMaxWidth().openingTarget(opening), contentAlignment = Alignment.Center) {
                     val error = state.error
                     when {
                         state.loading && state.shortcuts.isEmpty() -> StateLoading()
@@ -250,7 +247,7 @@ fun BrowseScreen(
                 onToggleSubset = vm::toggleSubset,
                 onResume = { onOpenResume(groupType) },
                 onReset = vm::resetFilters,
-                filtersModifier = Modifier.focusRequester(filtersFocus),
+                filtersModifier = Modifier.focusRequester(filtersFocus).openingTarget(opening, OPENING_SLOT_FILTERS),
             )
             if (group?.id == GroupId.MOVIES_TOP_RATED) {
                 // Ticket #6 : périmètre explicite, jamais présenté comme un classement universel.
@@ -283,7 +280,7 @@ fun BrowseScreen(
 
             val error = state.error
             val refresh = items.loadState.refresh
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxWidth().openingTarget(opening)) {
                 when {
                     state.loading -> StateLoading()
                     error != null -> StateError(error, onRetry = vm::retry)
@@ -616,8 +613,21 @@ private fun VersionsButton(count: Int, onClick: () -> Unit) {
     }
 }
 
-/** Attente maximale de la première page avant de donner le focus au bouton Filtres. */
-private const val CONTENT_FOCUS_WAIT_MS = 3_000L
-
-/** Intervalle entre deux tentatives de focus sur le contenu (quelques images). */
-private const val CONTENT_FOCUS_RETRY_MS = 50L
+/**
+ * Ce que le focus d'ouverture peut faire du contenu affiché (ticket #47). Reprend l'ordre de la zone de contenu : jamais de
+ * focus tant que le chargement ou le remplacement de la liste n'est pas terminé (une liste périmée, affichée pendant qu'une
+ * autre arrive, n'est pas une cible).
+ */
+internal fun contentReadiness(state: BrowseViewModel.UiState, items: LazyPagingItems<CatalogItem>): ContentReadiness {
+    val refresh = items.loadState.refresh
+    return when {
+        state.loading -> ContentReadiness.LOADING
+        state.error != null || state.empty -> ContentReadiness.EMPTY
+        state.group == null -> ContentReadiness.LOADING
+        refresh is LoadState.Error -> ContentReadiness.EMPTY
+        refresh is LoadState.Loading -> ContentReadiness.LOADING
+        items.itemSnapshotList.items.isNotEmpty() -> ContentReadiness.LOADED
+        items.itemCount == 0 -> ContentReadiness.EMPTY
+        else -> ContentReadiness.LOADING
+    }
+}
