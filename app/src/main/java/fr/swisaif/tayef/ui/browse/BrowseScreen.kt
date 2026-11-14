@@ -75,6 +75,7 @@ import fr.swisaif.tayef.ui.common.RemoteImage
 import fr.swisaif.tayef.ui.common.addedLabel
 import fr.swisaif.tayef.ui.common.catalogIndicator
 import fr.swisaif.tayef.ui.common.rememberImagePrefetcher
+import fr.swisaif.tayef.ui.common.retryUntil
 import fr.swisaif.tayef.ui.common.requestFocusWhenReady
 import fr.swisaif.tayef.ui.common.safeFocusRestorer
 import fr.swisaif.tayef.ui.design.Breadcrumb
@@ -97,7 +98,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Catalogue par grands groupes (Direct, ou Films et Séries) : fil d'Ariane, raccourcis principaux côte à côte, barre
@@ -167,8 +167,15 @@ fun BrowseScreen(
             snapshotFlow { vm.state.value.shortcuts.isNotEmpty() }.first { it }
             carouselFocus.requestFocusWhenReady()
         } else {
-            val ready = withTimeoutOrNull(CONTENT_FOCUS_WAIT_MS) { snapshotFlow { items.itemSnapshotList.items.isNotEmpty() }.first { it } }
-            if (ready == null || !contentFocus.requestFocusWhenReady()) filtersFocus.requestFocusWhenReady()
+            // Ticket #42 : le focus va au contenu de la catégorie ouverte dès que sa grille est réellement affichée
+            // (chargement terminé), réessayé jusqu'à 3 s ; « Filtres » seulement si la catégorie reste vide. Sans cela,
+            // le focus restait sur le premier bouton de la barre, « Rechercher ».
+            val onContent = retryUntil(CONTENT_FOCUS_WAIT_MS, CONTENT_FOCUS_RETRY_MS) {
+                items.loadState.refresh !is LoadState.Loading &&
+                    items.itemSnapshotList.items.isNotEmpty() &&
+                    contentFocus.requestFocusWhenReady(maxFrames = 1)
+            }
+            if (!onContent) filtersFocus.requestFocusWhenReady()
         }
     }
 
@@ -611,3 +618,6 @@ private fun VersionsButton(count: Int, onClick: () -> Unit) {
 
 /** Attente maximale de la première page avant de donner le focus au bouton Filtres. */
 private const val CONTENT_FOCUS_WAIT_MS = 3_000L
+
+/** Intervalle entre deux tentatives de focus sur le contenu (quelques images). */
+private const val CONTENT_FOCUS_RETRY_MS = 50L
