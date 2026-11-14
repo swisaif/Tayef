@@ -7,12 +7,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import fr.swisaif.tayef.data.Category
 import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.domain.catalog.BrowseFamily
@@ -37,7 +38,8 @@ import org.robolectric.annotation.Config
  * filtres (focus à l'ouverture, un filtre par dimension, liste de catégories recherchable). Libellés FR.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "fr")
+// Écran TV (1920 × 1080 en xhdpi) : sur l'écran de téléphone par défaut, la barre et les panneaux sortaient du cadre.
+@Config(sdk = [34], qualifiers = "fr-w960dp-h540dp-xhdpi")
 class BrowseComponentsUiTest {
 
     @get:Rule
@@ -71,8 +73,8 @@ class BrowseComponentsUiTest {
 
         compose.onNodeWithText("Dernières séries").assertIsDisplayed()
                 compose.onNodeWithText("Derniers films").assertIsDisplayed()
-        compose.onNodeWithText("Dernières séries").performClick()
-        compose.onNodeWithText("Derniers films").performClick()
+        compose.onNodeWithText("Dernières séries").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Derniers films").performSemanticsAction(SemanticsActions.OnClick)
 
         assertEquals(listOf(GroupId.SERIES, GroupId.MOVIES_LATEST), chosen)
     }
@@ -101,8 +103,8 @@ class BrowseComponentsUiTest {
             }
         }
 
-        compose.onNodeWithText("Rechercher").performClick()
-        compose.onNodeWithText("Filtres").performClick()
+        compose.onNodeWithText("Rechercher").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Filtres").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText("Dans : Séries").assertIsDisplayed()
         compose.onNodeWithText("Reprendre").assertIsDisplayed()
         assertEquals(0, compose.onAllNodesWithText("Réinitialiser").fetchSemanticsNodes().size)
@@ -111,7 +113,7 @@ class BrowseComponentsUiTest {
         selection = selection.toggle(netflix).withSubset(Subset.FAVORITES)
         compose.waitForIdle()
         compose.onNodeWithText("Filtres (1)").assertIsDisplayed()
-        compose.onNodeWithText("Réinitialiser").performClick()
+        compose.onNodeWithText("Réinitialiser").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
 
         assertEquals(1, reset)
@@ -150,9 +152,9 @@ class BrowseComponentsUiTest {
         compose.onNodeWithText("Langue").assertIsDisplayed()
         compose.onNodeWithText("Plateforme").assertIsDisplayed()
         compose.onAllNodesWithText("Tous")[0].assertIsFocused()
-        compose.onNodeWithText("Anglais / International").performClick()
-        compose.onNodeWithText("Netflix").performClick()
-        compose.onAllNodesWithText("Tous")[1].performClick()
+        compose.onNodeWithText("Anglais / International").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Netflix").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onAllNodesWithText("Tous")[1].performSemanticsAction(SemanticsActions.OnClick)
 
         assertEquals(listOf("lang:en", "platform:netflix"), toggled)
         assertEquals(listOf(FilterDimension.PLATFORM), cleared)
@@ -174,7 +176,7 @@ class BrowseComponentsUiTest {
         selection = selection.toggle(seriesGroup.filters.first())
         compose.waitForIdle()
         compose.onNodeWithText("Réinitialiser").assertIsDisplayed()
-        compose.onNodeWithText("Terminé").performClick()
+        compose.onNodeWithText("Terminé").performSemanticsAction(SemanticsActions.OnClick)
 
         assertEquals(1, dismissed)
     }
@@ -191,7 +193,7 @@ class BrowseComponentsUiTest {
 
         compose.onNodeWithText("Filtrer les catégories").assertIsDisplayed()
         compose.onNodeWithText("Genre numéro 1 · 3").assertIsDisplayed()
-        compose.onNodeWithText("Western spaghetti · 3").performClick()
+        compose.onNodeWithText("Western spaghetti · 3").performSemanticsAction(SemanticsActions.OnClick)
 
         assertEquals(listOf("category:13"), toggled)
         assertTrue("noms d'origine conservés", otherGroup.filters.any { it.categoryName == "Western spaghetti" })

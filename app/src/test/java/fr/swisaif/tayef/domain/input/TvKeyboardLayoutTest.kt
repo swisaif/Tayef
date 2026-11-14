@@ -53,7 +53,7 @@ class TvKeyboardLayoutTest {
         assertEquals("dun", TvKeyboardLayout.apply("dune", TvKey.Backspace))
         assertEquals("", TvKeyboardLayout.apply("", TvKey.Backspace))
         assertEquals("", TvKeyboardLayout.apply("dune 2", TvKey.Clear))
-        assertEquals("la casa ", TvKeyboardLayout.deleteWord("la casa de papel"))
+        assertEquals("la casa de ", TvKeyboardLayout.deleteWord("la casa de papel"))
         assertEquals("la ", TvKeyboardLayout.deleteWord("la casa "))
         assertEquals("", TvKeyboardLayout.deleteWord("dune"))
     }

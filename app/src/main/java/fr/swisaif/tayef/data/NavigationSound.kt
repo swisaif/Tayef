@@ -3,7 +3,6 @@ package fr.swisaif.tayef.data
 import android.content.Context
 import android.media.AudioManager
 import android.os.SystemClock
-import android.view.SoundEffectConstants
 import fr.swisaif.tayef.domain.input.NavigationSoundPolicy
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -24,12 +23,25 @@ class NavigationSound(context: Context) {
     @Volatile
     var enabled: Boolean = true
 
-    /** Le focus a été déplacé ([moved]) dans le sens d'une flèche : bip si les règles le permettent. */
-    fun onFocusMove(moved: Boolean, effect: Int = SoundEffectConstants.CLICK) {
+    /** Sens du déplacement : chaque sens a son son de navigation système. */
+    enum class Direction { UP, DOWN, LEFT, RIGHT, NONE }
+
+    /** Le focus a été déplacé ([moved]) dans le sens [direction] : bip si les règles le permettent. */
+    fun onFocusMove(moved: Boolean, direction: Direction = Direction.NONE) {
         val play = synchronized(policy) {
             policy.shouldPlay(moved, enabled, suppressions.get() > 0, SystemClock.uptimeMillis())
         }
-        if (play) runCatching { audio?.playSoundEffect(effect) }
+        if (!play) return
+        val manager = audio ?: return
+        runCatching {
+            when (direction) {
+                Direction.UP -> manager.playSoundEffect(AudioManager.FX_FOCUS_NAVIGATION_UP)
+                Direction.DOWN -> manager.playSoundEffect(AudioManager.FX_FOCUS_NAVIGATION_DOWN)
+                Direction.LEFT -> manager.playSoundEffect(AudioManager.FX_FOCUS_NAVIGATION_LEFT)
+                Direction.RIGHT -> manager.playSoundEffect(AudioManager.FX_FOCUS_NAVIGATION_RIGHT)
+                Direction.NONE -> manager.playSoundEffect(AudioManager.FX_KEY_CLICK)
+            }
+        }
     }
 
     /** Coupe le bip jusqu'à l'appel de la fonction rendue (lecteur). */

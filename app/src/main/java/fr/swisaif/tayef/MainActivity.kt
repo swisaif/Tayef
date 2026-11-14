@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.lifecycleScope
 import fr.swisaif.tayef.data.AppContainer
 import fr.swisaif.tayef.data.AppLanguage
+import fr.swisaif.tayef.data.NavigationSound
 import fr.swisaif.tayef.data.watchnext.ResumeIntents
 import fr.swisaif.tayef.data.watchnext.TvProviderWatchNextGateway
 import fr.swisaif.tayef.data.watchnext.WRITE_EPG_DATA_PERMISSION
@@ -150,7 +151,13 @@ class MainActivity : ComponentActivity() {
                                     else -> return@onKeyEvent false
                                 }
                                 val moved = focusManager.moveFocus(direction)
-                                container.navigationSound.onFocusMove(moved)
+                                val sound = when (direction) {
+                                    FocusDirection.Up -> NavigationSound.Direction.UP
+                                    FocusDirection.Down -> NavigationSound.Direction.DOWN
+                                    FocusDirection.Left -> NavigationSound.Direction.LEFT
+                                    else -> NavigationSound.Direction.RIGHT
+                                }
+                                container.navigationSound.onFocusMove(moved, sound)
                                 moved
                             },
                         ) {
