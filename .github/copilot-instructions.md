@@ -6,6 +6,10 @@ L'app ne fournit aucun contenu : l'utilisateur ajoute sa propre source.
 ## Méthode (rapide et économe)
 
 - Une tâche = un ticket GitHub = une branche `claude/…` ou `copilot/…` = une pull request. Jamais de travail direct sur `main`.
+- **Statut du ticket, toujours à jour** (tableau de bord #16) :
+  - prendre une tâche → **immédiatement** `gh issue edit N --add-label "statut : en cours" --remove-label "statut : à faire"`, puis pousser la branche et ouvrir une **PR brouillon** « Closes #N » ;
+  - PR prête → `gh issue edit N --add-label "statut : en revue" --remove-label "statut : en cours"` et passer la PR en « Ready for review » ;
+  - la fusion de la PR ferme le ticket (fait). Sans `gh`, demander au propriétaire de changer l'étiquette.
 - Lire **seulement** le ticket, les fichiers touchés et la règle de domaine utile (`.github/instructions/`, chargée automatiquement selon les fichiers). Ne pas lire `docs/archive/` sauf demande explicite.
 - `ARCHITECTURE_DECISIONS.md` est gros : y chercher un ADR précis (`grep -n "ADR-19-06"`), ne jamais le lire en entier.
 - Réutiliser l'existant ; changements petits, ciblés, compilables ; tests mis à jour dans le même commit ; ne pas reformater le reste.
