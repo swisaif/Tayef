@@ -1,0 +1,49 @@
+{
+  "brand": {
+    "name": "Tayef",
+    "arabic": "طيف",
+    "package": "fr.swisaif.tayef",
+    "tagline": "Live • Séries • Films"
+  },
+  "colors": {
+    "bg": "#07111F",
+    "surface": "#101C2E",
+    "surface2": "#17263D",
+    "cyan": "#27E1C1",
+    "cyan2": "#0FB9B1",
+    "purple": "#8B5CF6",
+    "coral": "#FF6B81",
+    "text": "#F7FAFC",
+    "muted": "#A9B4C5",
+    "stroke": "#2A3B55",
+    "success": "#55D187",
+    "warning": "#FFC857",
+    "error": "#FF5C6C",
+    "black": "#02060B"
+  },
+  "tv": {
+    "referenceCanvasPx": "1920x1080",
+    "safeAreaPx": {
+      "horizontal": 96,
+      "vertical": 54
+    },
+    "focusScale": 1.06,
+    "minTextSp": 13,
+    "bodyTextSp": 16,
+    "minTargetDp": 48
+  },
+  "contentFlow": [
+    "home",
+    "category",
+    "subcategory",
+    "results",
+    "details",
+    "player"
+  ],
+  "defaultSort": "added_desc",
+  "locales": [
+    "fr",
+    "ar"
+  ],
+  "rtl": true
+}

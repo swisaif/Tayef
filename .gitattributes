@@ -1,0 +1,16 @@
+# Fins de ligne stables : le script gradlew doit rester en LF pour fonctionner sous Linux/macOS
+* text=auto
+gradlew text eol=lf
+*.bat text eol=crlf
+*.sh text eol=lf
+
+# Fichiers binaires : aucune conversion
+*.jar binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.wav binary
+*.mp3 binary
+*.ogg binary
+*.ttf binary
+*.otf binary

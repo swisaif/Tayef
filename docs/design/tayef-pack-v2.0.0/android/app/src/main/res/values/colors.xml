@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tayef_bg">#07111F</color>
+    <color name="tayef_surface">#101C2E</color>
+    <color name="tayef_surface_raised">#17263D</color>
+    <color name="tayef_accent">#27E1C1</color>
+    <color name="tayef_accent_pressed">#0FB9B1</color>
+    <color name="tayef_spectrum_violet">#8B5CF6</color>
+    <color name="tayef_spectrum_coral">#FF6B81</color>
+    <color name="tayef_text_primary">#F7FAFC</color>
+    <color name="tayef_text_secondary">#A9B4C5</color>
+    <color name="tayef_outline">#2A3B55</color>
+    <color name="tayef_success">#55D187</color>
+    <color name="tayef_warning">#FFC857</color>
+    <color name="tayef_error">#FF5C6C</color>
+    <color name="tayef_black">#02060B</color>
+</resources>

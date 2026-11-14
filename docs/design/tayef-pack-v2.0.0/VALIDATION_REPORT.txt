@@ -1,0 +1,8 @@
+Tayef Android TV Assets v2.0.0 — Validation
+Status: PASS
+Files: 71
+XML parsed: 38
+PNG verified: 22
+Expected dimensions checked: 12
+Package target: fr.swisaif.tayef
+Errors: 0

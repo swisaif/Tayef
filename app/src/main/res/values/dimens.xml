@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 1080p TV renders near 960x540dp; preserve a 48dp x 27dp safe area. -->
+    <dimen name="tayef_safe_horizontal">48dp</dimen>
+    <dimen name="tayef_safe_vertical">27dp</dimen>
+    <dimen name="tayef_top_bar_height">64dp</dimen>
+    <dimen name="tayef_section_spacing">28dp</dimen>
+    <dimen name="tayef_card_gap">16dp</dimen>
+    <dimen name="tayef_category_width">190dp</dimen>
+    <dimen name="tayef_category_height">108dp</dimen>
+    <dimen name="tayef_poster_width">120dp</dimen>
+    <dimen name="tayef_poster_height">180dp</dimen>
+    <dimen name="tayef_channel_width">176dp</dimen>
+    <dimen name="tayef_channel_height">100dp</dimen>
+    <dimen name="tayef_radius_small">8dp</dimen>
+    <dimen name="tayef_radius_medium">12dp</dimen>
+    <dimen name="tayef_radius_large">18dp</dimen>
+    <dimen name="tayef_focus_stroke">3dp</dimen>
+    <dimen name="tayef_focus_elevation">12dp</dimen>
+    <dimen name="tayef_text_hero">32sp</dimen>
+    <dimen name="tayef_text_h1">26sp</dimen>
+    <dimen name="tayef_text_h2">20sp</dimen>
+    <dimen name="tayef_text_body">16sp</dimen>
+    <dimen name="tayef_text_meta">13sp</dimen>
+    <dimen name="tayef_touch_target">48dp</dimen>
+</resources>

@@ -1,0 +1,24 @@
+brand: Tayef
+package: fr.swisaif.tayef
+target: Android TV / Xiaomi Box / 50-inch 1080p
+routes:
+  - home
+  - category/{type}
+  - subcategory/{type}/{categoryId}
+  - results/{type}/{categoryId}/{subcategoryId}
+  - details/{type}/{contentId}
+  - player/{type}/{contentId}
+focus:
+  initial: first_actionable_item
+  restore_after_back: true
+  wrap_horizontal: false
+  wrap_vertical: false
+  visible_indicator: 3dp_cyan_outline_plus_1.06_scale
+back_chain: player > details > results > subcategory > category > home
+sorting:
+  primary: added_timestamp_desc
+  fallback: source_order_stable
+localization:
+  default: fr
+  supported: [fr, ar]
+  rtl_for: [ar]

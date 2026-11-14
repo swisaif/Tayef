@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">طيف</string>
+    <string name="app_name_bilingual">طيف · Tayef</string>
+    <string name="nav_live">مباشر</string>
+    <string name="nav_series">مسلسلات</string>
+    <string name="nav_movies">أفلام</string>
+    <string name="nav_search">بحث</string>
+    <string name="nav_settings">الإعدادات</string>
+    <string name="section_recent">أضيف حديثًا</string>
+    <string name="section_continue">متابعة المشاهدة</string>
+    <string name="section_favorites">المفضلة</string>
+    <string name="all_categories">كل الفئات</string>
+    <string name="all_subcategories">كل الفئات الفرعية</string>
+    <string name="sort_recent">الأحدث أولًا</string>
+    <string name="search_hint">ابحث عن عنوان حتى لو لم يكن مطابقًا تمامًا</string>
+    <string name="action_play">تشغيل</string>
+    <string name="action_resume">متابعة</string>
+    <string name="action_favorite">إضافة إلى المفضلة</string>
+    <string name="action_refresh">تحديث</string>
+    <string name="audio">الصوت</string>
+    <string name="subtitles">الترجمة</string>
+    <string name="subtitle_arabic">تفضيل الترجمة العربية</string>
+    <string name="loading">جارٍ التحميل…</string>
+    <string name="offline">غير متصل</string>
+    <string name="empty_results">لا توجد نتائج</string>
+    <string name="retry">إعادة المحاولة</string>
+    <string name="legal_player_only">طيف مشغل وسائط ولا يوفّر أي محتوى أو اشتراك.</string>
+</resources>

@@ -1,0 +1,913 @@
+package fr.swisaif.tayef.ui.player
+
+import android.view.ViewGroup
+import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.PlayerView
+import fr.swisaif.tayef.R
+import fr.swisaif.tayef.data.AppContainer
+import fr.swisaif.tayef.data.EpgEntry
+import fr.swisaif.tayef.data.USER_AGENT
+import fr.swisaif.tayef.data.attempt
+import fr.swisaif.tayef.domain.player.ArabicTrackPolicy
+import fr.swisaif.tayef.domain.player.AspectMode
+import fr.swisaif.tayef.domain.player.BackOutcome
+import fr.swisaif.tayef.domain.player.ChannelEntry
+import fr.swisaif.tayef.domain.player.ChannelEntryState
+import fr.swisaif.tayef.domain.player.ControlsReducer
+import fr.swisaif.tayef.domain.player.ControlsState
+import fr.swisaif.tayef.domain.player.PlayerControlsPolicy
+import fr.swisaif.tayef.domain.player.PlayerErrorClassifier
+import fr.swisaif.tayef.domain.player.PlayerErrorKind
+import fr.swisaif.tayef.domain.player.PlayerKeyPolicy
+import fr.swisaif.tayef.domain.player.PlayerPrefs
+import fr.swisaif.tayef.domain.player.QualityLabels
+import fr.swisaif.tayef.domain.player.QualityLevel
+import fr.swisaif.tayef.domain.player.QualityPolicy
+import fr.swisaif.tayef.domain.player.RemoteAction
+import fr.swisaif.tayef.domain.player.RemoteKey
+import fr.swisaif.tayef.domain.player.SleepTimer
+import fr.swisaif.tayef.domain.player.SubtitleEdge
+import fr.swisaif.tayef.domain.player.SubtitleMode
+import fr.swisaif.tayef.domain.progress.PlaybackPoint
+import fr.swisaif.tayef.domain.progress.ProgressType
+import fr.swisaif.tayef.domain.progress.ResumePolicy
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Carte « Épisode suivant » : [secondsLeft] `null` quand la lecture automatique est désactivée. */
+private data class NextCardState(val secondsLeft: Int?)
+
+/** État de la lecture qui n'a pas besoin de provoquer de recomposition. */
+private class PlayerRuntime {
+    var firstStartSeen = false
+    var firstItemLoaded = false
+    var userChoseSubtitle = false
+    var autoSubtitleId: String? = null
+    var userChoseAudio = false
+    var autoAudioId: String? = null
+
+    /** Qualité : le choix fait pendant cette lecture prime sur la préférence, le temps que le DataStore l'enregistre. */
+    var qualityTouched = false
+    var qualityHeight: Int? = null
+    var autoQualityKey: String? = null
+}
+
+private const val NEXT_EPISODE_COUNTDOWN_SECONDS = 5
+private const val TOAST_DURATION_MS = 1_400L
+private const val SEEK_SETTLE_MS = 1_500L
+
+/**
+ * Lecteur minimaliste (D13) : l'image seule par défaut ; une barre à quatre contrôles à la demande, masquée après
+ * [PlayerControlsPolicy.HIDE_DELAY_MS] d'inactivité et réaffichée par toute touche ; panneaux « Audio et sous-titres »
+ * puis « Autres réglages ». La progression est enregistrée pendant la lecture, à la pause, à la sortie et en arrière-plan
+ * (D14). Aucune lecture automatique au retour au premier plan.
+ *
+ * Film et épisode : ◀ ▶ sauts, OK lecture/pause ; Direct : OK ouvre la liste des chaînes, ▲ ▼ ou CH+ CH− zappent,
+ * ◀ ouvre aussi la liste, ▶ affiche la barre, 0–9 saisit un numéro (table : [PlayerKeyPolicy]).
+ * Menu (si la télécommande en a une) ouvre « Audio et sous-titres » ; Home n'est jamais intercepté.
+ * Qualité vidéo : Automatique (adaptation Media3) ou une hauteur choisie, mémorisée et réappliquée à chaque flux.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
+    val queue = container.playback
+    if (queue.items.isEmpty()) {
+        LaunchedEffect(Unit) { onExit() }
+        return
+    }
+
+    val context = LocalContext.current
+    val appScope = container.appScope
+    val clock = container.clock
+    val isLive = queue.isLive
+    val exit by rememberUpdatedState(onExit)
+    var exited by remember { mutableStateOf(false) }
+    fun leave() {
+        if (!exited) {
+            exited = true
+            exit()
+        }
+    }
+
+    val prefs by container.settings.player.collectAsStateWithLifecycle(initialValue = PlayerPrefs())
+    val currentPrefs by rememberUpdatedState(prefs)
+    val records by container.progressByKey.collectAsStateWithLifecycle()
+    val policy by container.watchedPolicy.collectAsStateWithLifecycle()
+    val favorites by container.session.favorites.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    var index by rememberSaveable { mutableIntStateOf(queue.startIndex) }
+    var firstLoadDone by rememberSaveable { mutableStateOf(false) }
+    val safeIndex = index.coerceIn(0, queue.items.lastIndex)
+    val current = queue.items[safeIndex]
+    val isSeries = !isLive && queue.items.firstOrNull()?.progress?.type == ProgressType.EPISODE
+
+    val rt = remember { PlayerRuntime() }
+    val tracker = remember { container.newProgressTracker() }
+    // Vrai quand l'écran est recréé (langue, processus) : la lecture ne repart alors jamais seule.
+    val restoredAtStart = remember { firstLoadDone }
+
+    val exoPlayer = remember {
+        val http = DefaultHttpDataSource.Factory()
+            .setUserAgent(USER_AGENT)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(30_000)
+        ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+                true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+            .apply { playWhenReady = !restoredAtStart }
+    }
+
+    var controls by remember { mutableStateOf(ControlsState()) }
+    var panel by remember { mutableStateOf<PlayerPanel?>(null) }
+    var buffering by remember { mutableStateOf(true) }
+    var wantsPlay by remember { mutableStateOf(exoPlayer.playWhenReady) }
+    var playing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<PlayerErrorKind?>(null) }
+    var usingFallback by remember { mutableStateOf(false) }
+    var position by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
+    var toast by remember { mutableStateOf<String?>(null) }
+    var toastToken by remember { mutableIntStateOf(0) }
+    var audioEntries by remember { mutableStateOf<List<TrackEntry>>(emptyList()) }
+    var subtitleEntries by remember { mutableStateOf<List<TrackEntry>>(emptyList()) }
+    var qualityLevels by remember { mutableStateOf<List<QualityLevel>>(emptyList()) }
+    var playingHeight by remember { mutableIntStateOf(0) }
+    var epg by remember { mutableStateOf<List<EpgEntry>?>(null) }
+    var channelEntry by remember { mutableStateOf(ChannelEntryState()) }
+    var lastLiveIndex by remember { mutableStateOf<Int?>(null) }
+    var sleep by remember { mutableStateOf(SleepTimer.OFF) }
+    var nextCard by remember { mutableStateOf<NextCardState?>(null) }
+    var scrubToken by remember { mutableIntStateOf(0) }
+    var seekToken by remember { mutableIntStateOf(0) }
+
+    val rootFocus = remember { FocusRequester() }
+    val playPauseFocus = remember { FocusRequester() }
+
+    fun snapshot() = PlaybackPoint(
+        positionMs = exoPlayer.currentPosition.coerceAtLeast(0L),
+        durationMs = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L,
+        isPlaying = exoPlayer.isPlaying,
+    )
+
+    fun showToast(text: String) {
+        toast = text
+        toastToken++
+    }
+
+    fun showBar() {
+        controls = ControlsReducer.interaction(controls, clock.elapsedMs())
+    }
+
+    fun openPanel(target: PlayerPanel) {
+        panel = target
+        controls = ControlsReducer.openPanel(controls, clock.elapsedMs())
+    }
+
+    fun closePanel() {
+        panel = null
+        controls = ControlsReducer.closePanel(controls, clock.elapsedMs())
+    }
+
+    fun goTo(newIndex: Int) {
+        if (newIndex !in queue.items.indices || newIndex == index) return
+        tracker.flush(snapshot())
+        if (isLive) lastLiveIndex = index
+        nextCard = null
+        error = null
+        index = newIndex
+    }
+
+    fun zap(delta: Int) {
+        val size = queue.items.size
+        if (size <= 1) return
+        val target = (index + delta).mod(size)
+        goTo(target)
+        val item = queue.items[target]
+        showToast(context.getString(R.string.player_live_title, item.number ?: (target + 1), item.title))
+    }
+
+    fun togglePlay() {
+        when {
+            exoPlayer.playbackState == Player.STATE_ENDED -> {
+                exoPlayer.seekTo(0L)
+                exoPlayer.play()
+            }
+            exoPlayer.playWhenReady -> exoPlayer.pause()
+            else -> {
+                if (isLive) exoPlayer.seekToDefaultPosition()
+                exoPlayer.play()
+            }
+        }
+    }
+
+    fun skip(deltaMs: Long) {
+        if (isLive) return
+        val limit = if (duration > 0) duration else Long.MAX_VALUE
+        val target = (exoPlayer.currentPosition + deltaMs).coerceIn(0L, limit)
+        exoPlayer.seekTo(target)
+        position = target
+        seekToken++
+        val seconds = (kotlin.math.abs(deltaMs) / 1000).toInt()
+        showToast(context.getString(if (deltaMs < 0) R.string.player_skip_back_label else R.string.player_skip_forward_label, seconds))
+    }
+
+    fun seekFromBar(direction: Int, repeatCount: Int) {
+        val base = if (direction < 0) currentPrefs.seekBackMs else currentPrefs.seekForwardMs
+        val step = base * (1 + minOf(repeatCount, 24) / 4)
+        val limit = if (duration > 0) duration else Long.MAX_VALUE
+        val target = (exoPlayer.currentPosition + direction * step).coerceIn(0L, limit)
+        exoPlayer.seekTo(target)
+        position = target
+        controls = ControlsReducer.scrub(controls, true, clock.elapsedMs())
+        scrubToken++
+        seekToken++
+    }
+
+    fun retry() {
+        error = null
+        exoPlayer.prepare()
+        exoPlayer.play()
+    }
+
+    fun tryOtherFormat() {
+        val fallback = current.fallbackUrl ?: return
+        usingFallback = !usingFallback
+        error = null
+        exoPlayer.setMediaItem(mediaItemFor(if (usingFallback) fallback else current.url))
+        exoPlayer.prepare()
+        exoPlayer.play()
+    }
+
+    fun trackName(entry: TrackEntry): String =
+        languageDisplayName(entry.option.language)
+            ?: entry.option.label?.takeIf { it.isNotBlank() }
+            ?: context.getString(R.string.player_track_unknown, entry.trackIndex + 1)
+
+    fun selectSubtitle(entry: TrackEntry) {
+        rt.userChoseSubtitle = true
+        exoPlayer.selectTrack(entry)
+        val arabic = ArabicTrackPolicy.isArabic(entry.option.language, entry.option.label)
+        val language = ArabicTrackPolicy.primaryLanguage(entry.option.language)
+        // Préférences écrites dans la portée applicative : un Retour immédiat n'annule pas l'écriture.
+        appScope.launch {
+            container.settings.updatePlayer {
+                when {
+                    arabic -> it.copy(subtitleMode = SubtitleMode.AUTO_ARABIC, subtitleLanguage = null)
+                    language != null -> it.copy(subtitleMode = SubtitleMode.LANGUAGE, subtitleLanguage = language)
+                    else -> it
+                }
+            }
+        }
+        showToast(context.getString(R.string.player_toast_subtitles, trackName(entry)))
+    }
+
+    fun disableSubtitles() {
+        rt.userChoseSubtitle = true
+        exoPlayer.disableTracks(C.TRACK_TYPE_TEXT)
+        appScope.launch { container.settings.updatePlayer { it.copy(subtitleMode = SubtitleMode.OFF) } }
+        showToast(context.getString(R.string.player_toast_subtitles, context.getString(R.string.player_subtitles_off)))
+    }
+
+    fun selectAudio(entry: TrackEntry) {
+        rt.userChoseAudio = true
+        exoPlayer.selectTrack(entry)
+        val language = ArabicTrackPolicy.primaryLanguage(entry.option.language)
+        if (language != null) appScope.launch { container.settings.updatePlayer { it.copy(audioLanguage = language) } }
+        showToast(context.getString(R.string.player_toast_audio, trackName(entry)))
+    }
+
+    fun selectQualityLevel(level: QualityLevel?) {
+        rt.qualityTouched = true
+        rt.qualityHeight = level?.height
+        rt.autoQualityKey = null
+        if (level == null) exoPlayer.selectAutoQuality() else exoPlayer.selectQuality(exoPlayer.currentTracks, level)
+        appScope.launch { container.settings.updatePlayer { it.copy(videoQualityHeight = level?.height) } }
+        val name = level?.let { QualityLabels.resolution(it.height) } ?: context.getString(R.string.quality_auto)
+        showToast(context.getString(R.string.player_toast_quality, name))
+    }
+
+    fun commitChannelEntry() {
+        val number = ChannelEntry.number(channelEntry)
+        channelEntry = ChannelEntryState()
+        if (number == null) return
+        val target = ChannelEntry.resolve(number, queue.items.mapIndexed { i, item -> item.number ?: (i + 1) })
+        if (target != null) {
+            if (target != index) zap(target - index)
+        } else {
+            showToast(context.getString(R.string.player_channel_not_found, number))
+        }
+    }
+
+    // ------------------------------------------------------------- Chargement
+
+    // Charge le flux. En zapping, petit délai pour ne pas ouvrir chaque chaîne traversée.
+    LaunchedEffect(index) {
+        val item = queue.items[safeIndex]
+        tracker.begin(item.progress)
+        error = null
+        usingFallback = false
+        rt.userChoseSubtitle = false
+        rt.autoSubtitleId = null
+        rt.userChoseAudio = false
+        rt.autoAudioId = null
+        rt.autoQualityKey = null
+        qualityLevels = emptyList()
+        playingHeight = 0
+        val startMs = when {
+            isLive -> 0L
+            !firstLoadDone && safeIndex == queue.startIndex -> queue.startPositionMs
+            else -> ResumePolicy.autoNextStartMs(item.progress?.let { records[it.key] }, policy)
+        }
+        val keepPaused = restoredAtStart && !rt.firstItemLoaded
+        rt.firstItemLoaded = true
+        firstLoadDone = true
+        if (isLive && exoPlayer.currentMediaItem != null) delay(350)
+        if (isLive) {
+            exoPlayer.setMediaItem(mediaItemFor(item.url))
+        } else {
+            exoPlayer.setMediaItem(mediaItemFor(item.url), startMs)
+        }
+        exoPlayer.prepare()
+        if (keepPaused) showBar() else exoPlayer.play()
+    }
+
+    // Vitesse mémorisée.
+    LaunchedEffect(prefs.speed, isLive) { exoPlayer.setPlaybackSpeed(if (isLive) 1f else prefs.speed) }
+
+    // Progression : un point par seconde ; le suivi décide quand écrire (environ toutes les 10 s).
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000)
+            if (!isLive) tracker.onProgress(snapshot())
+        }
+    }
+
+    // Déplacement stabilisé : on enregistre la nouvelle position.
+    LaunchedEffect(seekToken) {
+        if (seekToken == 0) return@LaunchedEffect
+        delay(SEEK_SETTLE_MS)
+        tracker.onSeekSettled(snapshot())
+    }
+
+    // Position pour la barre de progression, seulement quand la barre est affichée.
+    LaunchedEffect(controls.visible) {
+        while (controls.visible) {
+            position = exoPlayer.currentPosition.coerceAtLeast(0L)
+            duration = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+            delay(500)
+        }
+    }
+
+    // Masquage automatique : jamais tant qu'un panneau est ouvert ni pendant un déplacement.
+    LaunchedEffect(controls) {
+        val due = ControlsReducer.hideDueAtMs(controls) ?: return@LaunchedEffect
+        val wait = due - clock.elapsedMs()
+        if (wait > 0) delay(wait)
+        controls = ControlsReducer.hide(controls)
+    }
+
+    // Fin d'un déplacement sur la barre de progression.
+    LaunchedEffect(scrubToken) {
+        if (scrubToken == 0) return@LaunchedEffect
+        delay(PlayerControlsPolicy.SCRUB_SETTLE_MS)
+        controls = ControlsReducer.scrub(controls, false, clock.elapsedMs())
+    }
+
+    LaunchedEffect(toastToken) {
+        if (toastToken == 0) return@LaunchedEffect
+        delay(TOAST_DURATION_MS)
+        toast = null
+    }
+
+    // Saisie d'un numéro de chaîne : validation après 2 s sans nouveau chiffre.
+    LaunchedEffect(channelEntry) {
+        if (!channelEntry.isActive) return@LaunchedEffect
+        delay(ChannelEntry.COMMIT_DELAY_MS)
+        commitChannelEntry()
+    }
+
+    // Minuteur de sommeil.
+    LaunchedEffect(sleep) {
+        if (sleep.minutes <= 0) return@LaunchedEffect
+        delay(sleep.minutes * 60_000L)
+        exoPlayer.pause()
+        sleep = SleepTimer.OFF
+        showToast(context.getString(R.string.player_sleep_stopped))
+        showBar()
+    }
+
+    // Compte à rebours annulable de l'épisode suivant.
+    val secondsLeft = nextCard?.secondsLeft
+    LaunchedEffect(nextCard != null, secondsLeft) {
+        if (nextCard == null || secondsLeft == null) return@LaunchedEffect
+        if (secondsLeft <= 0) {
+            goTo(index + 1)
+            return@LaunchedEffect
+        }
+        delay(1_000)
+        nextCard = NextCardState(secondsLeft - 1)
+    }
+
+    // Programme du direct, chargé seulement quand la fiche d'infos s'ouvre.
+    val infoOpen = (panel as? PlayerPanel.Settings)?.page == SettingsPage.INFO
+    LaunchedEffect(infoOpen, safeIndex) {
+        if (!infoOpen || !isLive) return@LaunchedEffect
+        epg = null
+        val streamId = queue.items[safeIndex].liveStreamId ?: return@LaunchedEffect
+        epg = attempt { container.repository.shortEpg(streamId) }.getOrDefault(emptyList())
+    }
+
+    // ---------------------------------------------------------------- Lecteur
+
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                buffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_ENDED && !isLive) {
+                    tracker.onEnded(snapshot())
+                    when {
+                        sleep == SleepTimer.END_OF_ITEM -> {
+                            sleep = SleepTimer.OFF
+                            showToast(context.getString(R.string.player_sleep_stopped))
+                            showBar()
+                        }
+                        index < queue.items.lastIndex ->
+                            nextCard = NextCardState(if (currentPrefs.autoplayNext) NEXT_EPISODE_COUNTDOWN_SECONDS else null)
+                        else -> leave()
+                    }
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                wantsPlay = playWhenReady
+                if (!playWhenReady) tracker.onPaused(snapshot())
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) seekToken++
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                val audio = trackEntries(tracks, C.TRACK_TYPE_AUDIO)
+                val text = trackEntries(tracks, C.TRACK_TYPE_TEXT)
+                audioEntries = audio
+                subtitleEntries = text
+                val p = currentPrefs
+
+                // Sous-titres : la piste arabe réellement annoncée est activée, sauf choix mémorisé ou manuel.
+                if (!rt.userChoseSubtitle) {
+                    val pick = ArabicTrackPolicy.initialSubtitle(text.map { it.option }, p.subtitleMode, p.subtitleLanguage)
+                    if (pick != null) {
+                        if (!pick.isSelected && pick.id != rt.autoSubtitleId) {
+                            rt.autoSubtitleId = pick.id
+                            text.firstOrNull { it.option.id == pick.id }?.let { exoPlayer.selectTrack(it) }
+                        }
+                    } else if (p.subtitleMode == SubtitleMode.OFF && text.any { it.option.isSelected }) {
+                        exoPlayer.disableTracks(C.TRACK_TYPE_TEXT)
+                    }
+                }
+                // Audio : langue mémorisée si elle existe.
+                if (!rt.userChoseAudio) {
+                    val pick = ArabicTrackPolicy.preferredAudio(audio.map { it.option }, p.audioLanguage)
+                    if (pick != null && !pick.isSelected && pick.id != rt.autoAudioId) {
+                        rt.autoAudioId = pick.id
+                        audio.firstOrNull { it.option.id == pick.id }?.let { exoPlayer.selectTrack(it) }
+                    }
+                }
+                // Qualité : hauteur mémorisée appliquée à chaque flux qui annonce au moins deux hauteurs.
+                val variants = videoVariants(tracks)
+                val levels = QualityPolicy.levels(variants)
+                qualityLevels = levels
+                val wanted = QualityPolicy.resolve(
+                    levels,
+                    if (rt.qualityTouched) rt.qualityHeight else p.videoQualityHeight,
+                )
+                if (wanted != null && QualityPolicy.isChoiceAvailable(levels) && !QualityPolicy.isApplied(wanted, variants)) {
+                    val key = "${wanted.groupIndex}:${wanted.height}"
+                    if (key != rt.autoQualityKey) {
+                        rt.autoQualityKey = key
+                        exoPlayer.selectQuality(tracks, wanted)
+                    }
+                }
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                playingHeight = videoSize.height
+            }
+
+            override fun onPlayerError(e: PlaybackException) {
+                val item = queue.items[index.coerceIn(0, queue.items.lastIndex)]
+                val fallback = item.fallbackUrl
+                when {
+                    isLive && e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
+                        exoPlayer.seekToDefaultPosition()
+                        exoPlayer.prepare()
+                    }
+                    !usingFallback && fallback != null -> {
+                        // Certains serveurs refusent le HLS : on retente en MPEG-TS.
+                        usingFallback = true
+                        exoPlayer.setMediaItem(mediaItemFor(fallback))
+                        exoPlayer.prepare()
+                    }
+                    else -> {
+                        tracker.flush(snapshot())
+                        val status = (e.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                        error = PlayerErrorClassifier.classify(e.errorCode, status)
+                        controls = ControlsReducer.hide(controls.copy(panelOpen = false))
+                        panel = null
+                    }
+                }
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            // La progression est écrite avant la libération du player, dans la portée applicative.
+            tracker.flush(snapshot())
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        exoPlayer.pause()
+        tracker.flush(snapshot())
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        // Retour au premier plan : jamais de lecture automatique ni de son ; la barre réapparaît, en pause.
+        if (!rt.firstStartSeen) {
+            rt.firstStartSeen = true
+        } else if (exoPlayer.currentMediaItem != null) {
+            showBar()
+        }
+    }
+
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+
+    // Retour : ferme le panneau (page par page), puis masque la barre, puis quitte le lecteur.
+    BackHandler(enabled = error == null && (panel != null || controls.visible || nextCard != null)) {
+        val openPanel = panel
+        when {
+            nextCard != null -> {
+                nextCard = null
+                showBar()
+            }
+            openPanel is PlayerPanel.Settings && openPanel.page != SettingsPage.HUB ->
+                panel = PlayerPanel.Settings(SettingsPage.HUB)
+            else -> when (ControlsReducer.backOutcome(controls)) {
+                BackOutcome.CLOSE_PANEL -> closePanel()
+                BackOutcome.HIDE_BAR -> controls = ControlsReducer.hide(controls)
+                BackOutcome.EXIT_PLAYER -> Unit
+            }
+        }
+    }
+
+    // Focus : lecture/pause quand la barre apparaît, sinon la racine (touches directes).
+    val barShown = controls.visible && panel == null && error == null
+    LaunchedEffect(barShown, panel == null, error == null, nextCard == null) {
+        withFrameNanos { }
+        runCatching {
+            when {
+                barShown -> playPauseFocus.requestFocus()
+                panel == null && error == null && nextCard == null -> rootFocus.requestFocus()
+            }
+        }
+    }
+
+    fun handleKey(event: KeyEvent): Boolean {
+        if (event.type != KeyEventType.KeyDown) return false
+        val key = event.key
+        val barVisible = controls.visible
+
+        if (error != null) return false // le panneau d'erreur porte son propre focus
+        if (nextCard != null) return false // la carte « Épisode suivant » porte son propre focus
+
+        when (key) {
+            Key.MediaPlayPause -> { togglePlay(); showBar(); return true }
+            Key.MediaPlay -> { if (isLive) exoPlayer.seekToDefaultPosition(); exoPlayer.play(); return true }
+            Key.MediaPause -> { exoPlayer.pause(); showBar(); return true }
+            Key.MediaFastForward -> { skip(currentPrefs.seekForwardMs); return true }
+            Key.MediaRewind -> { skip(-currentPrefs.seekBackMs); return true }
+            Key.MediaNext -> {
+                if (isLive) zap(+1) else if (index < queue.items.lastIndex) goTo(index + 1)
+                return true
+            }
+            Key.MediaPrevious -> {
+                if (isLive) zap(-1) else if (index > 0) goTo(index - 1)
+                return true
+            }
+            Key.Menu, Key.Captions -> {
+                if (panel == PlayerPanel.AudioSubtitles) closePanel() else openPanel(PlayerPanel.AudioSubtitles)
+                return true
+            }
+            Key.ChannelUp -> { if (isLive) zap(+1) else showBar(); return true }
+            Key.ChannelDown -> { if (isLive) zap(-1) else showBar(); return true }
+            LastChannelKey -> {
+                if (isLive) lastLiveIndex?.let { zap(it - index); return true }
+            }
+        }
+
+        if (isLive && panel == null) {
+            digitOf(key)?.let { digit ->
+                channelEntry = ChannelEntry.append(channelEntry, digit, clock.elapsedMs())
+                return true
+            }
+            if (channelEntry.isActive && (key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter)) {
+                commitChannelEntry()
+                return true
+            }
+        }
+
+        // Un panneau ouvert gère lui-même le D-pad.
+        if (panel != null) return false
+
+        val remote = when (key) {
+            Key.DirectionUp -> RemoteKey.UP
+            Key.DirectionDown -> RemoteKey.DOWN
+            Key.DirectionLeft -> RemoteKey.LEFT
+            Key.DirectionRight -> RemoteKey.RIGHT
+            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> RemoteKey.CENTER
+            else -> return false
+        }
+        return when (PlayerKeyPolicy.resolve(remote, isLive, barVisible)) {
+            RemoteAction.PASS_THROUGH -> false
+            RemoteAction.ZAP_NEXT -> { zap(+1); true }
+            RemoteAction.ZAP_PREVIOUS -> { zap(-1); true }
+            RemoteAction.SHOW_BAR -> { showBar(); true }
+            RemoteAction.OPEN_CHANNELS -> { openPanel(PlayerPanel.Channels); true }
+            RemoteAction.SKIP_BACK -> { skip(-currentPrefs.seekBackMs); showBar(); true }
+            RemoteAction.SKIP_FORWARD -> { skip(currentPrefs.seekForwardMs); showBar(); true }
+            RemoteAction.TOGGLE_PLAY -> { togglePlay(); showBar(); true }
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .focusRequester(rootFocus)
+            // Toute touche relance le délai de masquage, sans être consommée.
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && controls.visible) showBar()
+                false
+            }
+            .onKeyEvent { handleKey(it) }
+            .focusable(),
+    ) {
+        val aspect = prefs.aspect
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        player = exoPlayer
+                        setShutterBackgroundColor(android.graphics.Color.BLACK)
+                        setKeepContentOnPlayerReset(true)
+                        isFocusable = false
+                        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    }
+                },
+                update = { playerView ->
+                    playerView.resizeMode = when (aspect) {
+                        AspectMode.AUTO -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        AspectMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        else -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                    }
+                    val style = prefs.subtitleStyle
+                    playerView.subtitleView?.apply {
+                        setFractionalTextSize(style.size.fraction)
+                        setBottomPaddingFraction(style.position.bottomFraction)
+                        setStyle(
+                            CaptionStyleCompat(
+                                style.color.argb.toInt(),
+                                style.background.argb.toInt(),
+                                android.graphics.Color.TRANSPARENT,
+                                when (style.edge) {
+                                    SubtitleEdge.NONE -> CaptionStyleCompat.EDGE_TYPE_NONE
+                                    SubtitleEdge.OUTLINE -> CaptionStyleCompat.EDGE_TYPE_OUTLINE
+                                    SubtitleEdge.SHADOW -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
+                                },
+                                android.graphics.Color.BLACK,
+                                null,
+                            ),
+                        )
+                    }
+                },
+                modifier = when (aspect) {
+                    AspectMode.RATIO_16_9 -> Modifier.aspectRatio(16f / 9f)
+                    AspectMode.RATIO_4_3 -> Modifier.aspectRatio(4f / 3f)
+                    else -> Modifier.fillMaxSize()
+                },
+            )
+        }
+
+        // Retours transitoires uniquement : erreur, chargement, symbole de pause. Rien d'autre n'est permanent.
+        val errorKind = error
+        when {
+            errorKind != null -> PlayerErrorPanel(
+                kind = errorKind,
+                canTryOtherFormat = current.fallbackUrl != null,
+                onRetry = ::retry,
+                onOtherFormat = ::tryOtherFormat,
+                modifier = Modifier.align(Alignment.Center),
+            )
+            buffering -> BufferingSpinner(Modifier.align(Alignment.Center))
+            !wantsPlay -> PauseSymbol(Modifier.align(Alignment.Center))
+        }
+
+        toast?.let { PlayerToast(it, Modifier.align(Alignment.TopCenter).padding(top = 40.dp)) }
+        if (channelEntry.isActive) {
+            ChannelEntryOverlay(channelEntry.digits, Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 48.dp))
+        }
+
+        AnimatedVisibility(
+            visible = controls.visible && panel == null && error == null,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(150)),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            val target = current.progress
+            val subtitle = if (!isLive && target?.season != null && target.episode != null) {
+                listOfNotNull(
+                    current.subtitle,
+                    stringResource(R.string.player_season_episode_short, target.season, target.episode),
+                ).joinToString(" · ")
+            } else {
+                current.subtitle
+            }
+            ControlsBar(
+                title = if (isLive) {
+                    stringResource(R.string.player_live_title, current.number ?: (safeIndex + 1), current.title)
+                } else {
+                    current.title
+                },
+                subtitle = subtitle,
+                isLive = isLive,
+                playing = wantsPlay,
+                positionMs = position,
+                durationMs = duration,
+                skipBackSeconds = (prefs.seekBackMs / 1000).toInt(),
+                skipForwardSeconds = (prefs.seekForwardMs / 1000).toInt(),
+                onSkipBack = { skip(-currentPrefs.seekBackMs); showBar() },
+                onPlayPause = { togglePlay(); showBar() },
+                onSkipForward = { skip(currentPrefs.seekForwardMs); showBar() },
+                onAudioSubtitles = { openPanel(PlayerPanel.AudioSubtitles) },
+                onSeekKey = ::seekFromBar,
+                playPauseFocus = playPauseFocus,
+            )
+        }
+
+        val card = nextCard
+        if (card != null) {
+            NextEpisodeCard(
+                title = queue.items.getOrNull(index + 1)?.title.orEmpty(),
+                secondsLeft = card.secondsLeft,
+                onPlayNow = { goTo(index + 1) },
+                onCancel = {
+                    nextCard = null
+                    showBar()
+                },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 48.dp),
+            )
+        }
+
+        when (val open = panel) {
+            PlayerPanel.AudioSubtitles -> AudioSubtitlesPanel(
+                audio = audioEntries,
+                subtitles = subtitleEntries,
+                subtitlesEnabled = subtitleEntries.any { it.option.isSelected },
+                onSelectAudio = ::selectAudio,
+                onSelectSubtitle = ::selectSubtitle,
+                onDisableSubtitles = ::disableSubtitles,
+                onOpenSettings = { panel = PlayerPanel.Settings(SettingsPage.HUB) },
+            )
+            is PlayerPanel.Settings -> SettingsPanel(
+                page = open.page,
+                prefs = prefs,
+                sleep = sleep,
+                isSeries = isSeries,
+                isLive = isLive,
+                qualityLevels = qualityLevels,
+                qualityHeight = if (rt.qualityTouched) rt.qualityHeight else prefs.videoQualityHeight,
+                playingHeight = playingHeight,
+                onQuality = ::selectQualityLevel,
+                isFavorite = current.favorite?.let { fav -> favorites.any { it.key == fav.key } } == true,
+                canFavorite = current.favorite != null,
+                onOpenPage = { panel = PlayerPanel.Settings(it) },
+                onSpeed = { speed ->
+                    appScope.launch { container.settings.updatePlayer { it.copy(speed = speed) } }
+                    showToast(context.getString(R.string.player_toast_speed, speedLabel(speed)))
+                },
+                onAspect = { mode ->
+                    appScope.launch { container.settings.updatePlayer { it.copy(aspect = mode) } }
+                },
+                onSubtitleStyle = { style ->
+                    appScope.launch { container.settings.updatePlayer { it.copy(subtitleStyle = style) } }
+                },
+                onToggleFavorite = { current.favorite?.let { fav -> appScope.launch { container.session.toggleFavorite(fav) } } },
+                onToggleAutoplay = {
+                    appScope.launch { container.settings.updatePlayer { it.copy(autoplayNext = !it.autoplayNext) } }
+                },
+                onSleep = { timer ->
+                    sleep = timer
+                    closePanel()
+                },
+                episodesContent = {
+                    EpisodesPage(queue.items, safeIndex, records, policy) { selected ->
+                        closePanel()
+                        goTo(selected)
+                    }
+                },
+                infoContent = { InfoPage(current.info, epg, isLive) },
+            )
+            PlayerPanel.Channels -> ChannelListPanel(queue.items, safeIndex, lastLiveIndex) { selected ->
+                closePanel()
+                goTo(selected)
+            }
+            null -> Unit
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+private fun mediaItemFor(url: String): MediaItem =
+    MediaItem.Builder()
+        .setUri(url)
+        .apply { if (url.endsWith(".m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8) }
+        .build()

@@ -1,0 +1,214 @@
+package fr.swisaif.tayef.data
+
+import fr.swisaif.tayef.domain.progress.ProgressTarget
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+// ---------- Réponses Xtream ----------
+
+@Serializable
+data class Credentials(
+    val server: String,
+    val username: String,
+    val password: String,
+    val outputFormat: String = "m3u8",
+    /** Identifiant interne stable de la source (UUID généré à sa création) : ni l'URL ni l'utilisateur. */
+    val sourceId: String = "",
+)
+
+@Serializable
+data class UserInfo(
+    val username: String? = null,
+    val auth: String? = null,
+    val status: String? = null,
+    @SerialName("exp_date") val expDate: String? = null,
+    @SerialName("max_connections") val maxConnections: String? = null,
+    @SerialName("active_cons") val activeConnections: String? = null,
+    @SerialName("allowed_output_formats") val allowedOutputFormats: List<String> = emptyList(),
+)
+
+@Serializable
+data class Category(
+    @SerialName("category_id") val id: String = "",
+    @SerialName("category_name") val name: String = "",
+    @SerialName("parent_id") val parentId: String? = null,
+)
+
+/** Ligne de la liste des catégories : catégorie du serveur, ou regroupement local (repère « Local »). */
+data class CategoryRow(
+    val id: String,
+    val name: String,
+    /** Libellé localisé pour un regroupement local (le nom reste vide). */
+    val labelRes: Int? = null,
+    val isLocal: Boolean = false,
+)
+
+@Serializable
+data class LiveStream(
+    val num: String? = null,
+    val name: String = "",
+    @SerialName("stream_id") val streamId: String = "",
+    @SerialName("stream_icon") val icon: String? = null,
+    @SerialName("category_id") val categoryId: String? = null,
+)
+
+@Serializable
+data class VodStream(
+    @SerialName("stream_id") val streamId: String = "",
+    val name: String = "",
+    @SerialName("stream_icon") val icon: String? = null,
+    val rating: String? = null,
+    @SerialName("container_extension") val extension: String? = null,
+    @SerialName("category_id") val categoryId: String? = null,
+    val added: String? = null,
+)
+
+@Serializable
+data class SeriesStream(
+    @SerialName("series_id") val seriesId: String = "",
+    val name: String = "",
+    val cover: String? = null,
+    val rating: String? = null,
+    @SerialName("category_id") val categoryId: String? = null,
+    val added: String? = null,
+    @SerialName("last_modified") val lastModified: String? = null,
+)
+
+// ---------- Modèles de l'app ----------
+
+@Serializable
+enum class ContentType { LIVE, MOVIE, SERIES }
+
+data class CatalogItem(
+    val id: String,
+    val title: String,
+    val image: String?,
+    val type: ContentType,
+    val rating: String? = null,
+    val extension: String? = null,
+    /** Date d'ajout fournie par la source (millisecondes Unix), `null` si absente ou invalide. */
+    val addedAt: Long? = null,
+    val categoryId: String? = null,
+) {
+    val favoriteKey: String get() = "${type.name}:$id"
+}
+
+data class MovieDetail(
+    val id: String,
+    val title: String,
+    val poster: String?,
+    val backdrop: String?,
+    val plot: String?,
+    val genre: String?,
+    val cast: String?,
+    val director: String?,
+    val year: String?,
+    val duration: String?,
+    val rating: String?,
+    val extension: String?,
+)
+
+data class Episode(
+    val id: String,
+    val season: Int,
+    val number: Int,
+    val title: String,
+    val plot: String?,
+    val image: String?,
+    val duration: String?,
+    val extension: String?,
+)
+
+data class SeriesDetail(
+    val id: String,
+    val title: String,
+    val cover: String?,
+    val backdrop: String?,
+    val plot: String?,
+    val genre: String?,
+    val cast: String?,
+    val year: String?,
+    val rating: String?,
+    val seasons: Map<Int, List<Episode>>,
+)
+
+data class EpgEntry(
+    val title: String,
+    val description: String,
+    val start: Long,
+    val end: Long,
+) {
+    fun isNow(now: Long = System.currentTimeMillis()) = now in start until end
+    fun progress(now: Long = System.currentTimeMillis()): Float =
+        if (end <= start) 0f else ((now - start).toFloat() / (end - start)).coerceIn(0f, 1f)
+}
+
+@Serializable
+data class FavoriteItem(
+    val type: ContentType,
+    val id: String,
+    val title: String,
+    val image: String? = null,
+    val extension: String? = null,
+) {
+    val key: String get() = "${type.name}:$id"
+
+    fun toCatalogItem() = CatalogItem(id, title, image, type, extension = extension)
+}
+
+data class SearchResults(
+    val live: List<LiveStream> = emptyList(),
+    val movies: List<CatalogItem> = emptyList(),
+    val series: List<CatalogItem> = emptyList(),
+) {
+    val isEmpty: Boolean get() = live.isEmpty() && movies.isEmpty() && series.isEmpty()
+}
+
+// ---------- Lecture ----------
+
+/** Informations de la fiche affichées dans le panneau « Infos » du lecteur : uniquement des données reçues de la source. */
+data class PlayInfo(
+    val plot: String? = null,
+    val cast: String? = null,
+    val genre: String? = null,
+    val duration: String? = null,
+    val rating: String? = null,
+    val year: String? = null,
+)
+
+data class PlayItem(
+    val title: String,
+    val url: String,
+    val fallbackUrl: String? = null,
+    val subtitle: String? = null,
+    val image: String? = null,
+    val liveStreamId: String? = null,
+    /** Numéro de chaîne (LIVE) pour le zapping numérique. */
+    val number: Int? = null,
+    /** Identité de progression ; `null` en LIVE (aucune progression ni coche). */
+    val progress: ProgressTarget? = null,
+    /** Favori basculé depuis le lecteur : la chaîne, le film, ou la série d'un épisode. */
+    val favorite: FavoriteItem? = null,
+    val info: PlayInfo? = null,
+)
+
+/** File de lecture partagée entre l'écran appelant et le lecteur (zapping, épisode suivant). */
+class PlaybackQueue {
+    var items: List<PlayItem> = emptyList()
+        private set
+    var startIndex: Int = 0
+        private set
+    var isLive: Boolean = false
+        private set
+
+    /** Position de départ du premier contenu : « Reprendre à … » (0 = depuis le début). */
+    var startPositionMs: Long = 0L
+        private set
+
+    fun set(items: List<PlayItem>, startIndex: Int, isLive: Boolean, startPositionMs: Long = 0L) {
+        this.items = items
+        this.startIndex = startIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+        this.isLive = isLive
+        this.startPositionMs = startPositionMs.coerceAtLeast(0L)
+    }
+}

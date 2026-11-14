@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tayef</string>
+    <string name="app_name_bilingual">Tayef · طيف</string>
+    <string name="nav_live">LIVE</string>
+    <string name="nav_series">SÉRIES</string>
+    <string name="nav_movies">FILMS</string>
+    <string name="nav_search">Recherche</string>
+    <string name="nav_settings">Réglages</string>
+    <string name="section_recent">Ajouts récents</string>
+    <string name="section_continue">Continuer à regarder</string>
+    <string name="section_favorites">Favoris</string>
+    <string name="all_categories">Toutes les catégories</string>
+    <string name="all_subcategories">Toutes les sous-catégories</string>
+    <string name="sort_recent">Plus récents</string>
+    <string name="search_hint">Rechercher un titre, même approximatif</string>
+    <string name="action_play">Lire</string>
+    <string name="action_resume">Reprendre</string>
+    <string name="action_favorite">Ajouter aux favoris</string>
+    <string name="action_refresh">Actualiser</string>
+    <string name="audio">Audio</string>
+    <string name="subtitles">Sous-titres</string>
+    <string name="subtitle_arabic">Arabe prioritaire</string>
+    <string name="loading">Chargement…</string>
+    <string name="offline">Hors ligne</string>
+    <string name="empty_results">Aucun résultat</string>
+    <string name="retry">Réessayer</string>
+    <string name="legal_player_only">Tayef est un lecteur multimédia. Aucun contenu ni abonnement n’est fourni.</string>
+</resources>

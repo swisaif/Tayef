@@ -1,0 +1,119 @@
+package fr.swisaif.tayef.data
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import fr.swisaif.tayef.domain.progress.ProgressKey
+import fr.swisaif.tayef.domain.progress.ProgressRecord
+import fr.swisaif.tayef.domain.progress.ProgressRepository
+import fr.swisaif.tayef.domain.progress.ProgressSink
+import fr.swisaif.tayef.domain.progress.ProgressType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+
+/**
+ * Progression dans un DataStore dédié, séparé du catalogue, des favoris et des identifiants : l'actualisation du
+ * catalogue ne le touche jamais. Un enregistrement JSON par source ; clé `(sourceId, type, contentId)`.
+ */
+class DataStoreProgressRepository(
+    private val store: DataStore<Preferences>,
+    private val json: Json,
+    private val maxRecordsPerSource: Int = MAX_RECORDS_PER_SOURCE,
+) : ProgressRepository {
+
+    private val serializer = MapSerializer(String.serializer(), ProgressRecord.serializer())
+
+    private fun prefKey(sourceId: String) = stringPreferencesKey("progress_$sourceId")
+
+    private fun storageKey(type: ProgressType, contentId: String) = "${type.name}:$contentId"
+
+    override fun observe(sourceId: String): Flow<Map<ProgressKey, ProgressRecord>> =
+        store.data
+            .map { prefs -> decode(prefs[prefKey(sourceId)]) }
+            .distinctUntilChanged()
+            .map { stored -> stored.values.associateBy { it.key } }
+
+    override suspend fun get(key: ProgressKey): ProgressRecord? =
+        decode(store.data.first()[prefKey(key.sourceId)])[storageKey(key.type, key.contentId)]
+
+    override suspend fun upsertAll(records: Collection<ProgressRecord>) {
+        if (records.isEmpty()) return
+        store.edit { prefs ->
+            records.groupBy { it.sourceId }.forEach { (sourceId, list) ->
+                val current = decode(prefs[prefKey(sourceId)]).toMutableMap()
+                list.forEach { current[storageKey(it.type, it.contentId)] = it }
+                prefs[prefKey(sourceId)] = json.encodeToString(serializer, prune(current))
+            }
+        }
+    }
+
+    override suspend fun remove(key: ProgressKey) {
+        store.edit { prefs ->
+            val current = decode(prefs[prefKey(key.sourceId)]).toMutableMap()
+            if (current.remove(storageKey(key.type, key.contentId)) != null) {
+                prefs[prefKey(key.sourceId)] = json.encodeToString(serializer, current)
+            }
+        }
+    }
+
+    override suspend fun clear(sourceId: String) {
+        store.edit { it.remove(prefKey(sourceId)) }
+    }
+
+    override suspend fun clearAll() {
+        store.edit { it.clear() }
+    }
+
+    private fun decode(raw: String?): Map<String, ProgressRecord> =
+        raw?.let { runCatching { json.decodeFromString(serializer, it) }.getOrNull() } ?: emptyMap()
+
+    /** Garde les enregistrements les plus récents si une source dépasse la limite. */
+    private fun prune(records: MutableMap<String, ProgressRecord>): Map<String, ProgressRecord> {
+        if (records.size <= maxRecordsPerSource) return records
+        return records.entries.sortedByDescending { it.value.updatedAt }.take(maxRecordsPerSource)
+            .associate { it.key to it.value }
+    }
+
+    companion object {
+        const val MAX_RECORDS_PER_SOURCE = 5_000
+    }
+}
+
+/**
+ * Écrit les progressions hors thread principal, dans une portée applicative qui survit à la sortie du lecteur.
+ * Les écritures sont ordonnées et regroupées : le dernier enregistrement de chaque clé l'emporte dans un lot.
+ */
+class ProgressWriter(
+    private val repository: ProgressRepository,
+    scope: CoroutineScope,
+) : ProgressSink {
+
+    private val queue = Channel<ProgressRecord>(Channel.UNLIMITED)
+
+    init {
+        scope.launch {
+            for (first in queue) {
+                val batch = LinkedHashMap<ProgressKey, ProgressRecord>()
+                batch[first.key] = first
+                while (true) {
+                    val next = queue.tryReceive().getOrNull() ?: break
+                    batch[next.key] = next
+                }
+                attempt { repository.upsertAll(batch.values) }
+            }
+        }
+    }
+
+    override fun write(record: ProgressRecord) {
+        queue.trySend(record)
+    }
+}

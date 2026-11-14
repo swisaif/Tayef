@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" role="img" aria-labelledby="title desc">
+<title>Tayef wordmark</title><desc>Tayef and Arabic name with a three-ribbon spectral mark.</desc>
+<rect width="1280" height="360" rx="40" fill="#07111F"/>
+<g transform="translate(40 32) scale(.58)"><path d="M126 92 L246 174 L215 384 L113 430" fill="none" stroke="#27E1C1" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/><path d="M220 92 L330 184 L297 389 L199 430" fill="none" stroke="#8B5CF6" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/><path d="M314 92 L409 199 L369 389 L291 430" fill="none" stroke="#FF6B81" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="360" y="190" fill="#F7FAFC" font-family="sans-serif" font-size="126" font-weight="700" letter-spacing="6">TAYEF</text>
+<text x="1040" y="190" fill="#27E1C1" font-family="sans-serif" font-size="112" font-weight="700" text-anchor="middle" direction="rtl">طيف</text>
+<text x="364" y="252" fill="#A9B4C5" font-family="sans-serif" font-size="30" letter-spacing="5">LIVE • SÉRIES • FILMS</text>
+</svg>

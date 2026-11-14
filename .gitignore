@@ -1,0 +1,63 @@
+# --- Gradle, Kotlin et sorties de build ---
+.gradle/
+build/
+.kotlin/
+.cxx/
+.externalNativeBuild/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.hprof
+
+# Le Gradle Wrapper doit rester versionné
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
+!gradlew
+!gradlew.bat
+
+# --- Fichiers locaux, IDE et système ---
+local.properties
+.idea/
+*.iml
+.vscode/
+captures/
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.log
+*.tmp
+*.swp
+*~
+
+# --- Signature et secrets : ne jamais versionner ---
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.p8
+*.crt
+*.cer
+keystore.properties
+signing.properties
+secrets.properties
+secrets.*.properties
+.env
+.env.*
+!.env.example
+google-services.json
+service-account*.json
+credentials*.json
+*.secret
+*.secrets
+.netrc
+.npmrc
+id_rsa*
+id_ed25519*
+
+# Source de test locale : ne jamais versionner (voir §2.2 du fichier maître)
+.iptv-dev/
+dev-source*.json
+!dev-source.example.json

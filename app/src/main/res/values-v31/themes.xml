@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Android 12+ impose un écran de démarrage système : on ne peut pas le supprimer, seulement l'harmoniser.
+        Fond bleu nuit identique à l'introduction Tayef et icône vide : le système n'affiche qu'un aplat de la même
+        couleur, puis le logo apparaît en fondu dans l'introduction (aucun double logo). Avant Android 12,
+        `windowBackground` (values/themes.xml) joue ce rôle.
+    -->
+    <style name="Theme.Tayef" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/tayef_bg</item>
+        <item name="android:colorBackground">@color/tayef_bg</item>
+        <item name="android:colorAccent">@color/tayef_accent</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">@color/tayef_bg</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowSplashScreenBackground">@color/tayef_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/tayef_splash_system_icon</item>
+    </style>
+</resources>
