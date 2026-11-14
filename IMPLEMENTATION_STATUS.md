@@ -18,8 +18,8 @@ Garder ce fichier sous ~60 lignes : l'état actuel seulement. Le suivi des tâch
 
 ## Problèmes connus
 
-- **Tests `Browse*` instables** (`BrowseViewModelTest`, `BrowseComponentsUiTest`, 11–12 échecs au dernier passage) : `BrowseViewModel` calcule ses groupes dans `withContext(Dispatchers.Default)` alors que les tests lisent `state.value` juste après la construction. Suite complète non verte : 1 439 tests, 12 échecs (voir `TEST_REPORT.md`).
-- Lint : 0 erreur, 204 avertissements.
+- Aucun test instable observé : suite complète verte (1 589 tests, 0 échec) sur 3 passages consécutifs, voir `TEST_REPORT.md`. DataStore 1.1.7 : lire pendant la toute première écriture d'un fichier ne lève plus `FileNotFoundException` (#44, `DataStoreFirstWriteRaceTest`).
+- Lint : 0 erreur, 206 avertissements.
 
 ## Prochaine action
 
