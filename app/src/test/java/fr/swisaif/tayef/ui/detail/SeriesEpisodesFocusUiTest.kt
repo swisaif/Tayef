@@ -11,14 +11,12 @@ import androidx.compose.ui.input.key.KeyEvent as ComposeKeyEvent
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performKeyPress
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.semantics.SemanticsActions
 import fr.swisaif.tayef.data.Episode
 import fr.swisaif.tayef.data.SeriesDetail
 import fr.swisaif.tayef.domain.progress.WatchedPolicy
@@ -34,6 +32,7 @@ import org.robolectric.annotation.Config
  * bouclage ni perte, même en appui prolongé ; Haut remonte aussitôt ; OK ouvre l'épisode focalisé. Contenu réel de
  * l'écran ([SeriesContent]), exécuté sur la JVM avec des épisodes fictifs.
  */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "fr-w960dp-h540dp-xhdpi")
 class SeriesEpisodesFocusUiTest {
