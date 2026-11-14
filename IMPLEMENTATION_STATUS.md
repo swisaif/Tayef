@@ -5,6 +5,7 @@ Garder ce fichier sous ~60 lignes : l'état actuel seulement. Le suivi des tâch
 | Zone | État | Reste à vérifier |
 |---|---|---|
 | Navigation (D22) | `BrowseScreen` par grands groupes + filtres, Paging 3 | Xiaomi Box : focus, défilement, restauration |
+| Visuels des groupes (#8) | `GroupCovers` (domaine, testé) : un visuel par groupe, tiré de la base locale (catégories, plus récents, mieux notés), sans réseau ni fiche détaillée ; choisi une fois, stable ; repli local | Rendu réel du carrousel sur Xiaomi Box |
 | Catalogue | Room `tayef.db` v2, FTS4, `CatalogSync` par section | Mémoire et premier affichage sur appareil |
 | Lecteur (D13) | Barre à 4 contrôles, panneau audio / sous-titres, repli HLS → TS ; Retour en un seul appui (#12, JVM) | Retour réel sur Xiaomi Box (#12) ; bug #13 (focus épisodes) |
 | Progression / reprise (D14) | `ProgressRepository`, `WatchedPolicy` 92 % | Épisodes et statut de série sur appareil |

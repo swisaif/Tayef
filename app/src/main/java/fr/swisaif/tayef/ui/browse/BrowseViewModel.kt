@@ -10,6 +10,7 @@ import fr.swisaif.tayef.data.CatalogQuery
 import fr.swisaif.tayef.data.CategoryScope
 import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.data.FavoriteItem
+import fr.swisaif.tayef.data.ItemOrder
 import fr.swisaif.tayef.data.XtreamRepository
 import fr.swisaif.tayef.data.attempt
 import fr.swisaif.tayef.data.paging.BrowsePaging
@@ -19,9 +20,11 @@ import fr.swisaif.tayef.domain.catalog.BrowseFamily
 import fr.swisaif.tayef.domain.catalog.BrowseQueries
 import fr.swisaif.tayef.domain.catalog.BrowseSelection
 import fr.swisaif.tayef.domain.catalog.CatalogLayoutBuilder
-import fr.swisaif.tayef.domain.catalog.CategoryCover
+import fr.swisaif.tayef.domain.catalog.CoverCandidate
 import fr.swisaif.tayef.domain.catalog.FilterDimension
 import fr.swisaif.tayef.domain.catalog.FilterOption
+import fr.swisaif.tayef.domain.catalog.GroupCoverReader
+import fr.swisaif.tayef.domain.catalog.GroupCovers
 import fr.swisaif.tayef.domain.catalog.GroupId
 import fr.swisaif.tayef.domain.catalog.GroupSpec
 import fr.swisaif.tayef.domain.catalog.SectionLayout
@@ -31,7 +34,6 @@ import fr.swisaif.tayef.domain.refresh.SyncState
 import fr.swisaif.tayef.domain.session.ScrollPosition
 import fr.swisaif.tayef.domain.session.SessionSnapshot
 import fr.swisaif.tayef.domain.session.SessionStateManager
-import fr.swisaif.tayef.domain.watchnext.PosterUriPolicy
 import fr.swisaif.tayef.ui.live.ChannelEpg
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -110,8 +112,30 @@ class BrowseViewModel(
 
     private val _groupCovers = MutableStateFlow<Map<GroupId, String>>(emptyMap())
 
-    /** Image représentative de chaque groupe (miniature de catégorie existante), absente = illustration locale. */
+    /** Image représentative de chaque groupe (règles de [GroupCovers]), absente = illustration locale. */
     val groupCovers: StateFlow<Map<GroupId, String>> = _groupCovers.asStateFlow()
+
+    /** Lectures locales de [GroupCovers] : aucune requête réseau, aucune fiche détaillée ; un échec local = pas de visuel. */
+    private val groupCoverReader = object : GroupCoverReader {
+        override suspend fun categoryCovers(type: ContentType, ids: Collection<String>): Map<String, CoverCandidate> =
+            attempt { repository.categoryCovers(type, ids) }.getOrDefault(emptyMap())
+
+        override suspend fun items(
+            type: ContentType,
+            categories: CategoryScope,
+            order: ItemOrder,
+            ratedOnly: Boolean,
+            limit: Int,
+        ): List<CatalogItem> {
+            val sourceId = repository.sourceId ?: return emptyList()
+            val query = CatalogQuery(sourceId, type, categories, order = order, ratedOnly = ratedOnly)
+            return attempt { repository.queryPage(query, limit, 0) }.getOrDefault(emptyList())
+        }
+    }
+
+    // Déclarés avant `init` : le premier chargement des groupes (lancé par `init`) calcule déjà les visuels.
+    private val groupCoverRules = GroupCovers(groupCoverReader)
+    private var coversJob: Job? = null
 
     /** Nombre de contenus du groupe et des filtres courants (lu une fois par chargement, jamais en parcourant la liste). */
     val total: StateFlow<Int> = _total.asStateFlow()
@@ -239,19 +263,16 @@ class BrowseViewModel(
     }
 
     /**
-     * Images des cartes du carrousel : pour un groupe limité à des catégories du serveur, la meilleure miniature déjà en
-     * base ([CategoryCover], une requête indexée par catégorie, sans réseau). Les groupes « tout sauf » gardent
-     * l'illustration locale : on ne parcourt pas tout le catalogue pour une image.
+     * Images des cartes du carrousel (ticket #8) : la règle est dans [GroupCovers] (domaine, testée) ; ici seulement la
+     * lecture locale et la publication. Le calcul part **après** la publication des groupes (le carrousel ne l'attend pas :
+     * les cartes s'affichent avec leur illustration locale, l'image arrive ensuite) et ne refait rien pour un groupe dont
+     * le visuel est déjà choisi : il n'est jamais recalculé au déplacement du focus ni à chaque actualisation.
      */
-    private suspend fun loadGroupCovers(layouts: Map<ContentType, SectionLayout>) {
-        val covers = HashMap<GroupId, String>()
-        for (shortcut in BrowseQueries.shortcuts(family, layouts)) {
-            val ids = (shortcut.spec?.scope as? CategoryScope.Only)?.ids ?: continue
-            if (ids.isEmpty()) continue
-            val candidates = attempt { repository.categoryCovers(shortcut.id.type, ids) }.getOrDefault(emptyMap())
-            CategoryCover.bestOf(ids, candidates)?.image?.let { PosterUriPolicy.sanitize(it) }?.let { covers[shortcut.id] = it }
+    private fun loadGroupCovers(layouts: Map<ContentType, SectionLayout>) {
+        coversJob?.cancel()
+        coversJob = viewModelScope.launch {
+            _groupCovers.value = groupCoverRules.resolve(BrowseQueries.shortcuts(family, layouts))
         }
-        _groupCovers.value = covers
     }
 
     private suspend fun ratedMovieCount(): Int {
