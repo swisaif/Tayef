@@ -85,9 +85,14 @@ class BrowseSelectionTest {
     // ------------------------------------------------------------ Raccourcis
 
     @Test
-    fun `video shortcuts are Series, Aflem 3arabi, other categories in that order`() {
+    fun `video shortcuts are the series groups in the exact order, then Aflem 3arabi and other categories`() {
+        // Séries d'abord (Dernières séries, puis Anglais, Netflix, Apple TV+, Autres catégories ; « Séries arabes » et
+        // « Anime » sont masqués faute de catégorie correspondante), puis les films.
         assertEquals(
-            listOf(GroupId.SERIES, GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES),
+            listOf(
+                GroupId.SERIES, GroupId.SERIES_ENGLISH, GroupId.SERIES_NETFLIX, GroupId.SERIES_APPLE, GroupId.SERIES_OTHER,
+                GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES,
+            ),
             BrowseQueries.shortcuts(BrowseFamily.VIDEO, all).map { it.id },
         )
         assertTrue(BrowseQueries.shortcuts(BrowseFamily.VIDEO, all).all { it.spec != null })
