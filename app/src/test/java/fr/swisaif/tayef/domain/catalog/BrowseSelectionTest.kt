@@ -89,8 +89,12 @@ class BrowseSelectionTest {
         val series = BrowseQueries.shortcuts(BrowseFamily.SERIES, all)
         val movies = BrowseQueries.shortcuts(BrowseFamily.MOVIES, all)
 
-        assertEquals(GroupId.SERIES, series.first().id)
-        assertTrue("aucun groupe de films dans SÉRIES (ticket #24)", series.all { it.id.type == ContentType.SERIES })
+        // Ordre exact du ticket #5 (« Séries arabes » et « Anime » masqués faute de catégorie correspondante, vérifié par
+        // Copilot sur le poste du propriétaire), et aucun groupe de films dans SÉRIES (ticket #24).
+        assertEquals(
+            listOf(GroupId.SERIES, GroupId.SERIES_ENGLISH, GroupId.SERIES_NETFLIX, GroupId.SERIES_APPLE, GroupId.SERIES_OTHER),
+            series.map { it.id },
+        )
         assertEquals(listOf(GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES), movies.map { it.id })
         assertTrue((series + movies).all { it.spec != null })
     }
