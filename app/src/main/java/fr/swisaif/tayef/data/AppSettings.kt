@@ -39,6 +39,7 @@ class AppSettings(private val store: DataStore<Preferences>) {
         val watchedThreshold = intPreferencesKey("watched_threshold_percent")
         val lastSection = stringPreferencesKey("last_section")
         val startupSound = booleanPreferencesKey("startup_sound_enabled")
+        val navigationSound = booleanPreferencesKey("navigation_sound_enabled")
     }
 
     val player: Flow<PlayerPrefs> = store.data.map { it.toPlayerPrefs() }.distinctUntilChanged()
@@ -85,6 +86,13 @@ class AppSettings(private val store: DataStore<Preferences>) {
 
     suspend fun setStartupSoundEnabled(enabled: Boolean) {
         store.edit { it[Keys.startupSound] = enabled }
+    }
+
+    /** Réglage « Son de navigation » (ticket #33) : bip discret à chaque déplacement du focus ; activé par défaut. */
+    val navigationSoundEnabled: Flow<Boolean> = store.data.map { it[Keys.navigationSound] ?: true }.distinctUntilChanged()
+
+    suspend fun setNavigationSoundEnabled(enabled: Boolean) {
+        store.edit { it[Keys.navigationSound] = enabled }
     }
 
     private fun Preferences.toPlayerPrefs(): PlayerPrefs {

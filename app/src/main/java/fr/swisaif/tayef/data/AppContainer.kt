@@ -96,6 +96,11 @@ class AppContainer(context: Context) {
     val progress: ProgressRepository = DataStoreProgressRepository(appContext.progressDataStore, json)
     val settings = AppSettings(appContext.settingsDataStore)
 
+    /** Bip de navigation (ticket #33), suit le réglage « Son de navigation ». */
+    val navigationSound = NavigationSound(appContext).also { sound ->
+        appScope.launch { settings.navigationSoundEnabled.collect { sound.enabled = it } }
+    }
+
     /** Chaînes LIVE regardées récemment (raccourci « Récentes ») : donnée utilisateur, hors catalogue. */
     val recentChannels = RecentChannelsStore(appContext.settingsDataStore)
     val sessionState = SessionStateManager(DataStoreSnapshotStore(appContext.snapshotDataStore), clock, appScope)

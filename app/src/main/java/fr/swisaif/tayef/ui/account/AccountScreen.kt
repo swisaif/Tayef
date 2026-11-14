@@ -93,6 +93,17 @@ class AccountViewModel(private val container: AppContainer) : ViewModel() {
     val startupSound: StateFlow<Boolean> = container.settings.startupSoundEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
+    /** Réglage « Son de navigation » (ticket #33, activé par défaut). */
+    val navigationSound: StateFlow<Boolean> = container.settings.navigationSoundEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    fun toggleNavigationSound() {
+        viewModelScope.launch {
+            val current = container.settings.navigationSoundEnabled.first()
+            container.settings.setNavigationSoundEnabled(!current)
+        }
+    }
+
     fun toggleStartupSound() {
         viewModelScope.launch {
             val current = container.settings.startupSoundEnabled.first()
@@ -182,6 +193,7 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
     val state by vm.state.collectAsStateWithLifecycle()
     val threshold by vm.watchedThreshold.collectAsStateWithLifecycle()
     val startupSound by vm.startupSound.collectAsStateWithLifecycle()
+    val navigationSound by vm.navigationSound.collectAsStateWithLifecycle()
     val sync by container.sync.state.collectAsStateWithLifecycle()
     val lastRefresh by vm.lastRefresh.collectAsStateWithLifecycle()
     val refreshFocus = remember { FocusRequester() }
@@ -259,6 +271,14 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
             Text(stringResource(R.string.settings_startup_sound), style = MaterialTheme.typography.bodyLarge)
             Button(onClick = vm::toggleStartupSound, colors = marqueeButtonColors()) {
                 Text(stringResource(if (startupSound) R.string.common_on else R.string.common_off))
+            }
+        }
+
+        // Bip de navigation à la télécommande (ticket #33) : jamais pendant la lecture.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(stringResource(R.string.settings_navigation_sound), style = MaterialTheme.typography.bodyLarge)
+            Button(onClick = vm::toggleNavigationSound, colors = marqueeButtonColors()) {
+                Text(stringResource(if (navigationSound) R.string.common_on else R.string.common_off))
             }
         }
 
