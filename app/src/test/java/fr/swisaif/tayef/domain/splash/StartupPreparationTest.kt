@@ -73,6 +73,12 @@ class StartupPreparationTest {
         var inFlight = 0
         var maxInFlight = 0
         var probes = 0
+
+        /** Visuels de l'Accueil (ticket #10) : durée de préparation, échec éventuel, résultat. */
+        var visualsMs = 0L
+        var visualsFail = false
+        var visualsDone = false
+        var visualsCalls = 0
     }
 
     private class AuthRefused : IOException("identifiants refusés (simulé)")
@@ -109,6 +115,12 @@ class StartupPreparationTest {
             { type ->
                 world.probes++
                 type in world.usable
+            },
+            visuals = StartupVisuals {
+                world.visualsCalls++
+                if (world.visualsFail) throw IOException("image introuvable (simulé)")
+                delay(world.visualsMs)
+                world.visualsDone = true
             },
         )
 
@@ -755,12 +767,61 @@ class StartupPreparationTest {
     private companion object {
         const val START_MS = 1_700_000_000_000L
     }
+
+    // ---------------------------------------------------------------- Visuels de l'Accueil (ticket #10)
+
+    @Test
+    fun `home visuals are prepared during the intro, before the app opens, without extra wait`() = runTest {
+        val e = env {
+            usable += ContentType.LIVE
+            visualsMs = 500
+        }
+        e.start(fresh)
+        e.playIntro()
+
+        assertEquals(StartupPhase.Ready, e.phase)
+        assertTrue("visuels prêts avant l'ouverture", e.world.visualsDone)
+        assertEquals("aucune attente ajoutée : ouverture à la fin de l'introduction", SplashTimeline.TOTAL_MS, e.elapsedMs)
+        assertEquals(1, e.world.visualsCalls)
+    }
+
+    @Test
+    fun `slow visuals never push the opening past the four second window`() = runTest {
+        val e = env {
+            firstDataMs = 3_000
+            restMs = 30_000
+            visualsMs = 60_000
+        }
+        e.start(fresh)
+        e.playIntro()
+
+        e.elapse(SplashTimeline.PREPARATION_WINDOW_MS - SplashTimeline.TOTAL_MS)
+
+        assertEquals("ouverte au plus tard à 4 s, visuels ou pas", StartupPhase.Ready, e.phase)
+        assertTrue("les tuiles gardent leur repli local", !e.world.visualsDone)
+    }
+
+    @Test
+    fun `failing visuals never prevent the app from opening`() = runTest {
+        val e = env {
+            usable += ContentType.LIVE
+            visualsFail = true
+        }
+        e.start(fresh)
+        e.playIntro()
+
+        assertEquals(StartupPhase.Ready, e.phase)
+        assertEquals(1, e.world.visualsCalls)
+    }
+
+    @Test
+    fun `a restored session opens directly and never waits for visuals`() = runTest {
+        val e = env {
+            usable += ContentType.LIVE
+            visualsMs = 60_000
+        }
+        e.start(StartDecision.Continue)
+
+        assertEquals("ni introduction ni attente des visuels", 0, e.world.visualsCalls)
+    }
 }
-
-
-
-
-
-
-
-

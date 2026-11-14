@@ -26,6 +26,7 @@ import fr.swisaif.tayef.domain.splash.FullReload
 import fr.swisaif.tayef.domain.splash.StartupCoordinator
 import fr.swisaif.tayef.domain.splash.StartupDataProbe
 import fr.swisaif.tayef.domain.splash.StartupPreparation
+import fr.swisaif.tayef.domain.splash.StartupVisuals
 import fr.swisaif.tayef.domain.watchnext.ContentAvailability
 import fr.swisaif.tayef.domain.watchnext.ResumeInbox
 import fr.swisaif.tayef.domain.watchnext.ResumeResolver
@@ -33,6 +34,8 @@ import fr.swisaif.tayef.domain.watchnext.WatchNextInputs
 import fr.swisaif.tayef.domain.watchnext.WatchNextState
 import fr.swisaif.tayef.domain.watchnext.WatchNextStore
 import fr.swisaif.tayef.domain.watchnext.WatchNextSync
+import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,8 +50,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
-import java.io.File
-import java.util.concurrent.TimeUnit
 
 const val USER_AGENT = "Tayef/1.0 (Linux; Android TV)"
 
@@ -123,6 +124,8 @@ class AppContainer(context: Context) {
         sync = sync,
         coordinator = startup,
         probe = StartupDataProbe { type -> repository.hasUsableData(type) },
+        // Ticket #10 : visuels des tuiles choisis et images mises en cache disque pendant l'introduction.
+        visuals = StartupVisuals { HomeTileArtPrefetch.prefetch(appContext, HomeTileArtLoader(repository, homeTileArt).chooseAll()) },
     )
 
     val watchedPolicy: StateFlow<WatchedPolicy> = settings.watchedThresholdPercent
