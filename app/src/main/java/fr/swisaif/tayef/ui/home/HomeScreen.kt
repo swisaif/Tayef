@@ -113,10 +113,12 @@ fun HomeScreen(
     val vm: HomeViewModel = viewModel(key = "home") {
         HomeViewModel(
             container.repository, container.favoriteItems, container.progressByKey, container.watchedPolicy, container.hiddenHistory,
+            container.homeTileArt,
         )
     }
     val continueCards by vm.continueCards.collectAsStateWithLifecycle()
     val favoriteCards by vm.favoriteCards.collectAsStateWithLifecycle()
+    val tileArt by vm.tileArt.collectAsStateWithLifecycle()
     val favoriteKeys by container.favoriteKeys.collectAsStateWithLifecycle()
     val sync by container.sync.state.collectAsStateWithLifecycle()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -198,6 +200,8 @@ fun HomeScreen(
                             subtitle = stringResource(tile.subtitle),
                             accent = tile.accent,
                             icon = tile.icon,
+                            images = tileArt[tile.type].orEmpty(),
+                            logos = tile.type == ContentType.LIVE,
                             onClick = {
                                 container.lastSectionName = tile.section
                                 scope.launch { container.settings.setLastSection(tile.section) }

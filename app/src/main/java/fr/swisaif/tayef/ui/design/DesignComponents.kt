@@ -1,6 +1,8 @@
 package fr.swisaif.tayef.ui.design
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +35,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
@@ -161,6 +165,8 @@ fun SectionTile(
     icon: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    images: List<String> = emptyList(),
+    logos: Boolean = false,
 ) {
     val shape = RoundedCornerShape(Design.RadiusLarge)
     Surface(
@@ -174,24 +180,82 @@ fun SectionTile(
             focusedContentColor = AppColors.Text,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = Design.FocusScale),
-        border = focusBorder(shape, BorderStroke(2.dp, accent)),
+        // Seule la tuile focalisée porte le contour turquoise ; au repos, un liseré neutre.
+        border = focusBorder(shape, BorderStroke(1.dp, AppColors.Outline)),
         glow = ClickableSurfaceDefaults.glow(focusedGlow = FocusGlow),
     ) {
-        Box(Modifier.fillMaxSize().padding(start = 39.dp, end = 38.dp)) {
-            Column(Modifier.align(Alignment.CenterStart).padding(top = 6.dp)) {
-                Text(title, style = TayefType.TileTitle, color = AppColors.Text, maxLines = 1)
-                Spacer(Modifier.height(6.dp))
-                Text(subtitle, style = TayefType.Body, color = AppColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.fillMaxSize()) {
+            TileArtwork(images = images, logos = logos)
+            Box(Modifier.fillMaxSize().padding(start = 39.dp, end = 38.dp)) {
+                Column(Modifier.align(Alignment.CenterStart).padding(top = 6.dp)) {
+                    Text(title, style = TayefType.TileTitle, color = AppColors.Text, maxLines = 1)
+                    Spacer(Modifier.height(6.dp))
+                    Text(subtitle, style = TayefType.Body, color = AppColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (images.isEmpty()) {
+                    Icon(
+                        painterResource(icon),
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 50.dp).size(71.dp),
+                    )
+                }
             }
-            Icon(
-                painterResource(icon),
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 50.dp).size(71.dp),
-            )
         }
     }
 }
+
+/**
+ * Fond d'une tuile de l'Accueil, sur toute sa surface : illustration locale (toujours dessous : repli si rien n'est
+ * choisi, si une image échoue ou tarde), puis les images de la source côté « fin » — affiches 2:3 sur toute la hauteur
+ * (jamais étirées), ou logos de chaînes à taille modeste (jamais agrandis au point d'être flous) — et enfin un dégradé
+ * sombre côté « début » pour la lisibilité du texte blanc cassé. Respecte le sens de lecture (RTL).
+ */
+@Composable
+private fun TileArtwork(images: List<String>, logos: Boolean) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Box(Modifier.fillMaxSize()) {
+        Image(
+            painterResource(R.drawable.tayef_placeholder_backdrop),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (images.isNotEmpty()) {
+            if (logos) {
+                Row(
+                    Modifier.align(Alignment.CenterEnd).padding(end = 28.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    images.forEach { url ->
+                        AsyncImage(
+                            model = url,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(TileLogoSize).clip(RoundedCornerShape(12.dp))
+                                .background(AppColors.Night.copy(alpha = 0.55f)).padding(10.dp),
+                        )
+                    }
+                }
+            } else {
+                Row(Modifier.align(Alignment.CenterEnd).fillMaxHeight()) {
+                    images.forEach { url ->
+                        AsyncImage(
+                            model = url,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxHeight().aspectRatio(2f / 3f),
+                        )
+                    }
+                }
+            }
+        }
+        val scrim = listOf(AppColors.Night.copy(alpha = 0.96f), AppColors.Night.copy(alpha = 0.78f), Color.Transparent)
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(if (rtl) scrim.reversed() else scrim)))
+    }
+}
+
+private val TileLogoSize = 96.dp
 
 /**
  * Carte de contenu 247 × 371 : visuel de la source (repli : initiales), puis zone de texte (titre, méta) et, pour un

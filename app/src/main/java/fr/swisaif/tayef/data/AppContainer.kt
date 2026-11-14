@@ -224,6 +224,9 @@ class AppContainer(context: Context) {
     @Volatile
     var lastSectionName: String? = null
 
+    /** Visuels des tuiles de l'Accueil, stables pendant la session (ticket #2). */
+    val homeTileArt = fr.swisaif.tayef.domain.catalog.HomeTileArtMemory()
+
     /**
      * Suppression de la source (après confirmation explicite) : identifiants, catalogue, progression, statuts
      * « regardé », favoris et instantané de session associés (maître 6.4).
