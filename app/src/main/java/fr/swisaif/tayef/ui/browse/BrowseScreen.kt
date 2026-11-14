@@ -61,6 +61,7 @@ import fr.swisaif.tayef.data.PlayItem
 import fr.swisaif.tayef.data.attempt
 import fr.swisaif.tayef.data.ratingLabel
 import fr.swisaif.tayef.domain.catalog.BrowseFamily
+import fr.swisaif.tayef.domain.catalog.DisplayTitle
 import fr.swisaif.tayef.domain.catalog.GroupId
 import fr.swisaif.tayef.domain.catalog.ImagePrefetchWindow
 import fr.swisaif.tayef.domain.catalog.Subset
@@ -571,7 +572,7 @@ private fun LiveChannelRow(
                 modifier = Modifier.size(width = 120.dp, height = 68.dp).clip(RoundedCornerShape(10.dp)),
             )
             Text(
-                channel.title,
+                remember(channel.title) { DisplayTitle.of(channel.title) }.let { d -> listOf(d.text, d.badges.joinToString(" · ")).filter { it.isNotEmpty() }.joinToString("  ·  ") },
                 style = TayefType.Title,
                 color = AppColors.Text,
                 maxLines = 1,
