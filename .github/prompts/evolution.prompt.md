@@ -1,7 +1,6 @@
 ---
 name: evolution
-description: Évolution Tayef : lecteur minimaliste, reprise, sortie, restauration d'état, actualisation des catalogues, ordre Live, absence de 2 h.
+description: Lance l'évolution décrite dans docs/TAYEF_EVOLUTIONS.md, ticket par ticket (tableau de bord #16).
 agent: orchestrator
 ---
-
-Lis `.github/COPILOT_MASTER_ANDROID_TV.md` (décisions D13 à D20, sections 3.13 à 3.20, phase 13), analyse l'existant, présente un plan court puis implémente sans attendre de validation.
+Lis le ticket #16 (tableau de bord), choisis le prochain ticket ouvert du lot demandé (${input:lot}), puis traite-le comme le prompt `ticket`. Ne lis `docs/TAYEF_EVOLUTIONS.md` que pour la section citée par le ticket.
