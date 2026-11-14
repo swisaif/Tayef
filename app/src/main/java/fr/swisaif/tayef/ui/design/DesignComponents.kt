@@ -49,6 +49,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import fr.swisaif.tayef.R
+import fr.swisaif.tayef.domain.catalog.DisplayTitle
 import fr.swisaif.tayef.data.AppLanguage
 import fr.swisaif.tayef.domain.progress.WatchStatus
 import fr.swisaif.tayef.ui.common.FavoriteBadge
@@ -324,6 +325,9 @@ fun ContentCard(
 ) {
     val shape = RoundedCornerShape(Design.RadiusLarge)
     var focused by remember { mutableStateOf(false) }
+    // Ticket #9 : préfixes techniques reconnus retirés à l'affichage seulement, rendus en badges en tête de la ligne méta.
+    val display = remember(title) { DisplayTitle.of(title) }
+    val metaLine = listOfNotNull(display.badges.joinToString(" · ").ifEmpty { null }, meta).joinToString(" • ").ifEmpty { null }
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -392,14 +396,14 @@ fun ContentCard(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    title,
+                    display.text,
                     style = TayefType.Title.copy(fontSize = 20.sp, lineHeight = 26.sp),
                     color = AppColors.Text,
                     maxLines = 1,
                     overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
                 )
-                if (meta != null) {
-                    Text(meta, style = TayefType.Label, color = AppColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (metaLine != null) {
+                    Text(metaLine, style = TayefType.Label, color = AppColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (indicator?.status == WatchStatus.STARTED) {
