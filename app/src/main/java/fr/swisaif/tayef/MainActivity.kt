@@ -7,12 +7,23 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.lifecycleScope
 import fr.swisaif.tayef.data.AppContainer
 import fr.swisaif.tayef.data.AppLanguage
@@ -22,6 +33,7 @@ import fr.swisaif.tayef.data.watchnext.WRITE_EPG_DATA_PERMISSION
 import fr.swisaif.tayef.domain.refresh.RefreshReason
 import fr.swisaif.tayef.domain.session.FreshReason
 import fr.swisaif.tayef.domain.session.StartDecision
+import fr.swisaif.tayef.ui.common.LocalNavigationSound
 import fr.swisaif.tayef.ui.navigation.AppNavHost
 import fr.swisaif.tayef.ui.navigation.HomeRoute
 import fr.swisaif.tayef.ui.navigation.LoginRoute
@@ -123,7 +135,28 @@ class MainActivity : ComponentActivity() {
                     onRetryData = { container.preparation.retry() },
                     onRetryReload = { container.fullReload.retry() },
                 ) {
-                    start?.let { AppNavHost(container, it, resetToken, onQuit = ::quit) }
+                    // Bip de navigation (ticket #33), un seul point d'émission : une flèche que l'écran n'a pas gérée déplace le
+                    // focus ici (comme le ferait le système) et le bip ne sonne que si le focus a réellement bougé.
+                    val focusManager = LocalFocusManager.current
+                    CompositionLocalProvider(LocalNavigationSound provides { container.navigationSound.onFocusMove(moved = true) }) {
+                        Box(
+                            Modifier.fillMaxSize().onKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                                val direction = when (event.key) {
+                                    Key.DirectionUp -> FocusDirection.Up
+                                    Key.DirectionDown -> FocusDirection.Down
+                                    Key.DirectionLeft -> FocusDirection.Left
+                                    Key.DirectionRight -> FocusDirection.Right
+                                    else -> return@onKeyEvent false
+                                }
+                                val moved = focusManager.moveFocus(direction)
+                                container.navigationSound.onFocusMove(moved)
+                                moved
+                            },
+                        ) {
+                            start?.let { AppNavHost(container, it, resetToken, onQuit = ::quit) }
+                        }
+                    }
                 }
             }
         }

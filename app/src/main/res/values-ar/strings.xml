@@ -368,4 +368,5 @@
     <string name="keyboard_mode_arabic">لوحة مفاتيح عربية</string>
     <string name="keyboard_mode_french">لوحة مفاتيح فرنسية</string>
     <string name="keyboard_mode_symbols">رموز</string>
+    <string name="settings_navigation_sound">صوت التنقّل</string>
 </resources>

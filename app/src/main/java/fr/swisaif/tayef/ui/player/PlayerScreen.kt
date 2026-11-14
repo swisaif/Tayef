@@ -136,6 +136,11 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
     }
 
     val context = LocalContext.current
+    // Jamais de bip de navigation par-dessus une vidéo (ticket #33).
+    DisposableEffect(Unit) {
+        val release = container.navigationSound.suppress()
+        onDispose { release() }
+    }
     val appScope = container.appScope
     val clock = container.clock
     val isLive = queue.isLive

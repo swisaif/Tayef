@@ -366,4 +366,5 @@
     <string name="keyboard_mode_arabic">Clavier arabe</string>
     <string name="keyboard_mode_french">Clavier français</string>
     <string name="keyboard_mode_symbols">Symboles</string>
+    <string name="settings_navigation_sound">Son de navigation</string>
 </resources>

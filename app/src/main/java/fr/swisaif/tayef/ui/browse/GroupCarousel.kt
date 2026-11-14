@@ -63,6 +63,7 @@ import fr.swisaif.tayef.R
 import fr.swisaif.tayef.domain.catalog.CircularCarousel
 import fr.swisaif.tayef.domain.catalog.GroupId
 import fr.swisaif.tayef.domain.catalog.Shortcut
+import fr.swisaif.tayef.ui.common.LocalNavigationSound
 import fr.swisaif.tayef.ui.theme.AppColors
 import fr.swisaif.tayef.ui.theme.Design
 import fr.swisaif.tayef.ui.theme.TayefType
@@ -93,6 +94,7 @@ fun GroupCarousel(
     // Appui d'OK commencé sur le carrousel : seul son relâchement ouvre le groupe (un relâchement venu d'ailleurs est ignoré).
     var okPressed by remember { mutableStateOf(false) }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val navigationSound = LocalNavigationSound.current
     val centerLabel = stringResource(groupLabelRes(shortcuts[index].id))
 
     Box(
@@ -124,10 +126,12 @@ fun GroupCarousel(
                 when (event.key) {
                     Key.DirectionRight -> {
                         index = if (rtl) CircularCarousel.previous(index, size) else CircularCarousel.next(index, size)
+                        if (size > 1) navigationSound()
                         true
                     }
                     Key.DirectionLeft -> {
                         index = if (rtl) CircularCarousel.next(index, size) else CircularCarousel.previous(index, size)
+                        if (size > 1) navigationSound()
                         true
                     }
                     else -> false
