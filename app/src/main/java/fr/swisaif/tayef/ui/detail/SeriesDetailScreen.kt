@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
@@ -312,14 +313,14 @@ fun SeriesDetailScreen(container: AppContainer, route: SeriesRoute, onPlay: Play
 }
 
 /** État de la zone des épisodes : la fiche et l'action Favoris, elles, ne dépendent jamais de cet état. */
-private sealed interface EpisodesStatus {
+internal sealed interface EpisodesStatus {
     data object Loading : EpisodesStatus
     data class Failed(val message: String) : EpisodesStatus
     data object Ready : EpisodesStatus
 }
 
 @Composable
-private fun SeriesContent(
+internal fun SeriesContent(
     series: SeriesDetail,
     season: Int,
     episodesStatus: EpisodesStatus,
@@ -418,13 +419,17 @@ private fun SeriesContent(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(4.dp),
                     ) {
-                        itemsIndexed(episodes, key = { _, episode -> episode.id }) { _, episode ->
+                        itemsIndexed(episodes, key = { _, episode -> episode.id }) { index, episode ->
                             EpisodeRow(
                                 episode = episode,
                                 indicator = indicatorFor(recordOf(episode), policy),
                                 onClick = { onPlayEpisode(episode) },
                                 modifier = Modifier
                                     .then(if (episode.id == focusTargetId) Modifier.focusRequester(episodeFocus) else Modifier)
+                                    // Ticket #13 : la liste de la saison est complète (aucune pagination) ; Bas sur le dernier
+                                    // épisode ne doit mener nulle part. Sans cela, la recherche de focus de Compose sort de la
+                                    // liste et le focus peut tomber sur un élément invisible ou disparaître.
+                                    .then(if (index == episodes.lastIndex) Modifier.focusProperties { down = FocusRequester.Cancel } else Modifier)
                                     .onFocusChanged { if (it.hasFocus) onEpisodeFocused(episode) },
                             )
                         }
