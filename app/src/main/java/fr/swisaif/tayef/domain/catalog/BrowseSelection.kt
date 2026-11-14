@@ -93,13 +93,13 @@ object BrowseQueries {
 
     /**
      * Groupe à ouvrir : celui demandé s'il existe, sinon le **raccourci correspondant** à la section d'où l'on vient
-     * (Séries → Séries ; Films → Aflem 3arabi, à défaut Autres catégories ; Direct → le premier groupe).
+     * (Séries → Dernières séries ; Films → Derniers films ; Direct → le premier groupe).
      */
     fun initialGroup(type: ContentType, requested: GroupId?, shortcuts: List<Shortcut>): GroupId? {
         if (requested != null && shortcuts.any { it.id == requested }) return requested
         val preferred = when (type) {
             ContentType.SERIES -> listOf(GroupId.SERIES)
-            ContentType.MOVIE -> listOf(GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES)
+            ContentType.MOVIE -> listOf(GroupId.MOVIES_LATEST, GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES)
             ContentType.LIVE -> emptyList()
         }
         return preferred.firstOrNull { p -> shortcuts.any { it.id == p } } ?: shortcuts.firstOrNull()?.id
@@ -120,10 +120,14 @@ object BrowseQueries {
         GroupId.SERIES_OTHER, GroupId.SERIES_ANIME,
     )
 
-    private val MOVIES_ORDER = listOf(GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES)
+    /** Ordre exact des groupes de films (ticket #6). */
+    private val MOVIES_ORDER = listOf(
+        GroupId.MOVIES_LATEST, GroupId.ARABIC_MOVIES, GroupId.MOVIES_TUNISIAN, GroupId.MOVIES_EGYPTIAN,
+        GroupId.MOVIES_ANIMATION, GroupId.MOVIES_TOP_RATED, GroupId.OTHER_MOVIES,
+    )
 
     /** Raccourcis proposés tant que leur section n'est pas connue (première actualisation en cours). */
-    private val PROVISIONAL = setOf(GroupId.SERIES, GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES)
+    private val PROVISIONAL = setOf(GroupId.SERIES, GroupId.MOVIES_LATEST)
 
     /** Ordre par défaut : ajouts récents (vidéo), ordre du serveur (Direct : une chaîne n'a pas de date d'ajout utile). */
     fun defaultOrder(type: ContentType): ItemOrder = if (type == ContentType.LIVE) ItemOrder.SOURCE else ItemOrder.RECENT
@@ -146,9 +150,10 @@ object BrowseQueries {
             type = type,
             categories = spec.scopeFor(selection.resolved(spec)),
             ids = if (selection.subset == Subset.ALL) null else subsetIds,
-            order = order ?: defaultOrder(type),
+            order = order ?: spec.order ?: defaultOrder(type),
             collapseVariants = type == ContentType.LIVE,
             priorityCategoryIds = if (selection.options.isEmpty()) spec.priorityCategoryIds else emptySet(),
+            ratedOnly = spec.ratedOnly,
         )
     }
 }

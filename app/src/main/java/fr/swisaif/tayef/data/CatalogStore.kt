@@ -2,8 +2,11 @@ package fr.swisaif.tayef.data
 
 import fr.swisaif.tayef.domain.catalog.CoverCandidate
 
-/** Ordre d'une page d'éléments : ajouts récents (dates absentes en dernier), ordre de la source, ou titre normalisé. */
-enum class ItemOrder { RECENT, SOURCE, TITLE }
+/**
+ * Ordre d'une page d'éléments : ajouts récents (dates absentes en dernier), ordre de la source, titre normalisé, ou note
+ * de la source décroissante ([RATING], ticket #6 ; voir `fr.swisaif.tayef.domain.catalog.MovieRating`).
+ */
+enum class ItemOrder { RECENT, SOURCE, TITLE, RATING }
 
 /**
  * Catégories retenues par une lecture. Les éléments **sans catégorie** (`categoryId` nul) ne sont retenus que par
@@ -59,6 +62,8 @@ data class CatalogQuery(
     val order: ItemOrder = ItemOrder.RECENT,
     val collapseVariants: Boolean = false,
     val priorityCategoryIds: Set<String> = emptySet(),
+    /** Seulement les éléments dont la note de la source est exploitable (`MovieRating`) : « Les mieux notés ». */
+    val ratedOnly: Boolean = false,
 )
 
 /** Périmètre d'une recherche limitée à un groupe : une seule section, et les catégories de ce groupe. */

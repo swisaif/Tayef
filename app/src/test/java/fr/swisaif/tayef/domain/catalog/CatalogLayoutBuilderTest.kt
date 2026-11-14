@@ -35,21 +35,25 @@ class CatalogLayoutBuilderTest {
     )
 
     @Test
-    fun `movies split into Arabic films and the rest, nothing is lost`() {
+    fun `movies split into latest, Arabic, Tunisian films and the rest, nothing is lost`() {
         val layout = layout(ContentType.MOVIE, movieCategories, movieCounts)
+        val latest = layout.group(GroupId.MOVIES_LATEST)!!
         val arabic = layout.group(GroupId.ARABIC_MOVIES)!!
+        val tunisian = layout.group(GroupId.MOVIES_TUNISIAN)!!
         val other = layout.group(GroupId.OTHER_MOVIES)!!
 
-        assertEquals(listOf(GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES), layout.groups.map { it.id })
+        assertEquals(listOf(GroupId.MOVIES_LATEST, GroupId.ARABIC_MOVIES, GroupId.MOVIES_TUNISIAN, GroupId.OTHER_MOVIES), layout.groups.map { it.id })
+        assertEquals("Derniers films : tous les films", CategoryScope.All, latest.scope)
+        assertEquals(movieCounts.values.sum(), latest.itemCount)
         assertEquals(CategoryScope.Only(setOf("1", "2", "8")), arabic.scope)
         assertEquals(10 + 20 + 80, arabic.itemCount)
-        assertEquals("tout le reste, sans catégorie et catégorie inconnue compris", CategoryScope.AllExcept(setOf("1", "2", "8")), other.scope)
-        assertEquals(movieCounts.values.sum() - arabic.itemCount, other.itemCount)
-        assertEquals("aucun contenu perdu", movieCounts.values.sum(), arabic.itemCount + other.itemCount)
-        // Chaque catégorie du serveur est accessible : soit retenue par un groupe, soit par l'autre.
+        assertEquals("« Films tunisiens » : pays dans le nom", CategoryScope.Only(setOf("7")), tunisian.scope)
+        assertEquals("tout le reste, sans catégorie et catégorie inconnue compris", CategoryScope.AllExcept(setOf("1", "2", "8", "7")), other.scope)
+        assertEquals("aucun contenu perdu", movieCounts.values.sum(), arabic.itemCount + tunisian.itemCount + other.itemCount)
+        // Chaque catégorie du serveur est accessible : retenue par exactement un des groupes thématiques ou par « Autres ».
         (movieCategories.map { it.id } + "999").forEach { id ->
-            assertTrue("catégorie $id", arabic.scope.accepts(id) || other.scope.accepts(id))
-            assertFalse("catégorie $id dans un seul groupe", arabic.scope.accepts(id) && other.scope.accepts(id))
+            val holders = listOf(arabic, tunisian, other).count { it.scope.accepts(id) }
+            assertEquals("catégorie $id", 1, holders)
         }
         assertTrue("éléments sans catégorie", other.scope.accepts(null))
     }
@@ -78,20 +82,20 @@ class CatalogLayoutBuilderTest {
 
         assertEquals(listOf("AR | Action", "أفلام عربية", "ARABIC MOVIES 4K"), arabic.filters.map { it.categoryName })
         assertTrue(arabic.filters.all { it.dimension == FilterDimension.CATEGORY && it.key == null })
-        assertEquals("catégories vides masquées", setOf("3", "4", "5", "6", "7"), other.filters.flatMap { it.categoryIds }.toSet())
-        assertEquals("noms d'origine conservés", "Films tunisiens", other.filters.first { it.categoryIds == setOf("7") }.categoryName)
+        assertEquals("catégories vides masquées", setOf("3", "4", "5", "6"), other.filters.flatMap { it.categoryIds }.toSet())
+        assertEquals("noms d'origine conservés", "Documentaires", other.filters.first { it.categoryIds == setOf("6") }.categoryName)
 
         val single = layout(ContentType.MOVIE, cats("1" to "AR | Action", "2" to "Comédie"), mapOf("1" to 3, "2" to 4))
         assertTrue("un seul genre : aucun filtre inutile", single.group(GroupId.ARABIC_MOVIES)!!.filters.isEmpty())
     }
 
     @Test
-    fun `without Arabic categories there is only the other group, and with only Arabic ones only the Arabic group`() {
+    fun `a group identical to latest films is never shown twice`() {
         val none = layout(ContentType.MOVIE, cats("1" to "Action", "2" to "Drame"), mapOf("1" to 3, "2" to 4))
-        assertEquals(listOf(GroupId.OTHER_MOVIES), none.groups.map { it.id })
+        assertEquals("« Autres catégories » = tout : doublon de Derniers films", listOf(GroupId.MOVIES_LATEST), none.groups.map { it.id })
 
         val all = layout(ContentType.MOVIE, cats("1" to "AR | Action", "2" to "أفلام عربية"), mapOf("1" to 3, "2" to 4))
-        assertEquals(listOf(GroupId.ARABIC_MOVIES), all.groups.map { it.id })
+        assertEquals("films tous arabes : doublon de Derniers films", listOf(GroupId.MOVIES_LATEST), all.groups.map { it.id })
 
         assertTrue(layout(ContentType.MOVIE, movieCategories, emptyMap()).groups.isEmpty())
         assertTrue(layout(ContentType.MOVIE, emptyList(), emptyMap()).groups.isEmpty())

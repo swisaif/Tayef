@@ -233,6 +233,12 @@
     <string name="series_group_other">فئات أخرى</string>
     <string name="series_group_anime">أنمي</string>
     <string name="browse_shortcut_arabic_movies">أفلام عربية</string>
+    <string name="movies_group_latest">أحدث الأفلام</string>
+    <string name="movies_group_tunisian">أفلام تونسية</string>
+    <string name="movies_group_egyptian">أفلام مصرية</string>
+    <string name="movies_group_animation">أفلام أنمي</string>
+    <string name="movies_group_top_rated">الأعلى تقييماً على الإطلاق</string>
+    <string name="movies_top_rated_scope">من بين أفلام مكتبتك، حسب التقييم الذي يوفره المصدر</string>
     <string name="browse_shortcut_other_movies">فئات أخرى</string>
     <string name="live_group_maghreb">تونس / المغرب العربي</string>
     <string name="live_group_bein">beIN Sports</string>

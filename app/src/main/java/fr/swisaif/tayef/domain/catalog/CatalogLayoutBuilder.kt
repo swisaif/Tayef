@@ -3,6 +3,7 @@ package fr.swisaif.tayef.domain.catalog
 import fr.swisaif.tayef.data.Category
 import fr.swisaif.tayef.data.CategoryScope
 import fr.swisaif.tayef.data.ContentType
+import fr.swisaif.tayef.data.ItemOrder
 
 /**
  * Construit les grands groupes et leurs filtres à partir des **catégories du serveur et de leurs effectifs** (jamais des
@@ -25,9 +26,11 @@ object CatalogLayoutBuilder {
         categories: List<Category>,
         counts: Map<String?, Int>,
         rules: LiveCategoryRules = LiveCategoryRules.DEFAULT,
+        /** Films avec une note exploitable ([MovieRating]) dans l'index local : 0 = pas de groupe « Les mieux notés ». */
+        ratedCount: Int = 0,
     ): SectionLayout = when (type) {
         ContentType.SERIES -> SectionLayout(type, series(categories, counts))
-        ContentType.MOVIE -> SectionLayout(type, movies(categories, counts))
+        ContentType.MOVIE -> SectionLayout(type, movies(categories, counts, ratedCount))
         ContentType.LIVE -> SectionLayout(type, live(categories, counts, rules))
     }
 
@@ -90,23 +93,51 @@ object CatalogLayoutBuilder {
 
     // ------------------------------------------------------------------ Films
 
-    private fun movies(categories: List<Category>, counts: Map<String?, Int>): List<GroupSpec> {
+    /**
+     * Groupes de films, dans l'ordre exact du ticket #6 : Derniers films, Films arabes, Films tunisiens, Films égyptiens,
+     * Films d'animation, Les mieux notés de tous les temps, Autres catégories.
+     *
+     * - « Derniers films » : tous les films, toutes origines, ajouts récents d'abord (jamais l'année de sortie).
+     * - Origine et animation : d'après le **nom de la catégorie du serveur** seulement ; recoupements utiles autorisés
+     *   (« Films tunisiens » peut aussi être « arabe »), jamais deux fois dans un même groupe ; en cas de doute, la catégorie
+     *   reste dans « Autres catégories » (classement plus général).
+     * - « Les mieux notés » : films notés de l'index local ([ratedCount] > 0), triés par note ([MovieRating]) ; sans note
+     *   exploitable, le groupe n'existe pas (aucun classement fabriqué).
+     * - « Autres catégories » : tout ce qui n'a ni origine ni animation reconnue, films sans catégorie compris.
+     * - Aucun groupe vide ; un groupe identique à « Derniers films » est omis.
+     */
+    private fun movies(categories: List<Category>, counts: Map<String?, Int>, ratedCount: Int): List<GroupSpec> {
         val total = counts.values.sum()
         if (total <= 0) return emptyList()
         val visible = withItems(categories, counts)
-        val arabic = visible.filter { CatalogGroupRules.ARABIC_MOVIES.matches(it.name) }
-        val arabicIds = arabic.mapTo(LinkedHashSet()) { it.id }
-        val arabicCount = count(arabicIds, counts)
-        val otherCount = total - arabicCount
 
-        val groups = ArrayList<GroupSpec>(2)
-        if (arabicCount > 0) {
-            groups += GroupSpec(GroupId.ARABIC_MOVIES, CategoryScope.Only(arabicIds), arabicCount, categoryOptions(arabic, counts))
+        fun idsOf(matcher: NameMatcher) = visible.filter { matcher.matches(it.name) }.mapTo(LinkedHashSet()) { it.id }
+        val arabic = idsOf(CatalogGroupRules.ARABIC_MOVIES)
+        val tunisian = idsOf(CatalogGroupRules.TUNISIAN_MOVIES)
+        val egyptian = idsOf(CatalogGroupRules.EGYPTIAN_MOVIES)
+        val animation = idsOf(CatalogGroupRules.ANIMATION_MOVIES)
+        val claimed = arabic + tunisian + egyptian + animation
+
+        fun themed(id: GroupId, ids: Set<String>): GroupSpec? {
+            val n = count(ids, counts)
+            if (n <= 0 || n >= total) return null
+            return GroupSpec(id, CategoryScope.Only(ids), n, categoryOptions(visible.filter { it.id in ids }, counts))
         }
-        if (otherCount > 0) {
-            val others = visible.filter { it.id !in arabicIds }
+
+        val groups = arrayListOf(GroupSpec(GroupId.MOVIES_LATEST, CategoryScope.All, total, emptyList()))
+        groups += listOfNotNull(
+            themed(GroupId.ARABIC_MOVIES, arabic),
+            themed(GroupId.MOVIES_TUNISIAN, tunisian),
+            themed(GroupId.MOVIES_EGYPTIAN, egyptian),
+            themed(GroupId.MOVIES_ANIMATION, animation),
+        )
+        if (ratedCount > 0) {
+            groups += GroupSpec(GroupId.MOVIES_TOP_RATED, CategoryScope.All, ratedCount, emptyList(), order = ItemOrder.RATING, ratedOnly = true)
+        }
+        val otherCount = total - count(claimed, counts)
+        if (otherCount > 0 && otherCount < total) {
             // Le reste du catalogue, éléments sans catégorie compris : `AllExcept`, jamais une liste de toutes les autres.
-            groups += GroupSpec(GroupId.OTHER_MOVIES, CategoryScope.AllExcept(arabicIds), otherCount, categoryOptions(others, counts))
+            groups += GroupSpec(GroupId.OTHER_MOVIES, CategoryScope.AllExcept(claimed), otherCount, categoryOptions(visible.filter { it.id !in claimed }, counts))
         }
         return groups
     }

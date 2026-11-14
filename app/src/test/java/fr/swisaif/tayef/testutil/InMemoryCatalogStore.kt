@@ -11,6 +11,7 @@ import fr.swisaif.tayef.data.SectionWriter
 import fr.swisaif.tayef.domain.catalog.CategoryCover
 import fr.swisaif.tayef.domain.catalog.ChannelVariants
 import fr.swisaif.tayef.domain.catalog.CoverCandidate
+import fr.swisaif.tayef.domain.catalog.MovieRating
 import fr.swisaif.tayef.domain.catalog.SearchTextNormalizer
 
 /**
@@ -79,6 +80,7 @@ class InMemoryCatalogStore : CatalogStore {
                 .thenBy { it.position }.thenBy { it.item.id }
             ItemOrder.SOURCE -> compareBy<Row> { it.position }.thenBy { it.item.id }
             ItemOrder.TITLE -> compareBy<Row> { it.norm }.thenBy { it.item.id }
+            ItemOrder.RATING -> byRating
         }
         selected.sortedWith(comparator).drop(offset).take(limit).map { it.item }
     }
@@ -117,6 +119,10 @@ class InMemoryCatalogStore : CatalogStore {
             .map { it.item.copy(variantCount = me.item.variantCount) }
     }
 
+    /** Note décroissante (non notés à 0), puis ajouts récents, puis ordre de la source : comme `CatalogSql.RATING_EXPR`. */
+    private val byRating: Comparator<Row> = compareByDescending<Row> { MovieRating.score(it.item.rating) ?: 0.0 }
+        .thenByDescending { it.item.addedAt ?: Long.MIN_VALUE }.thenBy { it.position }.thenBy { it.item.id }
+
     /** Mêmes règles que `CatalogSql` : catégories, identifiants, mots en préfixe, pertinence puis ordre total. */
     private fun matching(query: CatalogQuery): List<Row> {
         val tokens = SearchTextNormalizer.tokens(query.text)
@@ -125,12 +131,14 @@ class InMemoryCatalogStore : CatalogStore {
             query.categories.accepts(row.item.categoryId) &&
                 (query.ids == null || row.item.id in query.ids) &&
                 (!query.collapseVariants || row.primary) &&
+                (!query.ratedOnly || MovieRating.score(row.item.rating) != null) &&
                 (tokens.isEmpty() || tokens.all { t -> row.norm.split(' ').any { w -> w.startsWith(t) } })
         }
         val order: Comparator<Row> = when (query.order) {
             ItemOrder.RECENT -> compareByDescending<Row> { it.item.addedAt ?: Long.MIN_VALUE }.thenBy { it.position }.thenBy { it.item.id }
             ItemOrder.SOURCE -> compareBy<Row> { it.position }.thenBy { it.item.id }
             ItemOrder.TITLE -> compareBy<Row> { it.norm }.thenBy { it.item.id }
+            ItemOrder.RATING -> byRating
         }
         val relevance = compareBy<Row> { row ->
             when {

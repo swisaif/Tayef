@@ -6,6 +6,7 @@ import fr.swisaif.tayef.data.CatalogMeta
 import fr.swisaif.tayef.data.CatalogQuery
 import fr.swisaif.tayef.data.CatalogStore
 import fr.swisaif.tayef.data.Category
+import fr.swisaif.tayef.data.CategoryScope
 import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.data.ItemOrder
 import fr.swisaif.tayef.data.SectionWriter
@@ -48,17 +49,23 @@ class RoomCatalogStore(private val db: TayefDatabase) : CatalogStore {
         offset: Int,
     ): List<CatalogItem> {
         val t = type.name
+        if (order == ItemOrder.RATING) {
+            val scope = categoryId?.let { CategoryScope.Only(setOf(it)) } ?: CategoryScope.All
+            return query(CatalogQuery(sourceId, type, scope, order = ItemOrder.RATING), limit, offset)
+        }
         val rows = if (categoryId == null) {
             when (order) {
                 ItemOrder.RECENT -> dao.pageRecentAll(sourceId, t, limit, offset)
                 ItemOrder.SOURCE -> dao.pageSourceAll(sourceId, t, limit, offset)
                 ItemOrder.TITLE -> dao.pageTitleAll(sourceId, t, limit, offset)
+                ItemOrder.RATING -> error("traité plus haut")
             }
         } else {
             when (order) {
                 ItemOrder.RECENT -> dao.pageRecentInCategory(sourceId, t, categoryId, limit, offset)
                 ItemOrder.SOURCE -> dao.pageSourceInCategory(sourceId, t, categoryId, limit, offset)
                 ItemOrder.TITLE -> dao.pageTitleInCategory(sourceId, t, categoryId, limit, offset)
+                ItemOrder.RATING -> error("traité plus haut")
             }
         }
         return rows.map { it.toItem() }

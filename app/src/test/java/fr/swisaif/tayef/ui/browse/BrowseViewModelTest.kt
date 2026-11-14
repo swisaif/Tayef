@@ -140,12 +140,20 @@ class BrowseViewModelTest {
     // ---------------------------------------------------------------- Films et séries
 
     @Test
-    fun `the Films tile preselects Aflem 3arabi and only offers film groups`() = runBlocking<Unit> {
+    fun `the Films tile preselects latest films and only offers film groups in the exact order`() = runBlocking<Unit> {
         val vm = viewModel(synced(), BrowseFamily.MOVIES, ContentType.MOVIE)
 
         val state = vm.state.value
-        assertEquals("FILMS ne propose que des groupes de films (ticket #24)", listOf(GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES), state.shortcuts.map { it.id })
-        assertEquals(GroupId.ARABIC_MOVIES, state.selection.group)
+        assertEquals(
+            "FILMS : groupes de films seulement (#24), ordre du ticket #6 ; tous les films sont notés « 7 »",
+            listOf(GroupId.MOVIES_LATEST, GroupId.ARABIC_MOVIES, GroupId.MOVIES_TOP_RATED, GroupId.OTHER_MOVIES),
+            state.shortcuts.map { it.id },
+        )
+        assertEquals(GroupId.MOVIES_LATEST, state.selection.group)
+        assertEquals("tous les films, ajouts récents en premier", listOf("205", "204", "202", "203", "201"), vm.ids())
+        assertEquals(5, vm.total.value)
+
+        vm.select(GroupId.ARABIC_MOVIES)
         assertEquals("films arabes, ajouts récents en premier", listOf("202", "201"), vm.ids())
         assertEquals(2, vm.total.value)
     }
@@ -219,7 +227,7 @@ class BrowseViewModelTest {
     }
 
     @Test
-    fun `without Arabic categories the Films tile lands on other categories`() = runBlocking<Unit> {
+    fun `without Arabic categories the Films tile lands on latest films`() = runBlocking<Unit> {
         server.setContent(
             content() + mapOf(
                 XtreamFixtures.VOD_CATEGORIES to XtreamFixtures.array(category("20", "Comédie"), category("30", "Drame")),
@@ -230,8 +238,8 @@ class BrowseViewModelTest {
         ContentType.entries.forEach { repo.refresh(it) }
         val vm = viewModel(repo, BrowseFamily.MOVIES, ContentType.MOVIE)
 
-        assertEquals(listOf(GroupId.OTHER_MOVIES), vm.state.value.shortcuts.map { it.id })
-        assertEquals(GroupId.OTHER_MOVIES, vm.state.value.selection.group)
+        assertEquals(listOf(GroupId.MOVIES_LATEST, GroupId.MOVIES_TOP_RATED), vm.state.value.shortcuts.map { it.id })
+        assertEquals(GroupId.MOVIES_LATEST, vm.state.value.selection.group)
         assertEquals(listOf("204", "203"), vm.ids())
     }
 

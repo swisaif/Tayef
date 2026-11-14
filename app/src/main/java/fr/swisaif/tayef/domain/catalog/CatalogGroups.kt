@@ -2,6 +2,7 @@ package fr.swisaif.tayef.domain.catalog
 
 import fr.swisaif.tayef.data.CategoryScope
 import fr.swisaif.tayef.data.ContentType
+import fr.swisaif.tayef.data.ItemOrder
 
 /**
  * Grands groupes de la navigation des catalogues. Un groupe ouvre **directement ses contenus** ; ses subdivisions sont des
@@ -19,7 +20,14 @@ enum class GroupId(val key: String, val type: ContentType) {
     SERIES_APPLE("series-apple", ContentType.SERIES),
     SERIES_OTHER("series-other", ContentType.SERIES),
     SERIES_ANIME("series-anime", ContentType.SERIES),
+    /** « Derniers films » : tous les films, ajouts récents d'abord (ticket #6). */
+    MOVIES_LATEST("movies-latest", ContentType.MOVIE),
     ARABIC_MOVIES("movies-arabic", ContentType.MOVIE),
+    MOVIES_TUNISIAN("movies-tunisian", ContentType.MOVIE),
+    MOVIES_EGYPTIAN("movies-egyptian", ContentType.MOVIE),
+    MOVIES_ANIMATION("movies-animation", ContentType.MOVIE),
+    /** « Les mieux notés de tous les temps » : parmi les films du catalogue, note de la source ([MovieRating]). */
+    MOVIES_TOP_RATED("movies-top-rated", ContentType.MOVIE),
     OTHER_MOVIES("movies-other", ContentType.MOVIE),
 
     LIVE_MAGHREB("live-maghreb", ContentType.LIVE),
@@ -102,6 +110,10 @@ data class GroupSpec(
     val filters: List<FilterOption>,
     /** Catégories dont les contenus passent en premier (Maghreb : tunisiennes d'abord) ; vide : ordre normal. */
     val priorityCategoryIds: Set<String> = emptySet(),
+    /** Ordre propre au groupe (« Les mieux notés » : note) ; `null` : ordre par défaut de la section. */
+    val order: ItemOrder? = null,
+    /** Seulement les contenus avec une note exploitable ([MovieRating]). */
+    val ratedOnly: Boolean = false,
 ) {
     /** Dimensions présentes, dans l'ordre d'affichage. */
     val dimensions: List<FilterDimension> get() = filters.map { it.dimension }.distinct()

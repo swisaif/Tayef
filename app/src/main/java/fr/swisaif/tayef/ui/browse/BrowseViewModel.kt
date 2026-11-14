@@ -221,7 +221,9 @@ class BrowseViewModel(
                     val counts = attempt { repository.localCategoryCounts(type) }.getOrDefault(emptyMap())
                     val complete = attempt { repository.isComplete(type) }.getOrDefault(true)
                     // Calcul des groupes (quelques centaines de noms) : hors du thread principal.
-                    val layout = withContext(Dispatchers.Default) { CatalogLayoutBuilder.build(type, categories, counts) }
+                    // « Les mieux notés » (ticket #6) : nombre de films notés, une requête de comptage locale.
+                    val rated = if (type == ContentType.MOVIE) ratedMovieCount() else 0
+                    val layout = withContext(Dispatchers.Default) { CatalogLayoutBuilder.build(type, categories, counts, ratedCount = rated) }
                     // Première actualisation en cours : les catégories arrivent avant les premiers contenus. Une section sans
                     // contenu *et* incomplète reste « inconnue » (ses raccourcis restent proposés, rien ne saute à une autre
                     // section, aucun second téléchargement n'est déclenché).
@@ -250,6 +252,11 @@ class BrowseViewModel(
             CategoryCover.bestOf(ids, candidates)?.image?.let { PosterUriPolicy.sanitize(it) }?.let { covers[shortcut.id] = it }
         }
         _groupCovers.value = covers
+    }
+
+    private suspend fun ratedMovieCount(): Int {
+        val sourceId = repository.sourceId ?: return 0
+        return attempt { repository.queryCount(CatalogQuery(sourceId, ContentType.MOVIE, ratedOnly = true)) }.getOrDefault(0)
     }
 
     /** Recalcule l'état affiché depuis la sélection et les groupes : groupe valide, filtres existants. */
