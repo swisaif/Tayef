@@ -312,14 +312,14 @@ fun SeriesDetailScreen(container: AppContainer, route: SeriesRoute, onPlay: Play
 }
 
 /** État de la zone des épisodes : la fiche et l'action Favoris, elles, ne dépendent jamais de cet état. */
-private sealed interface EpisodesStatus {
+internal sealed interface EpisodesStatus {
     data object Loading : EpisodesStatus
     data class Failed(val message: String) : EpisodesStatus
     data object Ready : EpisodesStatus
 }
 
 @Composable
-private fun SeriesContent(
+internal fun SeriesContent(
     series: SeriesDetail,
     season: Int,
     episodesStatus: EpisodesStatus,
