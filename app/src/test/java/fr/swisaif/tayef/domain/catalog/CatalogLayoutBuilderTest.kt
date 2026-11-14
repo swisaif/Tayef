@@ -108,11 +108,15 @@ class CatalogLayoutBuilderTest {
     )
 
     @Test
-    fun `series are one group with language and platform as independent filters`() {
+    fun `latest series hold every series with language and platform as independent filters`() {
         val layout = layout(ContentType.SERIES, seriesCategories, seriesCounts)
         val group = layout.group(GroupId.SERIES)!!
 
-        assertEquals(listOf(GroupId.SERIES), layout.groups.map { it.id })
+        // Ticket #5 : « Dernières séries » d'abord, puis les groupes thématiques présents (ni arabe ni anime ici).
+        assertEquals(
+            listOf(GroupId.SERIES, GroupId.SERIES_ENGLISH, GroupId.SERIES_NETFLIX, GroupId.SERIES_APPLE, GroupId.SERIES_OTHER),
+            layout.groups.map { it.id },
+        )
         assertEquals(CategoryScope.All, group.scope)
         assertEquals("toutes les séries, sans catégorie comprises", seriesCounts.values.sum(), group.itemCount)
 

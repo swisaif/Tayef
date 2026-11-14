@@ -65,6 +65,12 @@ import fr.swisaif.tayef.ui.theme.TayefType
 /** Libellé localisé d'un groupe (FR / AR dans `strings.xml`). */
 fun groupLabelRes(id: GroupId): Int = when (id) {
     GroupId.SERIES -> R.string.browse_shortcut_series
+    GroupId.SERIES_ARABIC -> R.string.series_group_arabic
+    GroupId.SERIES_ENGLISH -> R.string.series_group_english
+    GroupId.SERIES_NETFLIX -> R.string.series_group_netflix
+    GroupId.SERIES_APPLE -> R.string.series_group_apple
+    GroupId.SERIES_OTHER -> R.string.series_group_other
+    GroupId.SERIES_ANIME -> R.string.series_group_anime
     GroupId.ARABIC_MOVIES -> R.string.browse_shortcut_arabic_movies
     GroupId.OTHER_MOVIES -> R.string.browse_shortcut_other_movies
     GroupId.LIVE_MAGHREB -> R.string.live_group_maghreb

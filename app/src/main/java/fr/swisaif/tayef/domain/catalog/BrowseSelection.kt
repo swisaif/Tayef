@@ -7,11 +7,20 @@ import fr.swisaif.tayef.data.ItemOrder
 /** Les deux « mondes » de la navigation : le direct, et la vidéo à la demande (Séries, Films arabes, Autres catégories). */
 enum class BrowseFamily(val types: List<ContentType>) {
     LIVE(listOf(ContentType.LIVE)),
-    VIDEO(listOf(ContentType.SERIES, ContentType.MOVIE)),
+
+    /** Séries seulement : la tuile SÉRIES ne propose jamais de groupe de films (ticket #24). */
+    SERIES(listOf(ContentType.SERIES)),
+
+    /** Films seulement : la tuile FILMS ne propose jamais de groupe de séries (ticket #24). */
+    MOVIES(listOf(ContentType.MOVIE)),
     ;
 
     companion object {
-        fun of(type: ContentType): BrowseFamily = if (type == ContentType.LIVE) LIVE else VIDEO
+        fun of(type: ContentType): BrowseFamily = when (type) {
+            ContentType.LIVE -> LIVE
+            ContentType.SERIES -> SERIES
+            ContentType.MOVIE -> MOVIES
+        }
     }
 }
 
@@ -72,19 +81,14 @@ data class BrowseSelection(
 object BrowseQueries {
 
     /**
-     * Raccourcis principaux, dans l'ordre demandé. Vidéo : Séries, Aflem 3arabi, Autres catégories ; un groupe vide d'une
+     * Raccourcis principaux de la section, dans l'ordre demandé (une section ne mélange jamais séries et films) ; un groupe vide d'une
      * section **connue** est masqué ; tant qu'une section n'est pas connue (première actualisation en cours), ses raccourcis
      * restent proposés pour que l'on puisse passer d'un univers à l'autre sans attendre. Direct : les groupes calculés.
      */
     fun shortcuts(family: BrowseFamily, layouts: Map<ContentType, SectionLayout>): List<Shortcut> = when (family) {
         BrowseFamily.LIVE -> layouts[ContentType.LIVE]?.groups.orEmpty().map { Shortcut(it.id, it) }
-        BrowseFamily.VIDEO -> listOf(GroupId.SERIES, GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES).mapNotNull { id ->
-            val layout = layouts[id.type]
-            when {
-                layout == null -> Shortcut(id, null)
-                else -> layout.group(id)?.let { Shortcut(id, it) }
-            }
-        }
+        BrowseFamily.SERIES -> ordered(SERIES_ORDER, layouts)
+        BrowseFamily.MOVIES -> ordered(MOVIES_ORDER, layouts)
     }
 
     /**
@@ -100,6 +104,26 @@ object BrowseQueries {
         }
         return preferred.firstOrNull { p -> shortcuts.any { it.id == p } } ?: shortcuts.firstOrNull()?.id
     }
+
+    private fun ordered(order: List<GroupId>, layouts: Map<ContentType, SectionLayout>): List<Shortcut> = order.mapNotNull { id ->
+        val layout = layouts[id.type]
+        when {
+            // Section pas encore connue : seuls ses raccourcis historiques sont proposés (pas de groupe thématique supposé).
+            layout == null -> if (id in PROVISIONAL) Shortcut(id, null) else null
+            else -> layout.group(id)?.let { Shortcut(id, it) }
+        }
+    }
+
+    /** Ordre exact des groupes de séries (ticket #5). */
+    private val SERIES_ORDER = listOf(
+        GroupId.SERIES, GroupId.SERIES_ARABIC, GroupId.SERIES_ENGLISH, GroupId.SERIES_NETFLIX, GroupId.SERIES_APPLE,
+        GroupId.SERIES_OTHER, GroupId.SERIES_ANIME,
+    )
+
+    private val MOVIES_ORDER = listOf(GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES)
+
+    /** Raccourcis proposés tant que leur section n'est pas connue (première actualisation en cours). */
+    private val PROVISIONAL = setOf(GroupId.SERIES, GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES)
 
     /** Ordre par défaut : ajouts récents (vidéo), ordre du serveur (Direct : une chaîne n'a pas de date d'ajout utile). */
     fun defaultOrder(type: ContentType): ItemOrder = if (type == ContentType.LIVE) ItemOrder.SOURCE else ItemOrder.RECENT

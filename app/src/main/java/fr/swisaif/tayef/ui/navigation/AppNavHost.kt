@@ -242,7 +242,8 @@ fun AppNavHost(container: AppContainer, startDestination: Any, resetToken: Int, 
                             nav.navigate(BrowseRoute(sectionType))
                             nav.navigate(ResultsRoute(sectionType, CatalogViewModel.RESUME_ID))
                         }
-                        else -> nav.navigate(BrowseRoute(sectionType, savedGroup?.key))
+                        // Un groupe rouvre toujours la section de son type (ticket #24 : séries et films séparés).
+                        else -> nav.navigate(BrowseRoute(savedGroup?.type ?: sectionType, savedGroup?.key))
                     }
                 }
                 section == "SEARCH" -> nav.navigate(SearchRoute())

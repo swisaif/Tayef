@@ -75,6 +75,29 @@ object CatalogGroupRules {
         ),
     )
 
+    // ----------------------------------------------------------- Séries
+
+    /**
+     * Séries arabes : marqueur de langue arabe dans le nom de la catégorie (mêmes motifs que les films arabes, plus
+     * « مسلسلات عربية »). Les catégories de **sous-titres** (« Séries turques sous-titrées arabe ») sont écartées.
+     */
+    val ARABIC_SERIES = NameMatcher(
+        patterns = listOf(
+            "arabic", "arabe", "arabes", "arabi", "arab", "3arabi", "mosalsalat 3arabia",
+            "عربي", "عربية", "عربيات", "العربية", "العربي", "مسلسلات عربية",
+        ),
+        codes = setOf("ar"),
+        vetoes = listOf(
+            "sub", "subs", "subtitle", "subtitles", "subtitled", "sous titre", "sous titres", "soustitre", "soustitres",
+            "مترجم", "مترجمة", "ترجمة",
+        ),
+    )
+
+    /** Anime et animation japonaise, d'après le nom de la catégorie seulement. */
+    val ANIME = NameMatcher(
+        listOf("anime", "animes", "animé", "animés", "manga", "mangas", "crunchyroll", "انمي", "أنمي", "انيمي", "أنيمي"),
+    )
+
     // ------------------------------------------------- Langues (séries, Live)
 
     private val LANG_EN = NameMatcher(
@@ -90,6 +113,9 @@ object CatalogGroupRules {
         listOf("turkish", "turc", "turque", "turquie", "turkey", "تركي", "تركية", "تركيا"),
         codes = setOf("tr"),
     )
+
+    /** Anglais / International (groupe de séries, ticket #5). */
+    val ENGLISH: NameMatcher get() = LANG_EN
 
     /** Langues reconnues, dans l'ordre d'affichage (« Anglais / International » en premier). */
     val LANGUAGES: List<Pair<FilterKey, NameMatcher>> = listOf(

@@ -225,7 +225,13 @@
     <string name="context_menu_description">قائمة: %1$s</string>
 
     <!-- التنقل بحسب المجموعات الكبرى (البث المباشر، الأفلام، المسلسلات) — ترجمة تحتاج إلى مراجعة -->
-    <string name="browse_shortcut_series">مسلسلات</string>
+    <string name="browse_shortcut_series">أحدث المسلسلات</string>
+    <string name="series_group_arabic">مسلسلات عربية</string>
+    <string name="series_group_english">إنجليزية / دولية</string>
+    <string name="series_group_netflix">Netflix</string>
+    <string name="series_group_apple">Apple TV+</string>
+    <string name="series_group_other">فئات أخرى</string>
+    <string name="series_group_anime">أنمي</string>
     <string name="browse_shortcut_arabic_movies">أفلام عربية</string>
     <string name="browse_shortcut_other_movies">فئات أخرى</string>
     <string name="live_group_maghreb">تونس / المغرب العربي</string>

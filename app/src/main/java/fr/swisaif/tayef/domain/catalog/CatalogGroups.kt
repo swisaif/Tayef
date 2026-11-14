@@ -11,7 +11,14 @@ import fr.swisaif.tayef.data.ContentType
  * [key] est stable (restauration de session, routes) : ne jamais le renommer.
  */
 enum class GroupId(val key: String, val type: ContentType) {
+    /** « Dernières séries » : toutes les séries, ajouts récents d'abord (clé historique conservée). */
     SERIES("series", ContentType.SERIES),
+    SERIES_ARABIC("series-arabic", ContentType.SERIES),
+    SERIES_ENGLISH("series-english", ContentType.SERIES),
+    SERIES_NETFLIX("series-netflix", ContentType.SERIES),
+    SERIES_APPLE("series-apple", ContentType.SERIES),
+    SERIES_OTHER("series-other", ContentType.SERIES),
+    SERIES_ANIME("series-anime", ContentType.SERIES),
     ARABIC_MOVIES("movies-arabic", ContentType.MOVIE),
     OTHER_MOVIES("movies-other", ContentType.MOVIE),
 

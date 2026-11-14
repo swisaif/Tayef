@@ -26,19 +26,63 @@ object CatalogLayoutBuilder {
         counts: Map<String?, Int>,
         rules: LiveCategoryRules = LiveCategoryRules.DEFAULT,
     ): SectionLayout = when (type) {
-        ContentType.SERIES -> SectionLayout(type, listOfNotNull(series(categories, counts)))
+        ContentType.SERIES -> SectionLayout(type, series(categories, counts))
         ContentType.MOVIE -> SectionLayout(type, movies(categories, counts))
         ContentType.LIVE -> SectionLayout(type, live(categories, counts, rules))
     }
 
     // ----------------------------------------------------------------- Séries
 
-    private fun series(categories: List<Category>, counts: Map<String?, Int>): GroupSpec? {
+    /**
+     * Groupes de séries, dans l'ordre exact du ticket #5 : Dernières séries (toutes, ajouts récents d'abord), Séries arabes,
+     * Anglais / International, Netflix, Apple TV+, Autres catégories, Anime.
+     *
+     * - Langue et plateforme sont des dimensions **distinctes** : une catégorie « Netflix EN » est dans Anglais *et* Netflix
+     *   (recoupement utile), jamais deux fois dans le même groupe (un groupe est un ensemble de catégories).
+     * - Netflix / Apple TV+ : seulement si le **nom de la catégorie du serveur** le dit ; aucune attribution inventée.
+     * - « Autres catégories » : tout ce qui n'est dans aucun groupe thématique, éléments sans catégorie compris.
+     * - Aucun groupe vide ; un groupe thématique qui contiendrait toutes les séries ferait doublon avec « Dernières séries » :
+     *   il est omis. « Dernières séries » donne toujours accès à toutes les séries (filtres langue et plateforme conservés).
+     */
+    private fun series(categories: List<Category>, counts: Map<String?, Int>): List<GroupSpec> {
         val total = counts.values.sum()
-        if (total <= 0) return null
+        if (total <= 0) return emptyList()
         val visible = withItems(categories, counts)
         val filters = languageOptions(visible, counts) + platformOptions(visible, counts)
-        return GroupSpec(GroupId.SERIES, CategoryScope.All, total, filters)
+        val groups = arrayListOf(GroupSpec(GroupId.SERIES, CategoryScope.All, total, filters))
+
+        fun idsOf(matcher: NameMatcher) = visible.filter { matcher.matches(it.name) }.mapTo(LinkedHashSet()) { it.id }
+        val platform = CatalogGroupRules.PLATFORMS.toMap()
+        val arabic = idsOf(CatalogGroupRules.ARABIC_SERIES)
+        val english = idsOf(CatalogGroupRules.ENGLISH)
+        val netflix = platform[FilterKey.PLATFORM_NETFLIX]?.let(::idsOf).orEmpty()
+        val apple = platform[FilterKey.PLATFORM_APPLE]?.let(::idsOf).orEmpty()
+        val anime = idsOf(CatalogGroupRules.ANIME)
+        val claimed = arabic + english + netflix + apple + anime
+
+        fun themed(id: GroupId, ids: Set<String>): GroupSpec? {
+            val n = count(ids, counts)
+            if (n <= 0 || n >= total) return null
+            val cats = visible.filter { it.id in ids }
+            return GroupSpec(id, CategoryScope.Only(ids), n, categoryOptions(cats, counts))
+        }
+
+        val otherCount = total - count(claimed, counts)
+        val other = if (otherCount > 0 && otherCount < total) {
+            GroupSpec(GroupId.SERIES_OTHER, CategoryScope.AllExcept(claimed), otherCount, categoryOptions(visible.filter { it.id !in claimed }, counts))
+        } else {
+            null
+        }
+
+        groups += listOfNotNull(
+            themed(GroupId.SERIES_ARABIC, arabic),
+            themed(GroupId.SERIES_ENGLISH, english),
+            themed(GroupId.SERIES_NETFLIX, netflix),
+            themed(GroupId.SERIES_APPLE, apple),
+            other,
+            themed(GroupId.SERIES_ANIME, anime),
+        )
+        return groups
     }
 
     private fun platformOptions(categories: List<Category>, counts: Map<String?, Int>): List<FilterOption> =

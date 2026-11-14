@@ -61,17 +61,17 @@ class BrowseComponentsUiTest {
     @Test
     fun `the three video shortcuts are displayed in order and a click chooses the group`() {
         val chosen = mutableListOf<GroupId>()
-        val shortcuts = BrowseQueries.shortcuts(BrowseFamily.VIDEO, emptyMap())
+        val shortcuts = BrowseQueries.shortcuts(BrowseFamily.SERIES, emptyMap()) + BrowseQueries.shortcuts(BrowseFamily.MOVIES, emptyMap())
         compose.setContent {
             TayefTheme {
                 ShortcutBar(shortcuts, selected = GroupId.ARABIC_MOVIES, onSelect = { chosen += it }, selectedFocus = remember { FocusRequester() })
             }
         }
 
-        compose.onNodeWithText("Séries").assertIsDisplayed()
+        compose.onNodeWithText("Dernières séries").assertIsDisplayed()
         compose.onNodeWithText("Aflem 3arabi / أفلام عربية").assertIsDisplayed()
         compose.onNodeWithText("Autres catégories").assertIsDisplayed()
-        compose.onNodeWithText("Séries").performClick()
+        compose.onNodeWithText("Dernières séries").performClick()
         compose.onNodeWithText("Autres catégories").performClick()
 
         assertEquals(listOf(GroupId.SERIES, GroupId.OTHER_MOVIES), chosen)

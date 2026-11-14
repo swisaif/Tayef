@@ -85,26 +85,34 @@ class BrowseSelectionTest {
     // ------------------------------------------------------------ Raccourcis
 
     @Test
-    fun `video shortcuts are Series, Aflem 3arabi, other categories in that order`() {
+    fun `series and films have their own shortcuts, never mixed`() {
+        val series = BrowseQueries.shortcuts(BrowseFamily.SERIES, all)
+        val movies = BrowseQueries.shortcuts(BrowseFamily.MOVIES, all)
+
+        // Ordre exact du ticket #5 (« Séries arabes » et « Anime » masqués faute de catégorie correspondante, vérifié par
+        // Copilot sur le poste du propriétaire), et aucun groupe de films dans SÉRIES (ticket #24).
         assertEquals(
-            listOf(GroupId.SERIES, GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES),
-            BrowseQueries.shortcuts(BrowseFamily.VIDEO, all).map { it.id },
+            listOf(GroupId.SERIES, GroupId.SERIES_ENGLISH, GroupId.SERIES_NETFLIX, GroupId.SERIES_APPLE, GroupId.SERIES_OTHER),
+            series.map { it.id },
         )
-        assertTrue(BrowseQueries.shortcuts(BrowseFamily.VIDEO, all).all { it.spec != null })
+        assertEquals(listOf(GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES), movies.map { it.id })
+        assertTrue((series + movies).all { it.spec != null })
     }
 
     @Test
     fun `shortcuts of a section not yet known stay proposed, empty groups of a known one are hidden`() {
-        val unknown = BrowseQueries.shortcuts(BrowseFamily.VIDEO, emptyMap())
-        assertEquals(listOf(GroupId.SERIES, GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES), unknown.map { it.id })
-        assertTrue(unknown.all { it.spec == null })
+        val unknownSeries = BrowseQueries.shortcuts(BrowseFamily.SERIES, emptyMap())
+        val unknownMovies = BrowseQueries.shortcuts(BrowseFamily.MOVIES, emptyMap())
+        assertEquals(listOf(GroupId.SERIES), unknownSeries.map { it.id })
+        assertEquals(listOf(GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES), unknownMovies.map { it.id })
+        assertTrue((unknownSeries + unknownMovies).all { it.spec == null })
 
         val noArabic = CatalogLayoutBuilder.build(ContentType.MOVIE, cats("1" to "Comédie"), mapOf("1" to 3))
-        val partial = BrowseQueries.shortcuts(BrowseFamily.VIDEO, mapOf(ContentType.MOVIE to noArabic))
-        assertEquals("films connus sans catégorie arabe : « Aflem 3arabi » masqué", listOf(GroupId.SERIES, GroupId.OTHER_MOVIES), partial.map { it.id })
+        val partial = BrowseQueries.shortcuts(BrowseFamily.MOVIES, mapOf(ContentType.MOVIE to noArabic))
+        assertEquals("films connus sans catégorie arabe : « Aflem 3arabi » masqué", listOf(GroupId.OTHER_MOVIES), partial.map { it.id })
 
         val emptySeries = CatalogLayoutBuilder.build(ContentType.SERIES, emptyList(), emptyMap())
-        assertEquals(listOf(GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES), BrowseQueries.shortcuts(BrowseFamily.VIDEO, all + (ContentType.SERIES to emptySeries)).map { it.id })
+        assertTrue(BrowseQueries.shortcuts(BrowseFamily.SERIES, all + (ContentType.SERIES to emptySeries)).isEmpty())
     }
 
     @Test
@@ -115,12 +123,13 @@ class BrowseSelectionTest {
 
     @Test
     fun `the home tile preselects the matching shortcut`() {
-        val shortcuts = BrowseQueries.shortcuts(BrowseFamily.VIDEO, all)
-        assertEquals(GroupId.SERIES, BrowseQueries.initialGroup(ContentType.SERIES, null, shortcuts))
-        assertEquals(GroupId.ARABIC_MOVIES, BrowseQueries.initialGroup(ContentType.MOVIE, null, shortcuts))
-        assertEquals("un groupe demandé et existant prime", GroupId.OTHER_MOVIES, BrowseQueries.initialGroup(ContentType.MOVIE, GroupId.OTHER_MOVIES, shortcuts))
+        val series = BrowseQueries.shortcuts(BrowseFamily.SERIES, all)
+        val movies = BrowseQueries.shortcuts(BrowseFamily.MOVIES, all)
+        assertEquals(GroupId.SERIES, BrowseQueries.initialGroup(ContentType.SERIES, null, series))
+        assertEquals(GroupId.ARABIC_MOVIES, BrowseQueries.initialGroup(ContentType.MOVIE, null, movies))
+        assertEquals("un groupe demandé et existant prime", GroupId.OTHER_MOVIES, BrowseQueries.initialGroup(ContentType.MOVIE, GroupId.OTHER_MOVIES, movies))
 
-        val noArabic = BrowseQueries.shortcuts(BrowseFamily.VIDEO, mapOf(ContentType.MOVIE to CatalogLayoutBuilder.build(ContentType.MOVIE, cats("1" to "Comédie"), mapOf("1" to 3))))
+        val noArabic = BrowseQueries.shortcuts(BrowseFamily.MOVIES, mapOf(ContentType.MOVIE to CatalogLayoutBuilder.build(ContentType.MOVIE, cats("1" to "Comédie"), mapOf("1" to 3))))
         assertEquals("sans films arabes : le raccourci suivant", GroupId.OTHER_MOVIES, BrowseQueries.initialGroup(ContentType.MOVIE, GroupId.ARABIC_MOVIES, noArabic))
 
         val live = BrowseQueries.shortcuts(BrowseFamily.LIVE, all)
@@ -180,8 +189,8 @@ class BrowseSelectionTest {
     @Test
     fun `the families map the content types`() {
         assertEquals(BrowseFamily.LIVE, BrowseFamily.of(ContentType.LIVE))
-        assertEquals(BrowseFamily.VIDEO, BrowseFamily.of(ContentType.MOVIE))
-        assertEquals(BrowseFamily.VIDEO, BrowseFamily.of(ContentType.SERIES))
+        assertEquals(BrowseFamily.MOVIES, BrowseFamily.of(ContentType.MOVIE))
+        assertEquals(BrowseFamily.SERIES, BrowseFamily.of(ContentType.SERIES))
     }
 }
 
