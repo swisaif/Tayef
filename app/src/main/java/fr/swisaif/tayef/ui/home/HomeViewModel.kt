@@ -5,8 +5,11 @@ import androidx.lifecycle.viewModelScope
 import fr.swisaif.tayef.data.CatalogItem
 import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.data.FavoriteItem
+import fr.swisaif.tayef.data.ItemOrder
 import fr.swisaif.tayef.data.XtreamRepository
 import fr.swisaif.tayef.data.attempt
+import fr.swisaif.tayef.domain.catalog.HomeTileArt
+import fr.swisaif.tayef.domain.catalog.HomeTileArtMemory
 import fr.swisaif.tayef.domain.history.HistoryEntry
 import fr.swisaif.tayef.domain.history.HistoryKey
 import fr.swisaif.tayef.domain.history.WatchHistory
@@ -25,6 +28,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformWhile
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -71,6 +75,7 @@ class HomeViewModel(
     progress: StateFlow<Map<ProgressKey, ProgressRecord>>,
     watchedPolicy: StateFlow<WatchedPolicy>,
     hidden: StateFlow<Map<HistoryKey, Long>>,
+    private val tileArtMemory: HomeTileArtMemory = HomeTileArtMemory(),
 ) : ViewModel() {
 
     /** Métadonnées déjà résolues depuis l'index local : évite de relire l'index et tout clignotement à chaque mise à jour. */
@@ -86,6 +91,47 @@ class HomeViewModel(
         .flatMapLatest { (entries, policy) -> cardsFlow(entries, policy) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * Visuels des tuiles LIVE · SÉRIES · FILMS ([HomeTileArt]) : lus dans l'index local seulement (jamais de réseau ni
+     * de téléchargement de catalogue), choisis une fois par session et par section ([HomeTileArtMemory]). Une section
+     * encore vide est réessayée à chaque actualisation de son catalogue, jusqu'au premier visuel trouvé. Liste vide :
+     * illustration locale de repli.
+     */
+    val tileArt: StateFlow<Map<ContentType, List<String>>> =
+        combine(TILE_TYPES.map { type -> tileArtFlow(type).map { type to it } }) { pairs -> pairs.toMap() }
+            .flowOn(Dispatchers.IO)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initialTileArt())
+
+    private fun initialTileArt(): Map<ContentType, List<String>> {
+        val sourceId = repository.sourceId ?: return emptyMap()
+        return TILE_TYPES.associateWith { tileArtMemory.get(sourceId, it).orEmpty() }
+    }
+
+    private fun tileArtFlow(type: ContentType): Flow<List<String>> = repository.updates(type)
+        .map { chooseTileArt(type) }
+        .transformWhile { images ->
+            emit(images)
+            images.isEmpty()
+        }
+
+    private suspend fun chooseTileArt(type: ContentType): List<String> {
+        val sourceId = repository.sourceId ?: return emptyList()
+        tileArtMemory.get(sourceId, type)?.let { return it }
+        val images = attempt {
+            if (type == ContentType.LIVE) {
+                val channels = mutableListOf<CatalogItem>()
+                for (category in HomeTileArt.tunisianCategories(repository.localCategories(type))) {
+                    channels += repository.catalogPage(type, category.id, ItemOrder.SOURCE, HomeTileArt.CANDIDATES, 0)
+                    if (HomeTileArt.channelLogos(channels).size >= HomeTileArt.MAX_IMAGES) break
+                }
+                HomeTileArt.channelLogos(channels)
+            } else {
+                HomeTileArt.posters(repository.catalogPage(type, null, ItemOrder.RECENT, HomeTileArt.CANDIDATES, 0))
+            }
+        }.getOrDefault(emptyList())
+        return tileArtMemory.remember(sourceId, type, images)
+    }
 
     val favoriteCards: StateFlow<List<HomeCard>> = favoriteItems
         .map { list -> list.map { it.toCard() } }
@@ -138,6 +184,7 @@ class HomeViewModel(
 
     private companion object {
         const val MAX_CONTINUE = 24
+        val TILE_TYPES = listOf(ContentType.LIVE, ContentType.SERIES, ContentType.MOVIE)
     }
 }
 
