@@ -113,16 +113,14 @@ class SeriesGroupsTest {
     }
 
     @Test
-    fun `video shortcuts list series groups in order, then films`() {
+    fun `series shortcuts list the series groups in order and never a film group`() {
         val layouts = mapOf(ContentType.SERIES to layout())
-        val ids = BrowseQueries.shortcuts(BrowseFamily.VIDEO, layouts).map { it.id }
+        val ids = BrowseQueries.shortcuts(BrowseFamily.SERIES, layouts).map { it.id }
 
         assertEquals(
             listOf(
                 GroupId.SERIES, GroupId.SERIES_ARABIC, GroupId.SERIES_ENGLISH, GroupId.SERIES_NETFLIX,
                 GroupId.SERIES_APPLE, GroupId.SERIES_OTHER, GroupId.SERIES_ANIME,
-                // Films encore inconnus : leurs raccourcis historiques restent proposés.
-                GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES,
             ),
             ids,
         )
@@ -130,8 +128,8 @@ class SeriesGroupsTest {
 
     @Test
     fun `while series are unknown no themed group is assumed`() {
-        val ids = BrowseQueries.shortcuts(BrowseFamily.VIDEO, emptyMap()).map { it.id }
+        val ids = BrowseQueries.shortcuts(BrowseFamily.SERIES, emptyMap()).map { it.id }
 
-        assertEquals(listOf(GroupId.SERIES, GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES), ids)
+        assertEquals(listOf(GroupId.SERIES), ids)
     }
 }

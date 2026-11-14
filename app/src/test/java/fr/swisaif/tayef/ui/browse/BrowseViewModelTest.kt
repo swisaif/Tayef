@@ -59,9 +59,6 @@ class BrowseViewModelTest {
     private val retried = mutableListOf<ContentType>()
 
     private companion object {
-        /** « Dernières séries » et les deux groupes de films, sans les groupes thématiques de séries. */
-        val MAIN_GROUPS = setOf(GroupId.SERIES, GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES)
-
         /** Secondes Unix plausibles : une date d'ajout trop ancienne serait rejetée comme invalide. */
         const val BASE = 1_700_000_000L
     }
@@ -143,13 +140,11 @@ class BrowseViewModelTest {
     // ---------------------------------------------------------------- Films et séries
 
     @Test
-    fun `the Films tile preselects Aflem 3arabi and the three shortcuts are side by side in order`() = runBlocking<Unit> {
-        val vm = viewModel(synced(), BrowseFamily.VIDEO, ContentType.MOVIE)
+    fun `the Films tile preselects Aflem 3arabi and only offers film groups`() = runBlocking<Unit> {
+        val vm = viewModel(synced(), BrowseFamily.MOVIES, ContentType.MOVIE)
 
         val state = vm.state.value
-        // Les groupes thématiques de séries (ticket #5, testés dans SeriesGroupsTest) s'intercalent après « Dernières séries ».
-        assertEquals(listOf(GroupId.SERIES, GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES), state.shortcuts.map { it.id }.filter { it in MAIN_GROUPS })
-        assertEquals(GroupId.SERIES, state.shortcuts.first().id)
+        assertEquals("FILMS ne propose que des groupes de films (ticket #24)", listOf(GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES), state.shortcuts.map { it.id })
         assertEquals(GroupId.ARABIC_MOVIES, state.selection.group)
         assertEquals("films arabes, ajouts récents en premier", listOf("202", "201"), vm.ids())
         assertEquals(2, vm.total.value)
@@ -157,7 +152,7 @@ class BrowseViewModelTest {
 
     @Test
     fun `the Series tile preselects Series and lists every series, recent first`() = runBlocking<Unit> {
-        val vm = viewModel(synced(), BrowseFamily.VIDEO, ContentType.SERIES)
+        val vm = viewModel(synced(), BrowseFamily.SERIES, ContentType.SERIES)
 
         assertEquals(GroupId.SERIES, vm.state.value.selection.group)
         assertEquals(listOf("303", "302", "301"), vm.ids())
@@ -165,25 +160,28 @@ class BrowseViewModelTest {
 
     @Test
     fun `switching shortcut or filter reads the local base only, never the network`() = runBlocking<Unit> {
-        val vm = viewModel(synced(), BrowseFamily.VIDEO, ContentType.MOVIE)
+        val vm = viewModel(synced(), BrowseFamily.MOVIES, ContentType.MOVIE)
         vm.ids()
         server.clearRequests()
 
         vm.select(GroupId.OTHER_MOVIES)
         assertEquals("tout le reste, sans catégorie compris", listOf("205", "204", "203"), vm.ids())
-        vm.select(GroupId.SERIES)
-        val platform = vm.state.value.group!!.optionsOf(FilterDimension.PLATFORM).single { it.key == FilterKey.PLATFORM_NETFLIX }
-        vm.toggleOption(platform)
-        assertEquals(listOf("303", "301"), vm.ids())
-        vm.resetFilters()
         vm.select(GroupId.ARABIC_MOVIES)
+
+        val series = viewModel(synced(), BrowseFamily.SERIES, ContentType.SERIES)
+        series.ids()
+        server.clearRequests()
+        val platform = series.state.value.group!!.optionsOf(FilterDimension.PLATFORM).single { it.key == FilterKey.PLATFORM_NETFLIX }
+        series.toggleOption(platform)
+        assertEquals(listOf("303", "301"), series.ids())
+        series.resetFilters()
 
         assertTrue("aucun téléchargement pour changer de groupe ou de filtre : ${server.requests}", server.requests.isEmpty())
     }
 
     @Test
     fun `language and platform filters combine and reset restores the whole group`() = runBlocking<Unit> {
-        val vm = viewModel(synced(), BrowseFamily.VIDEO, ContentType.SERIES)
+        val vm = viewModel(synced(), BrowseFamily.SERIES, ContentType.SERIES)
         val group = vm.state.value.group!!
         val english = group.optionsOf(FilterDimension.LANGUAGE).single { it.key == FilterKey.LANG_ENGLISH }
         val french = group.optionsOf(FilterDimension.LANGUAGE).single { it.key == FilterKey.LANG_FRENCH }
@@ -205,7 +203,7 @@ class BrowseViewModelTest {
     @Test
     fun `favorites only keeps the favorites of the current group, and favorites updates re-query`() = runBlocking<Unit> {
         val favorites = MutableStateFlow<List<FavoriteItem>>(emptyList())
-        val vm = viewModel(synced(), BrowseFamily.VIDEO, ContentType.SERIES, favorites = favorites)
+        val vm = viewModel(synced(), BrowseFamily.SERIES, ContentType.SERIES, favorites = favorites)
         vm.toggleSubset(Subset.FAVORITES)
         assertTrue("aucun favori : aucun résultat, pas tout le catalogue", vm.ids().isEmpty())
 
@@ -230,9 +228,9 @@ class BrowseViewModelTest {
         )
         val repo = repository()
         ContentType.entries.forEach { repo.refresh(it) }
-        val vm = viewModel(repo, BrowseFamily.VIDEO, ContentType.MOVIE)
+        val vm = viewModel(repo, BrowseFamily.MOVIES, ContentType.MOVIE)
 
-        assertEquals(listOf(GroupId.SERIES, GroupId.OTHER_MOVIES), vm.state.value.shortcuts.map { it.id }.filter { it in MAIN_GROUPS })
+        assertEquals(listOf(GroupId.OTHER_MOVIES), vm.state.value.shortcuts.map { it.id })
         assertEquals(GroupId.OTHER_MOVIES, vm.state.value.selection.group)
         assertEquals(listOf("204", "203"), vm.ids())
     }
@@ -265,7 +263,7 @@ class BrowseViewModelTest {
     @Test
     fun `retry asks for the displayed section only and a section failure is exposed`() = runBlocking<Unit> {
         val sync = MutableStateFlow(SyncState())
-        val vm = viewModel(synced(), BrowseFamily.VIDEO, ContentType.SERIES, sync = sync)
+        val vm = viewModel(synced(), BrowseFamily.SERIES, ContentType.SERIES, sync = sync)
         assertEquals(false, vm.state.value.sectionFailed)
 
         sync.value = SyncState(failure = SyncFailure.NETWORK, sectionFailures = mapOf(ContentType.SERIES to SyncFailure.NETWORK))
@@ -282,7 +280,7 @@ class BrowseViewModelTest {
     fun `the session context carries the group and the filters in a restorable path`() = runBlocking<Unit> {
         val repo = synced()
         val sessions = SessionStateManager(InMemorySnapshotStore(), clock, scope)
-        val vm = BrowseViewModel(repo, sessions, MutableStateFlow(emptyList()), flowOf(emptyList()), MutableStateFlow(SyncState()), { }, BrowseFamily.VIDEO, ContentType.SERIES, null)
+        val vm = BrowseViewModel(repo, sessions, MutableStateFlow(emptyList()), flowOf(emptyList()), MutableStateFlow(SyncState()), { }, BrowseFamily.SERIES, ContentType.SERIES, null)
         val netflix = vm.state.value.group!!.optionsOf(FilterDimension.PLATFORM).single { it.key == FilterKey.PLATFORM_NETFLIX }
         vm.toggleOption(netflix)
 
