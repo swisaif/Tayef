@@ -32,6 +32,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,11 +79,11 @@ import fr.swisaif.tayef.ui.common.InitialFocus
 import fr.swisaif.tayef.ui.common.LoadingBox
 import fr.swisaif.tayef.ui.common.RemoteImage
 import fr.swisaif.tayef.ui.common.ResumeDialog
-import fr.swisaif.tayef.ui.common.safeFocusRestorer
 import fr.swisaif.tayef.ui.common.WatchIndicator
 import fr.swisaif.tayef.ui.common.WatchIndicatorOverlay
 import fr.swisaif.tayef.ui.common.formatDuration
 import fr.swisaif.tayef.ui.common.indicatorFor
+import fr.swisaif.tayef.ui.common.safeFocusRestorer
 import fr.swisaif.tayef.ui.navigation.PlayAction
 import fr.swisaif.tayef.ui.navigation.SeriesRoute
 import fr.swisaif.tayef.ui.theme.AppColors
@@ -365,7 +366,7 @@ internal fun SeriesContent(
                     listOfNotNull(
                         series.year,
                         series.rating.ratingLabel()?.let { "★ $it" },
-                        if (seasons.size > 1) "${seasons.size} saisons" else null,
+                        if (seasons.size > 1) pluralStringResource(R.plurals.detail_seasons, seasons.size, seasons.size) else null,
                     ),
                 )
                 series.plot?.let {
@@ -398,13 +399,13 @@ internal fun SeriesContent(
                 } else if (episodesStatus is EpisodesStatus.Failed) {
                     ErrorBox(episodesStatus.message, onRetry)
                 } else if (seasons.isEmpty()) {
-                    EmptyHint("Aucun épisode disponible pour cette série.")
+                    EmptyHint(stringResource(R.string.detail_no_episodes))
                 } else {
                     TabRow(selectedTabIndex = seasons.indexOf(season).coerceAtLeast(0)) {
                         seasons.forEach { number ->
                             Tab(selected = number == season, onFocus = { onSeason(number) }) {
                                 Text(
-                                    "Saison $number",
+                                    stringResource(R.string.detail_season, number),
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                                 )
@@ -455,7 +456,7 @@ private fun EpisodeRow(episode: Episode, indicator: WatchIndicator?, onClick: ()
             }
         },
         overlineContent = {
-            Text(if (duration != null) "Épisode ${episode.number}, $duration" else "Épisode ${episode.number}")
+            Text(if (duration != null) stringResource(R.string.detail_episode_duration, episode.number, duration) else stringResource(R.string.detail_episode, episode.number))
         },
         headlineContent = { Text(episode.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = if (plot != null) {

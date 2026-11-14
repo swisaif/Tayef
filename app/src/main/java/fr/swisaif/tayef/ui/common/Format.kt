@@ -32,8 +32,9 @@ fun formatDateTime(epochMs: Long): String = "${dateFormat.format(Date(epochMs))}
 
 fun formatTime(epochMs: Long): String = timeFormat.format(Date(epochMs))
 
-fun formatDate(epochSeconds: String?): String =
-    epochSeconds?.toLongOrNull()?.takeIf { it > 0 }?.let { dateFormat.format(Date(it * 1000)) } ?: "Sans limite"
+/** Date d'expiration, `null` si la source n'en donne pas (l'écran affiche alors « Sans limite », traduit). */
+fun formatDate(epochSeconds: String?): String? =
+    epochSeconds?.toLongOrNull()?.takeIf { it > 0 }?.let { dateFormat.format(Date(it * 1000)) }
 
 fun formatDuration(ms: Long): String {
     val total = (ms / 1000).coerceAtLeast(0)

@@ -56,6 +56,8 @@ enum class AppLanguage(val tag: String) {
         fun apply(context: Context, language: AppLanguage) {
             if (displayed(context) == language && saved(context) == language) return
             save(context, language)
+            // Textes produits hors des écrans (erreurs réseau) : dans la nouvelle langue sans redémarrer l'application.
+            UserText.attach(wrap(context.applicationContext))
             context.findActivity()?.recreate()
         }
 

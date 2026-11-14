@@ -1,5 +1,6 @@
 package fr.swisaif.tayef.data
 
+import fr.swisaif.tayef.R
 import fr.swisaif.tayef.domain.catalog.SearchTextNormalizer
 import java.io.IOException
 import java.net.ConnectException
@@ -20,12 +21,12 @@ inline fun <T> attempt(block: () -> T): Result<T> =
     }
 
 fun Throwable.toUserMessage(): String = when (this) {
-    is UnknownHostException -> "Serveur introuvable. Vérifie l’adresse."
-    is SocketTimeoutException -> "Le serveur ne répond pas (délai dépassé)."
-    is ConnectException -> "Connexion au serveur impossible."
-    is SSLException -> "Erreur de connexion sécurisée (SSL)."
-    is IOException, is IllegalArgumentException, is IllegalStateException -> message ?: "Erreur réseau."
-    else -> message ?: "Erreur inattendue."
+    is UnknownHostException -> UserText.get(R.string.error_host_not_found, "Serveur introuvable. Vérifie l’adresse.")
+    is SocketTimeoutException -> UserText.get(R.string.error_timeout, "Le serveur ne répond pas (délai dépassé).")
+    is ConnectException -> UserText.get(R.string.error_connect, "Connexion au serveur impossible.")
+    is SSLException -> UserText.get(R.string.error_ssl, "Erreur de connexion sécurisée (SSL).")
+    is IOException, is IllegalArgumentException, is IllegalStateException -> message ?: UserText.get(R.string.error_network, "Erreur réseau.")
+    else -> message ?: UserText.get(R.string.error_unexpected, "Erreur inattendue.")
 }
 
 /** Forme normalisée commune à la recherche et au classement des catégories (voir [SearchTextNormalizer]). */

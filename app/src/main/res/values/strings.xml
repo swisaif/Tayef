@@ -312,4 +312,50 @@
     <string name="search_recent_clear">Effacer l’historique</string>
     <string name="resume_needs_source">Connectez-vous à votre source pour reprendre ce contenu.</string>
     <string name="resume_other_source">Cette carte appartient à une autre source.</string>
+
+    <!-- Textes extraits du code (ticket #3 : interface entièrement FR / AR) -->
+    <string name="error_host_not_found">Serveur introuvable. Vérifie l’adresse.</string>
+    <string name="error_timeout">Le serveur ne répond pas (délai dépassé).</string>
+    <string name="error_connect">Connexion au serveur impossible.</string>
+    <string name="error_ssl">Erreur de connexion sécurisée (SSL).</string>
+    <string name="error_network">Erreur réseau.</string>
+    <string name="error_unexpected">Erreur inattendue.</string>
+    <string name="account_title">Compte</string>
+    <string name="account_server">Serveur</string>
+    <string name="account_user">Utilisateur</string>
+    <string name="account_status">Statut</string>
+    <string name="account_status_unknown">Inconnu</string>
+    <string name="account_expires">Expire le</string>
+    <string name="account_no_limit">Sans limite</string>
+    <string name="account_connections">Connexions</string>
+    <string name="account_connections_value">%1$s sur %2$s</string>
+    <string name="account_refresh">Actualiser</string>
+    <string name="account_refreshing">Actualisation…</string>
+    <string name="account_clear_cache">Vider le cache</string>
+    <string name="account_cache_cleared">Cache vidé. Les listes seront rechargées depuis le serveur.</string>
+    <string name="account_logout">Se déconnecter</string>
+    <string name="live_badge">Direct</string>
+    <string name="detail_director">Réalisation</string>
+    <string name="detail_cast">Avec</string>
+    <string name="detail_play_movie">Lire le film</string>
+    <string name="detail_no_episodes">Aucun épisode disponible pour cette série.</string>
+    <string name="detail_season">Saison %1$d</string>
+    <string name="detail_episode">Épisode %1$d</string>
+    <string name="detail_episode_duration">Épisode %1$d, %2$s</string>
+    <string name="favorites_title">Favoris</string>
+    <string name="favorites_empty">Aucun favori pour l’instant. Fais un appui long sur OK sur une chaîne, un film ou une série pour l’ajouter ici.</string>
+    <string name="favorites_movies">Films</string>
+    <string name="favorites_series">Séries</string>
+    <string name="login_intro">Connecte ton compte Xtream Codes pour retrouver tes chaînes, tes films et tes séries.</string>
+    <string name="login_server">Serveur</string>
+    <string name="login_server_placeholder" translatable="false">http://exemple.com:8080</string>
+    <string name="login_user">Nom d’utilisateur</string>
+    <string name="login_password">Mot de passe</string>
+    <string name="login_connect">Se connecter</string>
+    <string name="login_connecting">Connexion…</string>
+    <string name="login_missing_fields">Remplis le serveur, l’utilisateur et le mot de passe.</string>
+    <plurals name="detail_seasons">
+        <item quantity="one">%d saison</item>
+        <item quantity="other">%d saisons</item>
+    </plurals>
 </resources>
