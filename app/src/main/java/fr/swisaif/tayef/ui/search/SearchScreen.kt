@@ -1,5 +1,6 @@
 package fr.swisaif.tayef.ui.search
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,8 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
@@ -22,13 +23,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -61,10 +71,6 @@ import fr.swisaif.tayef.domain.progress.WatchedPolicy
 import fr.swisaif.tayef.domain.search.SearchHistory
 import fr.swisaif.tayef.domain.search.SearchHistoryRepository
 import fr.swisaif.tayef.ui.browse.groupLabelRes
-import fr.swisaif.tayef.ui.design.FilterChip
-import fr.swisaif.tayef.ui.theme.AppColors
-import fr.swisaif.tayef.ui.theme.Design
-import fr.swisaif.tayef.ui.theme.TayefType
 import fr.swisaif.tayef.ui.common.ContentContextMenu
 import fr.swisaif.tayef.ui.common.ContentMenuState
 import fr.swisaif.tayef.ui.common.ContentMenuTarget
@@ -75,14 +81,20 @@ import fr.swisaif.tayef.ui.common.LoadingBox
 import fr.swisaif.tayef.ui.common.LogoCard
 import fr.swisaif.tayef.ui.common.PosterCard
 import fr.swisaif.tayef.ui.common.SectionTitle
+import fr.swisaif.tayef.ui.common.TvKeyboard
 import fr.swisaif.tayef.ui.common.TvTextField
 import fr.swisaif.tayef.ui.common.catalogIndicator
 import fr.swisaif.tayef.ui.common.requestFocusWhenReady
+import fr.swisaif.tayef.ui.design.FilterChip
 import fr.swisaif.tayef.ui.navigation.PlayAction
+import fr.swisaif.tayef.ui.theme.AppColors
+import fr.swisaif.tayef.ui.theme.Design
 import fr.swisaif.tayef.ui.theme.Dimens
+import fr.swisaif.tayef.ui.theme.TayefType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -323,6 +335,7 @@ fun SearchScreen(
  * Appui long sur un résultat (chaîne, film, série) : menu « Ajouter aux favoris » ou « Retirer des favoris » / « Annuler » ;
  * OK garde son rôle. Le menu fermé, le focus revient sur le résultat d'origine.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun SearchContent(
     query: String,
@@ -364,6 +377,19 @@ fun SearchContent(
     val menu = remember { ContentMenuState() }
     var menuClosed by remember { mutableIntStateOf(0) }
     InitialFocus(restoreTarget == null, fieldFocus)
+
+    // Clavier TV intégré (ticket #21) : OK sur le champ l'ouvre sous le champ, focus sur la première lettre ; « Rechercher »
+    // valide et descend vers les résultats ; Retour le referme (focus rendu au champ). Le clavier système ne s'ouvre jamais.
+    var keyboardOpen by rememberSaveable { mutableStateOf(false) }
+    val firstKeyFocus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(keyboardOpen) {
+        if (keyboardOpen) firstKeyFocus.requestFocusWhenReady()
+    }
+    BackHandler(enabled = keyboardOpen) {
+        keyboardOpen = false
+        runCatching { fieldFocus.requestFocus() }
+    }
     LaunchedEffect(restoreTarget) {
         if (restoreTarget != null) restoreFocus.requestFocusWhenReady()
     }
@@ -394,6 +420,7 @@ fun SearchContent(
     /** Ouvrir un résultat : le clavier ne reste jamais actif derrière le nouvel écran. */
     fun leaveForContent(ref: ResultRef) {
         memory.focused = ref
+        keyboardOpen = false
         keyboard?.hide()
         onResultOpened()
     }
@@ -404,22 +431,49 @@ fun SearchContent(
             .padding(start = Dimens.ContentStart, end = Dimens.SafeH, top = Dimens.SafeV),
     ) {
         SectionTitle(stringResource(R.string.nav_search))
-        TvTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = stringResource(R.string.search_hint),
-            leadingIcon = Icons.Default.Search,
-            imeAction = ImeAction.Search,
-            onImeAction = {
-                onQueryValidated()
-                focusManager.moveFocus(FocusDirection.Down)
-            },
-            modifier = Modifier.width(560.dp),
-            fieldModifier = Modifier
-                .focusRequester(fieldFocus)
-                .onFocusChanged { if (it.isFocused) memory.focused = null }
-                .testTag(SEARCH_FIELD_TAG),
-        )
+        // Aucune session de saisie système : le clavier intégré remplace le clavier Android (ligne des chiffres toujours visible).
+        InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }) {
+            TvTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = stringResource(R.string.search_hint),
+                leadingIcon = Icons.Default.Search,
+                imeAction = ImeAction.Search,
+                onImeAction = {
+                    onQueryValidated()
+                    focusManager.moveFocus(FocusDirection.Down)
+                },
+                modifier = Modifier.width(560.dp),
+                fieldModifier = Modifier
+                    .focusRequester(fieldFocus)
+                    .onFocusChanged { if (it.isFocused) memory.focused = null }
+                    // OK ouvre le clavier intégré au **relâchement** (l'appui est absorbé : rien ne fuit vers une touche).
+                    .onPreviewKeyEvent { event ->
+                        if (event.key != Key.DirectionCenter && event.key != Key.Enter && event.key != Key.NumPadEnter) {
+                            return@onPreviewKeyEvent false
+                        }
+                        if (event.type == KeyEventType.KeyUp) keyboardOpen = true
+                        true
+                    }
+                    .testTag(SEARCH_FIELD_TAG),
+            )
+        }
+        if (keyboardOpen) {
+            Spacer(Modifier.height(16.dp))
+            TvKeyboard(
+                text = query,
+                onTextChange = onQueryChange,
+                onSearch = {
+                    onQueryValidated()
+                    keyboardOpen = false
+                    scope.launch {
+                        fieldFocus.requestFocusWhenReady()
+                        focusManager.moveFocus(FocusDirection.Down)
+                    }
+                },
+                firstKeyFocus = firstKeyFocus,
+            )
+        }
         // Périmètre clairement affiché : le groupe d'où l'on vient, ou tout le catalogue (Recherche locale, sans réseau).
         if (scopeLabel != null && onWholeCatalogChange != null) {
             Spacer(Modifier.height(14.dp))
