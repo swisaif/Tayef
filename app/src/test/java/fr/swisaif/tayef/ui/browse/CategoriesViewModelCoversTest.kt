@@ -93,7 +93,7 @@ class CategoriesViewModelCoversTest {
             parentId,
             SessionStateManager(InMemorySnapshotStore(), clock, scope),
             MutableStateFlow(emptyMap<ProgressKey, ProgressRecord>()),
-        )) { WatchedPolicy() }
+        ) { WatchedPolicy() })
 
     private fun CategoriesViewModel.images() = state.value.cards.associate { it.id to it.imageUrl }
 

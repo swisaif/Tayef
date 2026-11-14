@@ -270,7 +270,7 @@ class HistoryListViewModelTest {
         val repo = repository().also { runBlocking { it.refresh(ContentType.MOVIE) } }
         val categories = viewModels.track(CategoriesViewModel(
             repo, ContentType.MOVIE, null, SessionStateManager(InMemorySnapshotStore(), clock, scope), progress, hidden,
-        )) { WatchedPolicy() }
+        ) { WatchedPolicy() })
         fun count() = categories.state.value.cards.firstOrNull { it.id == CategoriesViewModel.RESUME_ID }?.count
 
         assertEquals(3, count())
