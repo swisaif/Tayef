@@ -6,7 +6,7 @@ Garder ce fichier sous ~60 lignes : l'état actuel seulement. Le suivi des tâch
 |---|---|---|
 | Navigation (D22) | `BrowseScreen` par grands groupes + filtres, Paging 3 | Xiaomi Box : focus, défilement, restauration |
 | Catalogue | Room `tayef.db` v2, FTS4, `CatalogSync` par section | Mémoire et premier affichage sur appareil |
-| Lecteur (D13) | Barre à 4 contrôles, panneau audio / sous-titres, repli HLS → TS | Bugs #12 (Retour Live) et #13 (focus épisodes) |
+| Lecteur (D13) | Barre à 4 contrôles, panneau audio / sous-titres, repli HLS → TS ; Retour en un seul appui (#12, JVM) | Retour réel sur Xiaomi Box (#12) ; bug #13 (focus épisodes) |
 | Progression / reprise (D14) | `ProgressRepository`, `WatchedPolicy` 92 % | Épisodes et statut de série sur appareil |
 | Sortie / continuité (D15, D16, D19) | « Quitter Tayef ? », `SessionSnapshot`, règle 2 h | Règle 2 h sur appareil |
 | Introduction (D20) | `SplashPolicy`, son, fenêtre ≤ 4 s | Rendu et synchro son sur appareil |
@@ -22,4 +22,4 @@ Garder ce fichier sous ~60 lignes : l'état actuel seulement. Le suivi des tâch
 
 ## Prochaine action
 
-Tickets du tableau de bord #16, en commençant par les bugs #12 et #13.
+Tickets du tableau de bord #16, en commençant par le bug #13 (le #12 attend la validation sur Xiaomi Box).

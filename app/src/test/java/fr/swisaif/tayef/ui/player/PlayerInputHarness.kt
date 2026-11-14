@@ -18,8 +18,7 @@ import androidx.compose.ui.platform.testTag
 import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.data.FavoriteItem
 import fr.swisaif.tayef.data.PlayItem
-import fr.swisaif.tayef.domain.player.BackOutcome
-import fr.swisaif.tayef.domain.player.ControlsReducer
+import fr.swisaif.tayef.domain.player.PlayerBackStep
 import fr.swisaif.tayef.domain.player.PlayerPrefs
 import fr.swisaif.tayef.domain.player.QualityLevel
 import fr.swisaif.tayef.domain.player.RemoteAction
@@ -67,20 +66,15 @@ fun PlayerInputHarness(state: PlayerHarnessState, qualityLevels: List<QualityLev
         }
     }
 
-    // Même logique de Retour que le lecteur : sous-page → menu, puis panneau, puis barre, puis sortie (système).
-    BackHandler(enabled = state.chrome.panel != null || chrome.controls.visible) {
-        state.log += "back"
-        val open = chrome.panel
-        if (open is PlayerPanel.Settings && open.page != SettingsPage.HUB) {
-            chrome.panel = PlayerPanel.Settings(SettingsPage.HUB)
-        } else {
-            when (ControlsReducer.backOutcome(chrome.controls)) {
-                BackOutcome.CLOSE_PANEL -> chrome.closePanel()
-                BackOutcome.HIDE_BAR -> chrome.controls = ControlsReducer.hide(chrome.controls)
-                BackOutcome.EXIT_PLAYER -> Unit
-            }
-        }
+    // Même logique de Retour que le lecteur ([PlayerChromeState.back]) : sous-page → menu, puis panneau, puis barre, puis
+    // sortie. Elle est appelée par la touche (tête de chaîne) et, en repli, par le gestionnaire système.
+    fun handleBack(): Boolean {
+        val step = chrome.back()
+        state.log += if (step == PlayerBackStep.EXIT_PLAYER) "exit" else "back"
+        return true
     }
+
+    BackHandler(enabled = state.chrome.panel != null || chrome.controls.visible) { handleBack() }
 
     PlayerFocusEffect(chrome, modalOpen = state.modal)
     val barShown = chrome.controls.visible && chrome.panel == null && !state.modal
@@ -95,6 +89,7 @@ fun PlayerInputHarness(state: PlayerHarnessState, qualityLevels: List<QualityLev
                 modalOpen = { state.modal },
                 channelEntryActive = { false },
                 onAction = ::execute,
+                onBack = ::handleBack,
             )
             .focusable(),
     ) {

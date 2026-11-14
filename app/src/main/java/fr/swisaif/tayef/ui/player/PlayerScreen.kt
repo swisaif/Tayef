@@ -65,10 +65,10 @@ import fr.swisaif.tayef.data.USER_AGENT
 import fr.swisaif.tayef.data.attempt
 import fr.swisaif.tayef.domain.player.ArabicTrackPolicy
 import fr.swisaif.tayef.domain.player.AspectMode
-import fr.swisaif.tayef.domain.player.BackOutcome
 import fr.swisaif.tayef.domain.player.ChannelEntry
 import fr.swisaif.tayef.domain.player.ChannelEntryState
 import fr.swisaif.tayef.domain.player.ControlsReducer
+import fr.swisaif.tayef.domain.player.PlayerBackStep
 import fr.swisaif.tayef.domain.player.PlayerControlsPolicy
 import fr.swisaif.tayef.domain.player.PlayerErrorClassifier
 import fr.swisaif.tayef.domain.player.PlayerErrorKind
@@ -652,22 +652,27 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
         onDispose { view.keepScreenOn = false }
     }
 
-    // Retour : ferme le panneau (page par page), puis masque la barre, puis quitte le lecteur.
-    BackHandler(enabled = error == null && (panel != null || controls.visible || nextCard != null)) {
-        val openPanel = panel
-        when {
-            nextCard != null -> {
+    /**
+     * Retour (ou Exit) : une seule étape, la plus haute ouverte (carte « Épisode suivant », sous-page, panneau, barre),
+     * la lecture continue ; le lecteur ne se ferme que s'il n'y a plus rien à fermer ou en cas d'erreur. Appelé d'abord
+     * par la touche, en tête de chaîne ([playerRootInput]) : le panneau se ferme en un seul appui quel que soit
+     * l'élément focalisé. Le gestionnaire système ci-dessous ne sert que quand Retour n'arrive pas comme une touche.
+     */
+    fun handleBack(): Boolean {
+        val step = chrome.back(
+            errorOpen = error != null,
+            nextCardOpen = nextCard != null,
+            onDismissNextCard = {
                 nextCard = null
                 showBar()
-            }
-            openPanel is PlayerPanel.Settings && openPanel.page != SettingsPage.HUB ->
-                panel = PlayerPanel.Settings(SettingsPage.HUB)
-            else -> when (ControlsReducer.backOutcome(controls)) {
-                BackOutcome.CLOSE_PANEL -> closePanel()
-                BackOutcome.HIDE_BAR -> controls = ControlsReducer.hide(controls)
-                BackOutcome.EXIT_PLAYER -> Unit
-            }
-        }
+            },
+        )
+        if (step == PlayerBackStep.EXIT_PLAYER) leave()
+        return true
+    }
+
+    BackHandler(enabled = error == null && (panel != null || controls.visible || nextCard != null)) {
+        handleBack()
     }
 
     // Focus : placé une seule fois par changement de surface (ou retour au premier plan), jamais à chaque mise à jour.
@@ -764,6 +769,7 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
                 modalOpen = ::modalOpen,
                 channelEntryActive = { channelEntry.isActive },
                 onAction = ::execute,
+                onBack = ::handleBack,
             )
             .onKeyEvent { handleKey(it) }
             .focusable(),

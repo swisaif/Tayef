@@ -1,5 +1,6 @@
 package fr.swisaif.tayef.ui.player
 
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
@@ -116,6 +117,24 @@ abstract class PlayerInputUiTestBase {
     private fun back() {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
+    }
+
+    /**
+     * Retour comme sur la télécommande : appui, [repeats] répétitions, relâchement, envoyés à l'activité (chemin réel :
+     * hiérarchie Compose d'abord, puis `onKeyDown` / `onKeyUp` de l'activité qui déclenche le gestionnaire système).
+     * [keyCode] vaut `KEYCODE_ESCAPE` pour une touche Exit.
+     */
+    private fun backKey(repeats: Int = 0, keyCode: Int = AndroidKeyEvent.KEYCODE_BACK) {
+        fun send(action: Int, count: Int) {
+            rule.runOnUiThread {
+                val now = SystemClock.uptimeMillis()
+                rule.activity.dispatchKeyEvent(AndroidKeyEvent(now, now, action, keyCode, count))
+            }
+            rule.waitForIdle()
+        }
+        send(AndroidKeyEvent.ACTION_DOWN, 0)
+        for (count in 1..repeats) send(AndroidKeyEvent.ACTION_DOWN, count)
+        send(AndroidKeyEvent.ACTION_UP, 0)
     }
 
     private fun str(id: Int, vararg args: Any) = rule.activity.getString(id, *args)
@@ -292,6 +311,154 @@ abstract class PlayerInputUiTestBase {
         assertFalse("la liste rend l'image seule, sans bannière", chrome.controls.visible)
         assertRootFocused()
     }
+
+    // ---- Retour réel (ticket #12) : KEYCODE_BACK envoyé à l'activité, comme une télécommande, et non un appel direct du
+    // dispatcher. Avec une racine focalisable et le focus sur un descendant (ligne de liste, bouton de barre), le système
+    // consomme l'appui avant l'activité : seul un traitement en tête de chaîne ferme le panneau en un seul appui.
+
+    @Test
+    fun live_one_real_back_key_press_closes_the_list_without_leaving_the_player() {
+        start(live = true)
+        ok()
+        assertEquals(PlayerPanel.Channels, chrome.panel)
+        assertChannelFocused(3)
+
+        backKey()
+
+        assertNull("un seul appui sur Retour ferme la liste", chrome.panel)
+        assertEquals("une seule fermeture, pas de double action appui / relâchement", 1, state.count("back"))
+        assertEquals("la lecture n'est pas quittée", 0, state.count("exit"))
+        assertFalse("pas de sortie de l'application", rule.activity.isFinishing)
+        assertFalse("la liste rend l'image seule, sans bannière", chrome.controls.visible)
+        assertRootFocused()
+        assertEquals("fermer la liste ne sélectionne ni ne zappe", emptyList<String>(), selects())
+        assertEquals(2, state.currentIndex)
+    }
+
+    @Test
+    fun live_a_held_back_key_closes_the_list_once_and_does_not_leave_the_player() {
+        start(live = true)
+        ok()
+
+        backKey(repeats = 4)
+
+        assertNull(chrome.panel)
+        assertEquals("un appui prolongé sur Retour ne ferme qu'une fois", 1, state.count("back"))
+        assertEquals("ses répétitions ne quittent pas le lecteur", 0, state.count("exit"))
+        assertRootFocused()
+    }
+
+    @Test
+    fun live_after_one_back_ok_reopens_the_list_on_the_watched_channel() {
+        start(live = true)
+        ok()
+        tap(Key.DirectionDown)
+        tap(Key.DirectionDown)
+        assertChannelFocused(5)
+
+        backKey()
+        assertNull(chrome.panel)
+        assertRootFocused()
+
+        ok()
+
+        assertEquals(PlayerPanel.Channels, chrome.panel)
+        assertChannelFocused(3)
+        assertEquals("fermer sans choisir ne change pas la chaîne regardée", 2, state.currentIndex)
+        assertEquals(emptyList<String>(), selects())
+    }
+
+    @Test
+    fun live_the_exit_key_closes_the_list_in_one_press_like_back() {
+        start(live = true)
+        ok()
+        assertEquals(PlayerPanel.Channels, chrome.panel)
+
+        backKey(keyCode = AndroidKeyEvent.KEYCODE_ESCAPE)
+
+        assertNull(chrome.panel)
+        assertEquals(1, state.count("back"))
+        assertEquals(0, state.count("exit"))
+        assertRootFocused()
+    }
+
+    @Test
+    fun live_back_hides_the_banner_first_then_leaves_the_player_once() {
+        start(live = true)
+        tap(Key.DirectionRight) // affiche la bannière
+        assertTrue(chrome.controls.visible)
+
+        backKey()
+        assertFalse("premier appui : la bannière se masque", chrome.controls.visible)
+        assertEquals(0, state.count("exit"))
+
+        backKey()
+        assertEquals("second appui : plus rien à fermer, le lecteur se quitte une fois", 1, state.count("exit"))
+    }
+
+    @Test
+    fun live_a_held_back_with_nothing_to_close_leaves_the_player_once() {
+        start(live = true)
+
+        backKey(repeats = 4)
+
+        assertEquals(1, state.count("exit"))
+        assertEquals(0, state.count("back"))
+    }
+
+    @Test
+    fun movie_one_real_back_key_hides_the_bar_even_with_the_focus_on_a_control() {
+        start(live = false)
+        ok()
+        playPause().assertIsFocused()
+
+        backKey()
+
+        assertFalse("un seul appui masque la barre", chrome.controls.visible)
+        assertEquals(1, state.count("back"))
+        assertEquals(0, state.count("exit"))
+        assertRootFocused()
+    }
+
+    @Test
+    fun movie_one_real_back_key_closes_the_audio_panel_and_restores_the_focus_on_the_button() {
+        start(live = false)
+        ok()
+        tap(Key.DirectionRight)
+        tap(Key.DirectionRight)
+        audioButton().assertIsFocused()
+        ok()
+        assertEquals(PlayerPanel.AudioSubtitles, chrome.panel)
+
+        backKey()
+
+        assertNull("un seul appui ferme le panneau", chrome.panel)
+        assertEquals(1, state.count("back"))
+        assertEquals(0, state.count("exit"))
+        assertTrue("les contrôles restent affichés", chrome.controls.visible)
+        audioButton().assertIsFocused()
+    }
+
+    @Test
+    fun movie_real_back_keys_go_from_a_settings_page_to_the_menu_then_close_the_panel() {
+        start(live = false)
+        ok()
+        rule.runOnUiThread { chrome.openPanel(PlayerPanel.Settings(SettingsPage.HUB)) }
+        rule.waitForIdle()
+        rule.runOnUiThread { chrome.panel = PlayerPanel.Settings(SettingsPage.ASPECT) }
+        rule.waitForIdle()
+
+        backKey()
+        assertEquals("une page se referme sur le menu des réglages", PlayerPanel.Settings(SettingsPage.HUB), chrome.panel)
+
+        backKey()
+        assertNull("le menu se ferme au second appui", chrome.panel)
+        assertEquals(2, state.count("back"))
+        assertEquals(0, state.count("exit"))
+    }
+
+
+
 
     @Test
     fun live_up_and_down_browse_the_channels_in_the_open_list() {
