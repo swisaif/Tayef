@@ -1,0 +1,91 @@
+# Analyse de 02_home_fr_1920x1080.png
+
+## Textes (OCR, mot@(x,y,largeur x hauteur) en pixels de l'image)
+Tayef@(140,66,107x35)
+Votre@(64,190,144x36) univers@(231,189,195x37)
+LIVE@(103,344,93x29)
+En@(102,395,26x17) direct@(137,395,65x17)
+Continuer@(65,575,166x23) la@(243,575,26x23) lecture@(284,575,116x23)
+Onna@(64,632,1096x296)
+Recherche@(1590,72,103x15)
+FILMS@(1283,343,131x30)
+Nouveautés@(1282,394,134x18)
+Réglages@(1721,71,88x20)
+Le@(80,943,24x15) Passage@(113,943,91x19)
+2026@(79,971,37x11) •@(128,974,5x4) 4K@(144,971,20x11)
+Orbite@(364,943,70x15) 7@(442,943,12x15)
+2026@(364,971,37x11) •@(413,974,5x4) 4K@(429,971,20x11)
+SÉRIES@(693,336,152x37)
+Épisodes@(692,391,99x26) récents@(802,394,82x18)
+Minuit@(650,943,69x15) à@(728,942,11x16) Tunis@(747,943,58x15)
+2026@(649,971,37x11) •@(698,974,5x4) 4K@(714,971,20x11)
+Atlas@(933,943,56x15)
+2026@(934,971,37x11) •@(983,974,5x4) 4K@(999,971,20x11)
+
+Image 1920x1080 px
+
+## Carte des couleurs dominantes (160 colonnes x 54 lignes, cellule 12x20 px)
+Legende : '.' fond #090F1D, ',' fond2 #0D1628, 's' surface #172238, 'r' surface relevee #202E49, 'T' turquoise #37E2CF, 'V' violet #9580FF, 'W' texte clair, 'm' texte discret, 'D' rose/danger, 'Y' ambre, 'x' autre (image, degrade)
+............................................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...........................................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.......W..................................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+......TWWV..WWW...WWW....................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+......xWVV..WWWWWWWW....................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.......................................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....................................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+....................................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...................................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....W.W...W.............W........................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+......WWWWWWWW.WW..WWWWWWWWWWWWWWWWW.............................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.........W..WW..W...W.W..W.W..W...W.............................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+......TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT......sssssssssssssssssssssssssssssssssssssssssss,,,,,,sssssssssssssssssssssssssssssssssssssssssss,,,,,,,,,,,,
+.....TssssssssssssssssssssssssssssssssssssssssssssT...VssssssssssssssssssssssssssssssssssssssssssssV,,,,sssssssssssssssssssssssssssssssssssssssssssss,,,,,,,,,,,
+.....TssssssssssssssssssssssssssssssssssssssssssssT...VssssssssssssssssssssssssssssssssssssssssssssV,,,,sssssssssssssssssssssssssssssssssssssssssssss,,,,,,,,,,,
+.....TsssssssssssssssssssssssssssssssssssTTTTTssssT...VsssssssssssssssssssssssssssssssssssVVVVVssssV,,,,ssssssssssssssssssssssssssssssssssssxxxxsssss,,,,,,,,,,,
+.....TssssssssssssssssssssssssssssssssssTTTTTTTsssT...VssssssssssssssssssssssssssssssssssVVVVVVVsssV,,,,sssssssssssssssssssssssssssssssssssxxxxxxssss,,,,,,,,,,,
+.....TssWWsWWWWWssssssssssssssssssssssssTTTTTTssssT...VsssWWWWWWsWWWWWssssssssssssssssssssVVVVVVsssV,,,,sssWWWWsWWWWWWsssssssssssssssssssssxxxxxsssss,,,,,,,,,,,
+.....TssWWWWWWWWssssssssssssssssssssssssssTTTsssssT...VsssWWWWWWWWWWsWWssssssssssssssssssssVVVsssssV,,,,sssWsWWWWWWWWWsssssssssssssssssssssssxsssssss,,,,,,,,,,,
+.....TssssssssssssssssssssssssssssssssssssssssssssT...VssssssssssssssssssssssssssssssssssssssssssssV,,,,sssssssssssssssssssssssssssssssssssssssssssss,,,,,,,,,,,
+.....TssssssssssssssssssssssssssssssssssssssssssssT...VssssssssssssssssssssssssssssssssssssssssssssV,,,,sssssssssssssssssssssssssssssssssssssssssssss,,,,,,,,,,,
+.....TssssssssssssssssssssssssssssssssssssssssssssT..,VssssssssssssssssssssssssssssssssssssssssssssV,,,,sssssssssssssssssssssssssssssssssssssssssssss,,,,,,,,,,,
+.....TssssssssssssssssssssssssssssssssssssssssssssT.,,VssssssssssssssssssssssssssssssssssssssssssssV,,,,sssssssssssssssssssssssssssssssssssssssssssss,,,,,,,,,,,
+.....TTssssssssssssssssssssssssssssssssssssssssssTT,,,,ssssssssssssssssssssssssssssssssssssssssssss,,,,,ssssssssssssssssssssssssssssssssssssssssssss,,,,,,,,,,,,
+..................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+..............................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.............................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....WWWWWWWWWWWWWW.WWW.WWWWWWWWW...........,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...........................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+......TTTTTTTTTTTTTTTTTTT.................x,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....TxxxxxxxxxxxxxxxxxxxT...xxxxxxxxxxxxxxxxxxxxx,,,rrrrrrrrrrrrrrrrrrrr,,,,xxxxxxxxxxxxxxxTsssx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....TxxxxxxTTTTTTTTxxxxxT...xxxxxxxVVVVVVVxxxxxxx,,,rrrrrrrrxxxxxrrrrrrr,,,,xxxxxxDDDDDDDDxTsssx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....TxxxxTTTTTTTTTTTTxxxT...xxxxVVVVVVVVVVVVVxxxx,,,rrrrrxxxxxxxxxxxrrrr,,,,xxxxDDDDDDDDDDDDxxxx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....TxxTTTTTTTTTTTTTTTxxT...xxxVVVVVVVVVVVVVVVxxx,,,rrrxxxxxxxxxxxxxxrrr,,,,xxxDDDDDDDDDDDDDDDxx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....TxxTTTTTTTT,TTTTTTTxT...xxVVVVVVVV,,VVVVVVVxx,,,rrxxxxxxxx,,xxxxxxrr,,,,xxDDDDDDDD,DDDDDDDxx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....TxTTTTTTTT,,,TTTTTTTT...xxVVVVVVV,,,VVVVVVVxx,,,rrxxxxxxx,,,,xxxxxxr,,,,xDDDDDDDD,,,DDDDDDDx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....TxTTTTTTT,,,,TTTTTTTT...xxVVVVVVV,,,,VVVVVVxx,,,rrxxxxxx,,,,,xxxxxxr,,,,xDDDDDDD,,,,,DDDDDDx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....TxxTTTTT,,,,,,TTTTTxT...xxVVVVVV,,,,,,VVVVVxx,,,rrxxxxx,,,,,,,xxxxrr,,,,xxDDDDD,,,,,,DDDDDxx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....TxxTTTT,,,,,,,,TTTxxT...xxxVVVV,,,,,,,VVVVxxx,,,rrrxxx,,,,,,,,xxxrrr,,,,xxxDDD,,,,,,,,DDDDxx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....TxxxxT,,,,,,,,,TTxxxT...xxxxxV,,,,,,,,,VVxxxx,,,rrrrr,,,,,,,,,,xrrrr,,,,xxxxDD,,,,,,,,,Dxxxx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....Txxxx,,,,,,,,,,,xxxxT...xxxxx,,,,,,,,,,,xxxxx,,,rrrrr,,,,,,,,,,,rrrr,,,,xxxx,,,,,,,,,,,,xxxx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....Txxx,,,,,,,,,,,,,xxxT...xxxx,,,,,,,,,,,,,xxxx,,,rrrr,,,,,,,,,,,,rrrr,,,,xxxx,,,,,,,,,,,,xxxx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....Txxx,,,,,,,,,,,,,,xxT.,,xxx,,,,,,,,,,,,,,xxxx,,,rrr,,,,,,,,,,,,,,rrr,,,,xxx,,,,,,,,,,,,,,xxx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....Txx,,,,,,,,,,,,,,,xxT,,,xx,,,,,,,,,,,,,,,,xxx,,,rr,,,,,,,,,,,,,,,,rr,,,,xx,,,,,,,,,,,,,,,xxx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....T,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....,W,WWWWWWWWW,,,,,,,,,,,,,,WWWWW,W,,,,,,,,,,,,,,,,WWWWWW,,W,WWW,,,,,,,,,,,WWWW,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.....,,TTTTTTTTTTT,,,,,,,,,,,,TTTTT,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+....................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+....................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+..................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+.................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+
+## Rectangles saillants (>= 60x36 px, remplissage >= 80 %) : 7
+rect x=  64 y= 925 w= 247 h=  76 couleur=#111A2A (~fond2)
+rect x=  69 y= 250 w= 531 h= 226 couleur=#172238 (~surface)
+rect x= 349 y= 925 w= 247 h=  76 couleur=#111A2A (~fond2)
+rect x= 634 y= 925 w= 247 h=  76 couleur=#111A2A (~fond2)
+rect x= 656 y= 247 w= 537 h= 232 couleur=#172238 (~surface)
+rect x= 919 y= 925 w= 247 h=  76 couleur=#111A2A (~fond2)
+rect x=1246 y= 247 w= 537 h= 232 couleur=#172238 (~surface)

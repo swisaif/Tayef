@@ -10,9 +10,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -25,23 +28,54 @@ import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.data.PlayItem
 import fr.swisaif.tayef.data.attempt
 import fr.swisaif.tayef.domain.session.CatalogView
+import fr.swisaif.tayef.domain.catalog.GroupId
 import fr.swisaif.tayef.domain.session.ExitDialogController
 import fr.swisaif.tayef.domain.session.SelectedContent
 import fr.swisaif.tayef.domain.session.SessionRestorer
 import fr.swisaif.tayef.domain.session.SessionSnapshot
+import fr.swisaif.tayef.domain.watchnext.ResumeOutcome
+import fr.swisaif.tayef.ui.account.AccountScreen
+import fr.swisaif.tayef.ui.browse.BrowseScreen
+import fr.swisaif.tayef.ui.browse.ResultsScreen
+import fr.swisaif.tayef.ui.catalog.CatalogViewModel
 import fr.swisaif.tayef.ui.common.ConfirmDialog
+import fr.swisaif.tayef.ui.design.LegacyScreenFrame
+import fr.swisaif.tayef.ui.design.NoAction
 import fr.swisaif.tayef.ui.detail.MovieDetailScreen
 import fr.swisaif.tayef.ui.detail.SeriesDetailScreen
 import fr.swisaif.tayef.ui.home.HomeScreen
+import fr.swisaif.tayef.ui.browse.BrowseViewModel
 import fr.swisaif.tayef.ui.login.LoginScreen
 import fr.swisaif.tayef.ui.player.PlayerScreen
+import fr.swisaif.tayef.ui.search.SearchScreen
 import kotlinx.serialization.Serializable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 @Serializable
 data object LoginRoute
 
 @Serializable
 data object HomeRoute
+
+/**
+ * Catalogue d'une section par grands groupes : [type] est la section d'où l'on vient (tuile de l'Accueil) et fixe le
+ * raccourci présélectionné ; [group] est la clé stable d'un groupe (`GroupId.key`) à ouvrir de préférence (restauration).
+ */
+@Serializable
+data class BrowseRoute(val type: ContentType, val group: String? = null)
+
+/** Résultats d'une catégorie ou du regroupement local « Reprendre » (historique) : affiches par pages. */
+@Serializable
+data class ResultsRoute(val type: ContentType, val categoryId: String)
+
+/** Recherche ; [type] et [group] bornent le périmètre « groupe courant » (tout le catalogue reste un choix à l'écran). */
+@Serializable
+data class SearchRoute(val type: ContentType? = null, val group: String? = null)
+
+@Serializable
+data object SettingsRoute
 
 @Serializable
 data class MovieRoute(val id: String, val title: String, val image: String? = null, val extension: String? = null)
@@ -56,6 +90,10 @@ data object PlayerRoute
 typealias PlayAction = (items: List<PlayItem>, index: Int, live: Boolean, startPositionMs: Long) -> Unit
 
 private const val TRANSITION_MS = 150
+
+/** Attente bornée avant de lancer un contenu demandé par le lanceur : l'écran courant doit avoir fini sa transition. */
+private const val NAVIGATION_POLL_MS = 50L
+private const val MAX_NAVIGATION_WAIT_MS = 3_000
 
 /** Préfixe des regroupements locaux (« Reprendre »…), absents de la source mais valides tant qu'ils existent. */
 private const val LOCAL_GROUP_PREFIX = "local:"
@@ -77,9 +115,12 @@ private suspend fun catalogViewFor(container: AppContainer, snapshot: SessionSna
     }
     val selected = snapshot.selected
     val selectedType = selected?.let { s -> ContentType.entries.firstOrNull { it.name == s.type } }
+    // Un catalogue encore partiel (première actualisation) ne permet pas d'affirmer qu'un contenu a disparu.
+    val complete = selectedType?.let { attempt { repository.isComplete(it) }.getOrNull() } == true
     val contentExists: Boolean? = when {
         selected == null -> null
         selectedType == null || selectedType == ContentType.LIVE -> false
+        !complete -> null
         else -> attempt { repository.findItem(selectedType, selected.contentId) != null }.getOrNull()
     }
     return CatalogView(
@@ -104,20 +145,40 @@ fun AppNavHost(container: AppContainer, startDestination: Any, resetToken: Int, 
     var exitVisible by remember { mutableStateOf(false) }
     val requestExit: () -> Unit = { if (exitController.requestExit()) exitVisible = true }
 
+    // Un seul écran de contenu ou de lecture par geste : tant que la destination courante n'a pas fini sa transition
+    // (fondu de 150 ms), un OK répété sur la carte encore à l'écran est ignoré au lieu d'empiler un second écran ; en
+    // plus, une même destination déjà au sommet n'est jamais dupliquée.
+    val canNavigate: () -> Boolean = { nav.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED }
     val play: PlayAction = { items, index, live, startPositionMs ->
-        container.playback.set(items, index, live, startPositionMs)
-        nav.navigate(PlayerRoute)
+        if (canNavigate()) {
+            container.playback.set(items, index, live, startPositionMs)
+            // Chaîne regardée : mémorisée pour le raccourci « Récentes » (donnée locale, hors catalogue).
+            if (live) {
+                val source = container.repository.sourceId
+                val streamId = items.getOrNull(index)?.liveStreamId
+                if (source != null && streamId != null) container.appScope.launch { container.recentChannels.record(source, streamId) }
+            }
+            nav.navigate(PlayerRoute) { launchSingleTop = true }
+        }
     }
     val open: (CatalogItem) -> Unit = { item ->
-        when (item.type) {
-            ContentType.MOVIE -> nav.navigate(MovieRoute(item.id, item.title, item.image, item.extension))
-            ContentType.SERIES -> nav.navigate(SeriesRoute(item.id, item.title, item.image))
-            ContentType.LIVE -> Unit
+        if (canNavigate()) {
+            when (item.type) {
+                ContentType.MOVIE -> nav.navigate(MovieRoute(item.id, item.title, item.image, item.extension)) { launchSingleTop = true }
+                ContentType.SERIES -> nav.navigate(SeriesRoute(item.id, item.title, item.image)) { launchSingleTop = true }
+                ContentType.LIVE -> Unit
+            }
         }
     }
     val backToLogin: () -> Unit = {
         nav.navigate(LoginRoute) { popUpTo(nav.graph.id) { inclusive = true } }
     }
+    // Recherche et Réglages : un seul exemplaire empilé, jamais de doublon quand on y retourne depuis eux-mêmes.
+    val goSearch: () -> Unit = { nav.navigate(SearchRoute()) { launchSingleTop = true } }
+    val goScopedSearch: (ContentType?, String?) -> Unit = { type, group ->
+        nav.navigate(SearchRoute(type, group)) { launchSingleTop = true }
+    }
+    val goSettings: () -> Unit = { nav.navigate(SettingsRoute) { launchSingleTop = true } }
 
     // Absence longue : retour à l'Accueil, état de navigation en mémoire réinitialisé, fenêtres fermées.
     LaunchedEffect(resetToken) {
@@ -152,15 +213,45 @@ fun AppNavHost(container: AppContainer, startDestination: Any, resetToken: Int, 
         }
     }
 
-    // Restauration (processus détruit puis rouvert, moins de 2 h) : la fiche enregistrée est validée contre le catalogue
-    // local ; si elle a disparu, on reste au niveau valide le plus proche avec une information discrète. Jamais de
-    // lecteur rouvert, jamais de lecture automatique.
+    // Restauration (processus détruit puis rouvert, moins de 2 h) : la section et le niveau enregistrés sont rouverts, puis
+    // la fiche éventuelle est validée contre le catalogue local ; si elle a disparu, on reste au niveau valide le plus
+    // proche avec une information discrète. Jamais de lecteur rouvert, jamais de lecture automatique. Si le système a déjà
+    // restauré la pile de navigation (relevé avant toute navigation d'ici), on n'y rouvre rien.
     val unavailableMessage = stringResource(R.string.content_unavailable)
     LaunchedEffect(Unit) {
-        val snapshot = container.sessionState.takeSelectedSnapshot() ?: return@LaunchedEffect
-        val plan = SessionRestorer.resolve(snapshot, catalogViewFor(container, snapshot))
-        // Le système a déjà restauré la pile de navigation (fiche, éventuellement lecteur) : on ne la rouvre pas.
         val stackRestored = nav.previousBackStackEntry != null
+        val section = container.sessionState.takeSectionRestore()
+        // Un lien de reprise de l'accueil système prime sur la restauration : on ne rouvre pas un ancien contexte par-dessus.
+        val linkPending = container.resumeInbox.hasPending()
+        if (section != null && !stackRestored && !linkPending) {
+            val sectionType = when (section) {
+                "LIVE" -> ContentType.LIVE
+                "MOVIES" -> ContentType.MOVIE
+                "SERIES" -> ContentType.SERIES
+                else -> null
+            }
+            when {
+                sectionType != null -> {
+                    // Groupe et filtres enregistrés dans le chemin (`local:browse:…`) ; un chemin d'avant la navigation par
+                    // groupes (catégorie du serveur) ouvre simplement le raccourci de la section.
+                    val path = container.sessionState.currentSnapshot().path
+                    val level = path.firstOrNull()
+                    val savedGroup = BrowseViewModel.groupFromPath(path)
+                    when {
+                        level == CatalogViewModel.RESUME_ID -> {
+                            nav.navigate(BrowseRoute(sectionType))
+                            nav.navigate(ResultsRoute(sectionType, CatalogViewModel.RESUME_ID))
+                        }
+                        else -> nav.navigate(BrowseRoute(sectionType, savedGroup?.key))
+                    }
+                }
+                section == "SEARCH" -> nav.navigate(SearchRoute())
+                section == "ACCOUNT" -> nav.navigate(SettingsRoute)
+            }
+        }
+        val snapshot = container.sessionState.takeSelectedSnapshot() ?: return@LaunchedEffect
+        if (linkPending) return@LaunchedEffect
+        val plan = SessionRestorer.resolve(snapshot, catalogViewFor(container, snapshot))
         val selected = plan.selected
         if (selected == null) {
             if (stackRestored) nav.popBackStack<HomeRoute>(inclusive = false)
@@ -177,6 +268,53 @@ fun AppNavHost(container: AppContainer, startDestination: Any, resetToken: Int, 
             else -> Toast.makeText(context, unavailableMessage, Toast.LENGTH_SHORT).show()
         }
     }
+
+    // Lien de reprise de l'accueil système (Watch Next), à froid comme à chaud. Le jeton opaque est résolu ici, dans
+    // Tayef : dernière progression locale, source et identifiants. Sans source, la connexion passe d'abord et la
+    // destination demandée est conservée (le lien reste en attente). Un seul lien à la fois, pris une seule fois : jamais
+    // de second lecteur ni de double navigation. Aucune attente d'une synchronisation complète des catalogues.
+    val pendingLink by container.resumeInbox.pending.collectAsStateWithLifecycle()
+    val needsSourceMessage = stringResource(R.string.resume_needs_source)
+    val otherSourceMessage = stringResource(R.string.resume_other_source)
+    // Le traitement du lien vit dans cette portée : prendre le lien vide `pending` (donc change la clé de l'effet), ce qui
+    // ne doit jamais interrompre la résolution en cours.
+    val linkScope = rememberCoroutineScope()
+    LaunchedEffect(pendingLink) {
+        val token = pendingLink ?: return@LaunchedEffect
+        if (nav.currentBackStackEntryFlow.first().destination.hasRoute<LoginRoute>()) {
+            Toast.makeText(context, needsSourceMessage, Toast.LENGTH_LONG).show()
+        }
+        nav.currentBackStackEntryFlow.first { !it.destination.hasRoute<LoginRoute>() }
+        if (!container.resumeInbox.consume(token)) return@LaunchedEffect
+
+        linkScope.launch {
+            // Aucune exception ne doit sortir d'ici : une erreur de reprise n'arrête jamais l'application.
+            val outcome = attempt { container.resumeResolver.resolve(token) }.getOrDefault(ResumeOutcome.Unavailable)
+            when (outcome) {
+                is ResumeOutcome.Play -> {
+                    val queue = attempt { buildResumeQueue(container.repository, outcome) }.getOrNull()
+                    if (queue == null) {
+                        Toast.makeText(context, unavailableMessage, Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
+                    // Un lecteur déjà ouvert est fermé d'abord (sa progression est écrite) : jamais deux lecteurs.
+                    if (nav.currentDestination?.hasRoute<PlayerRoute>() == true) {
+                        nav.popBackStack()
+                        delay(TRANSITION_MS.toLong())
+                    }
+                    var waited = 0
+                    while (!canNavigate() && waited < MAX_NAVIGATION_WAIT_MS) {
+                        delay(NAVIGATION_POLL_MS)
+                        waited += NAVIGATION_POLL_MS.toInt()
+                    }
+                    play(queue.items, queue.index, false, outcome.startPositionMs)
+                }
+                ResumeOutcome.OtherSource -> Toast.makeText(context, otherSourceMessage, Toast.LENGTH_LONG).show()
+                ResumeOutcome.NoSource, ResumeOutcome.Unavailable -> Toast.makeText(context, unavailableMessage, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
 
     NavHost(
         navController = nav,
@@ -209,12 +347,48 @@ fun AppNavHost(container: AppContainer, startDestination: Any, resetToken: Int, 
             BackHandler { requestExit() }
             HomeScreen(
                 container = container,
+                onOpenSection = { type -> nav.navigate(BrowseRoute(type)) },
+                onSearch = goSearch,
+                onSettings = goSettings,
                 onOpen = open,
                 onPlay = play,
-                onLogout = backToLogin,
-                onRequestExit = requestExit,
                 onEditSource = backToLogin,
             )
+        }
+        composable<BrowseRoute> { entry ->
+            val route = entry.toRoute<BrowseRoute>()
+            BrowseScreen(
+                container = container,
+                type = route.type,
+                groupKey = route.group,
+                onOpen = open,
+                onPlay = play,
+                onSearch = goScopedSearch,
+                onSettings = goSettings,
+                onOpenResume = { type -> nav.navigate(ResultsRoute(type, CatalogViewModel.RESUME_ID)) { launchSingleTop = true } },
+            )
+        }
+        composable<ResultsRoute> { entry ->
+            val route = entry.toRoute<ResultsRoute>()
+            ResultsScreen(
+                container = container,
+                type = route.type,
+                categoryId = route.categoryId,
+                onOpen = open,
+                onSearch = goSearch,
+                onSettings = goSettings,
+            )
+        }
+        composable<SearchRoute> { entry ->
+            val route = entry.toRoute<SearchRoute>()
+            LegacyScreenFrame(onSearch = NoAction, onSettings = goSettings) {
+                SearchScreen(container = container, scopeType = route.type, scopeGroup = GroupId.fromKey(route.group), onOpen = open, onPlay = play)
+            }
+        }
+        composable<SettingsRoute> {
+            LegacyScreenFrame(onSearch = goSearch, onSettings = NoAction) {
+                AccountScreen(container = container, onLogout = backToLogin, onRequestExit = requestExit)
+            }
         }
         composable<MovieRoute> { entry ->
             MovieDetailScreen(container = container, route = entry.toRoute<MovieRoute>(), onPlay = play)
@@ -230,6 +404,7 @@ fun AppNavHost(container: AppContainer, startDestination: Any, resetToken: Int, 
     if (exitVisible) {
         ConfirmDialog(
             title = stringResource(R.string.exit_title),
+            body = stringResource(R.string.exit_message),
             cancelLabel = stringResource(R.string.exit_cancel),
             confirmLabel = stringResource(R.string.exit_confirm),
             onCancel = { if (exitController.cancel()) exitVisible = false },

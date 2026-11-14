@@ -1,0 +1,401 @@
+{
+  "name": "Tayef Android TV Resources",
+  "version": "3.0.0",
+  "package": "fr.swisaif.tayef",
+  "payloadFiles": 78,
+  "totalFilesIncludingManifestAndChecksums": 80,
+  "xmlValidated": 38,
+  "validationErrors": [],
+  "files": [
+    {
+      "path": "COPILOT_TAYEF_INTEGRATION.md",
+      "bytes": 3200,
+      "sha256": "e9767c9c781120dea1a7f89d777863064481c1456144203d3a5f44fcdd68d9a8"
+    },
+    {
+      "path": "README_INTEGRATION_FR.md",
+      "bytes": 2663,
+      "sha256": "9da98065f400ff6be78de42a167ab5713775dd2428579dcda1e964d84bc93381"
+    },
+    {
+      "path": "VALIDATION_REPORT.md",
+      "bytes": 680,
+      "sha256": "fc68af3b6bb9a15738b22ba205cde847175db5aaf6e9e8bca04d6c6624f1633f"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_audio.xml",
+      "bytes": 473,
+      "sha256": "a8a0e4f418594752f42a9c72e4ed93cc3f1c94f7f32c664496691a77fdf3c512"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_back.xml",
+      "bytes": 435,
+      "sha256": "95e662cfb8d4f581fb4c1a7f862eab1b6522a86871c18ee8bec176d222eac714"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_check.xml",
+      "bytes": 428,
+      "sha256": "f2a0df273b4c432d8682ed22e15b977db59aa556ad5082a1a7494b6e090cff4e"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_chevron_right.xml",
+      "bytes": 425,
+      "sha256": "b11557cf3cf73082cdd82198dd0d2223d42566f79c4a9ce8107490c5a1379d2f"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_close.xml",
+      "bytes": 433,
+      "sha256": "5226912ad47e4531a723e658d68c9ba8de26923ae2715790d1f148f2c763bc4a"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_exit.xml",
+      "bytes": 448,
+      "sha256": "b478d6cb49eeaeafa4ac4d8aa2fd07773096392bf2941418cd3fb71fa5a7835e"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_favorite.xml",
+      "bytes": 454,
+      "sha256": "8cbe230affbcfdfd7a56d4b0d6e4fbd5627b44bbf5e43e05e75b11ebf0116eb1"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_info.xml",
+      "bytes": 468,
+      "sha256": "7205c841fa3cd7dc50e0a7166e6c03b8bd93f340ac978866a9effdd64e50fbf1"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_live.xml",
+      "bytes": 439,
+      "sha256": "41d0fa4e53b8f7c9069a8e1fa42d9dafdfecfae8392ae7d6dae80c9728c59a16"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_menu.xml",
+      "bytes": 437,
+      "sha256": "5c7bf5ff33ccbe83603f3fd761e67df1a52d89674485c8a3a988ad535ae5aa42"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_movies.xml",
+      "bytes": 468,
+      "sha256": "01fd86095aa4cecf5d45c4574570a97e1782d17f7e91567099403ff4342bd18e"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_pause.xml",
+      "bytes": 439,
+      "sha256": "7e6bcd728bb2026031434d52298b2da4f63c51f70745b120fdc2c91272d6beca"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_play.xml",
+      "bytes": 426,
+      "sha256": "b44bae89e42586835e06043afe594a2b113d74cce81a3b616287cf3587fe3d6c"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_quality.xml",
+      "bytes": 449,
+      "sha256": "9802314dd532ad17067a90020c16155ba8ac489d827a1a852cc9b7d3fb9ed31f"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_recent.xml",
+      "bytes": 453,
+      "sha256": "2853300d03ff68b048bab2a408688c03f7f14648a541bb417863cccccc8cac83"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_refresh.xml",
+      "bytes": 478,
+      "sha256": "e7981aee60c98574910438269e7c06d6e791236f110df78bd2b58c09320e0cfe"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_restart.xml",
+      "bytes": 445,
+      "sha256": "48cc990382ea5c5d57f94fa48731c9a4d1520f1fcd87ff9bc3eb3ed8f031d928"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_search.xml",
+      "bytes": 465,
+      "sha256": "c9fac7352d4f62322cfdcfb0b6df2fcb69b8542fc1f337a24a8c033d9735e085"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_series.xml",
+      "bytes": 452,
+      "sha256": "1f3a66cf8ec4c8497dd033586b91fd01969352d0dfd56b7b4ba5855b5d436b66"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_settings.xml",
+      "bytes": 542,
+      "sha256": "46d54d266a7984fb37b2b0388f35e1b0b6d71422f7ac2b631eb1b97151a4bff5"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_subtitles.xml",
+      "bytes": 459,
+      "sha256": "cd3e52044d635b49b4f062599c494eb178e82b3c7e6f8cda08d745c278730bc0"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/ic_tayef_watched.xml",
+      "bytes": 486,
+      "sha256": "7da06f1c164b6284eaf0f7a6eb96c8454eb35eaffd39b6258aff6223881fc062"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/tayef_bg_gradient.xml",
+      "bytes": 264,
+      "sha256": "4cb1b66a55fb96ab310c1929fc0deeac5f0bfd03273820ad80813b3a84e49d33"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/tayef_button_primary.xml",
+      "bytes": 331,
+      "sha256": "beb805653cacc375f3d763f943604d9770537af6a0ab78d9c0466dba5875353c"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/tayef_button_secondary.xml",
+      "bytes": 411,
+      "sha256": "c356acf3b27f32da28c1be40471ff3fff23a95416b2311d18c4b036261a0532f"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/tayef_card.xml",
+      "bytes": 230,
+      "sha256": "05f26c9eef75a8a252cf8b245d207c83ef1fe73415ae404ca473d83b3f6cf916"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/tayef_card_focused.xml",
+      "bytes": 311,
+      "sha256": "216a76129e2f77603cd18be9652d598584274350d4d8754da82073c2f351e6ca"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/tayef_card_selector.xml",
+      "bytes": 355,
+      "sha256": "66bb2b1dcaef435367352ed7cbb7db42b98fa6f36c498ce1c8e43161d12ad6dd"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/tayef_logo_symbol.xml",
+      "bytes": 789,
+      "sha256": "47636c9fa07738a22feb73dea5ed7aba863677c4885b44540c487b1656a570bc"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/tayef_progress_track.xml",
+      "bytes": 381,
+      "sha256": "cf2e4dc3e5e9e897d155d0df8ea27f018ddb98873f81a993fb46aa6783e033f3"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable/tayef_system_splash.xml",
+      "bytes": 309,
+      "sha256": "387855c6dc672a1dbad5a6eb0d11ddbf3f09240fc4cc87caf5d8156dc7ef127f"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable-nodpi/tayef_placeholder_backdrop.png",
+      "bytes": 61000,
+      "sha256": "f60fb5e381ca3a529f1cde0ae84b8a85bb467000bb72dccde97c689f745a2884"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable-nodpi/tayef_placeholder_channel.png",
+      "bytes": 31539,
+      "sha256": "60390eb398747c84a7d0b4348d5e8759227058516cddeb2728e6c032f4a6812d"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable-nodpi/tayef_placeholder_poster.png",
+      "bytes": 54581,
+      "sha256": "e64bd31941017b228dddc4b715b710af190bcddf6063343ee4a0f65b763d3944"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/drawable-nodpi/tayef_tv_banner.png",
+      "bytes": 8405,
+      "sha256": "6bb03e9af0b103cc661b2da6d67f57dec708bdf171b540d2b50e99f41a7e2911"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
+      "bytes": 257,
+      "sha256": "cb6970d1c3ea8b40bd5637ad46829aec375006270ff6a67dac5035316546dd16"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml",
+      "bytes": 257,
+      "sha256": "cb6970d1c3ea8b40bd5637ad46829aec375006270ff6a67dac5035316546dd16"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/mipmap-hdpi/ic_launcher.png",
+      "bytes": 768,
+      "sha256": "07cade274c603e89f24d7a5dc6e48aef08a42d441d5a9151c8554a8f0369a445"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/mipmap-hdpi/ic_launcher_round.png",
+      "bytes": 768,
+      "sha256": "07cade274c603e89f24d7a5dc6e48aef08a42d441d5a9151c8554a8f0369a445"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/mipmap-mdpi/ic_launcher.png",
+      "bytes": 541,
+      "sha256": "46f49d34a4fd768a4e38d8e1e0714d62bbc8bdd8a801c9c5f104d2bb3918d326"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/mipmap-mdpi/ic_launcher_round.png",
+      "bytes": 541,
+      "sha256": "46f49d34a4fd768a4e38d8e1e0714d62bbc8bdd8a801c9c5f104d2bb3918d326"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/mipmap-xhdpi/ic_launcher.png",
+      "bytes": 994,
+      "sha256": "d5224f04288de556e268f9da9c077b7b360d97f97b3b95804a143e446754a23b"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/mipmap-xhdpi/ic_launcher_round.png",
+      "bytes": 994,
+      "sha256": "d5224f04288de556e268f9da9c077b7b360d97f97b3b95804a143e446754a23b"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/mipmap-xxhdpi/ic_launcher.png",
+      "bytes": 1445,
+      "sha256": "057ef07dda59153f829b8a3a961c003788bf114a05b3e0f206fe0403330beff7"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png",
+      "bytes": 1445,
+      "sha256": "057ef07dda59153f829b8a3a961c003788bf114a05b3e0f206fe0403330beff7"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png",
+      "bytes": 1867,
+      "sha256": "69d470715044fe1f6b50a1cf243919f7b2c344a6f403f4258f9c3540839554c1"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png",
+      "bytes": 1867,
+      "sha256": "69d470715044fe1f6b50a1cf243919f7b2c344a6f403f4258f9c3540839554c1"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/raw/tayef_startup_v2.wav",
+      "bytes": 326384,
+      "sha256": "f94c95f4689d86d9d0b78ba642941b85ddb19d899d4cf7fc52985260ab666959"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/values/colors.xml",
+      "bytes": 821,
+      "sha256": "4b6357b32a81f29edf8c5874cde72ded21c3e92dbed1a5fffd1952a9263e3b6e"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/values/dimens.xml",
+      "bytes": 1017,
+      "sha256": "93db884d21f4efd208c7f1d2e88e8f59ab6a17fcc58e84fe00876ab7adcd6f5f"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/values/strings.xml",
+      "bytes": 1746,
+      "sha256": "5dd2a43e7696ab9c6235dcea31e40f24dd8b3c94c22f834c11e900023c297dbd"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/values/themes.xml",
+      "bytes": 722,
+      "sha256": "1d6b4bdcceb59c10d9cd933d2d7329a864da9644612a0435f493df0873961d70"
+    },
+    {
+      "path": "android-resource-overlay/app/src/main/res/values-ar/strings.xml",
+      "bytes": 1960,
+      "sha256": "b708200c6dcc86c2c7253cad7e83a808b1bdf127779f47c717b0604c5cb83f6c"
+    },
+    {
+      "path": "brand/tayef_logo_symbol.svg",
+      "bytes": 719,
+      "sha256": "2f659287b00bf6bfae2d72a77f3ddd9149400f3d1b9ced057a084904ad038d9f"
+    },
+    {
+      "path": "brand/tayef_store_icon_1024.png",
+      "bytes": 103056,
+      "sha256": "4a9eb09e45f80abef4ac1884fca7c7a983a167d92e1c81bc450d0f8ad6c39e64"
+    },
+    {
+      "path": "brand/tayef_wordmark_dark.svg",
+      "bytes": 1218,
+      "sha256": "03039535e6f2582653d6f6b9728d1f954823acabaa573a1686e6e30731efce4e"
+    },
+    {
+      "path": "design-tokens/tayef_tokens.json",
+      "bytes": 1681,
+      "sha256": "0eba7b91b07867a4b2f8d73a8c19477188dfea2a9cdfa04f24bdec5ec8c92d6f"
+    },
+    {
+      "path": "design-tokens/tayef_tokens.yaml",
+      "bytes": 384,
+      "sha256": "ac43d39176cd5c29065ab242db3fd8239865c5ab9a10f20d521d9f335bc151e5"
+    },
+    {
+      "path": "docs/DESIGN_SYSTEM.md",
+      "bytes": 1612,
+      "sha256": "28aa7cfee275607c5b6f840125571c9e20ce8d8fad651ab7be58464c6859f03a"
+    },
+    {
+      "path": "docs/STATE_AND_PLAYER_CONTRACT.md",
+      "bytes": 1936,
+      "sha256": "1bc01543b3dc7e2517949ece192cdf610c3146bed344ad6b2b1df0a7218eca8c"
+    },
+    {
+      "path": "integration-samples/kotlin/fr/swisaif/tayef/ui/TayefExitDialogSample.kt",
+      "bytes": 889,
+      "sha256": "67aff378f26e2671ce4cbf38f0fe74bb5c262d856d92306b24c2064a2c75f29e"
+    },
+    {
+      "path": "integration-samples/kotlin/fr/swisaif/tayef/ui/TayefFocus.kt",
+      "bytes": 1677,
+      "sha256": "688edc8f877014ed790b6b3c5ae6ab97a6382ffa6cfbe1034e73a1b573f18531"
+    },
+    {
+      "path": "integration-samples/kotlin/fr/swisaif/tayef/ui/TayefSplashSample.kt",
+      "bytes": 4163,
+      "sha256": "1a8e095d2219ff38683a92aedbc981901ff851ca6e1d0b4301332a0c5245305f"
+    },
+    {
+      "path": "integration-samples/kotlin/fr/swisaif/tayef/ui/TayefTheme.kt",
+      "bytes": 1952,
+      "sha256": "6ba7ce0d86ebf6f13d61701978bb2d9cc9be7c39d10cd44373fc1b66eb259147"
+    },
+    {
+      "path": "licenses/NOTICE.md",
+      "bytes": 727,
+      "sha256": "b0bcfec0469273640ab2918069dde3b134185cd8a400e1b4bcbcc9e04389fc5f"
+    },
+    {
+      "path": "references/00_overview_contact_sheet.png",
+      "bytes": 679105,
+      "sha256": "f26171906f780bd43bb35cf08820169ad7e737211cb1e546402b85a5bd638dc6"
+    },
+    {
+      "path": "references/01_splash_1920x1080.png",
+      "bytes": 98479,
+      "sha256": "50cdd68dbf4e7b0651e4bb268d477ec4398b1139cc1d583e9639b5e72f64546f"
+    },
+    {
+      "path": "references/02_home_fr_1920x1080.png",
+      "bytes": 78234,
+      "sha256": "97719cf94eb9add801fb99e95c994c9bccfd23d83508dca2d104f96c28c982c3"
+    },
+    {
+      "path": "references/03_home_ar_rtl_1920x1080.png",
+      "bytes": 72775,
+      "sha256": "cc2b8200f26d999f549f8e34375a2a8dd7ff532d929bf5e67070fd63f88b82ed"
+    },
+    {
+      "path": "references/04_catalog_categories_results_1920x1080.png",
+      "bytes": 86540,
+      "sha256": "80bd4c48aa946651e857babf5ac745bc7ddbf97cfa3cae749945ef7aca473104"
+    },
+    {
+      "path": "references/05_live_player_channel_panel_1920x1080.png",
+      "bytes": 41270,
+      "sha256": "bfcdb54b4d793f7e156237d7e739a188ef44cfdad8a11f014154ccc721e6f6d7"
+    },
+    {
+      "path": "references/06_vod_player_quality_1920x1080.png",
+      "bytes": 42467,
+      "sha256": "53ab827a4b6ded15839b7f5dd0de95bd0d462b6b3fa8f3e07160689a8c46f4da"
+    },
+    {
+      "path": "references/07_resume_dialog_1920x1080.png",
+      "bytes": 27521,
+      "sha256": "b32bec35bb41c2e076347d1279c0231307f72f3d0d94961a1494796166ee7e6c"
+    },
+    {
+      "path": "references/08_exit_confirmation_1920x1080.png",
+      "bytes": 23253,
+      "sha256": "ef521b9804c1b511cded2f2c8d150f8725975b2a7b915fb16875dce0a5952e69"
+    },
+    {
+      "path": "tools/README.md",
+      "bytes": 327,
+      "sha256": "ad7906a568adeb604c6afcca76ba53d0037561af1a47836bf65a469d24b5bef1"
+    }
+  ]
+}

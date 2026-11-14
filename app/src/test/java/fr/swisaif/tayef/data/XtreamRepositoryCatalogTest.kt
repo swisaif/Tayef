@@ -3,7 +3,9 @@ package fr.swisaif.tayef.data
 import fr.swisaif.tayef.testutil.FakeClock
 import fr.swisaif.tayef.testutil.FakeXtreamServer
 import fr.swisaif.tayef.testutil.Fixtures
+import fr.swisaif.tayef.testutil.InMemoryCatalogStore
 import fr.swisaif.tayef.testutil.XtreamFixtures
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -33,7 +35,7 @@ class XtreamRepositoryCatalogTest {
 
     private fun repositoryFor(server: FakeXtreamServer): XtreamRepository {
         val repository = XtreamRepository(
-            XtreamApi(server.client, json), json, CatalogDiskCache(File(tmp.root, "catalog-cache"), json), clock,
+            XtreamApi(server.client, json), json, InMemoryCatalogStore(), clock,
         )
         repository.restore(Fixtures.credentials())
         return repository
@@ -48,7 +50,7 @@ class XtreamRepositoryCatalogTest {
 
     @Test
     fun `a movie is mapped from the server fields`() = runBlocking<Unit> {
-        val film = repository().catalog(ContentType.MOVIE).first { it.id == "201" }
+        val film = repository().allItems(ContentType.MOVIE).first { it.id == "201" }
 
         assertEquals(
             CatalogItem(
@@ -61,7 +63,7 @@ class XtreamRepositoryCatalogTest {
 
     @Test
     fun `a series is mapped from the server fields`() = runBlocking<Unit> {
-        val series = repository().catalog(ContentType.SERIES).first { it.id == "301" }
+        val series = repository().allItems(ContentType.SERIES).first { it.id == "301" }
 
         assertEquals(
             CatalogItem(
@@ -74,10 +76,10 @@ class XtreamRepositoryCatalogTest {
 
     @Test
     fun `a live channel is mapped from the server fields`() = runBlocking<Unit> {
-        val channel = repository().catalog(ContentType.LIVE).first { it.id == "101" }
+        val channel = repository().allItems(ContentType.LIVE).first { it.id == "101" }
 
         assertEquals(
-            CatalogItem(id = "101", title = "TN1 HD", image = "tn1.png", type = ContentType.LIVE, categoryId = "1"),
+            CatalogItem(id = "101", title = "TN1 HD", image = "tn1.png", type = ContentType.LIVE, categoryId = "1", num = "1"),
             channel,
         )
         assertEquals("LIVE:101", channel.favoriteKey)
@@ -85,7 +87,7 @@ class XtreamRepositoryCatalogTest {
 
     @Test
     fun `live streams keep the server fields and the server order`() = runBlocking<Unit> {
-        val streams = repository().liveStreams()
+        val streams = repository().allLive()
 
         assertEquals(
             listOf(
@@ -99,7 +101,7 @@ class XtreamRepositoryCatalogTest {
 
     @Test
     fun `categories keep the server order and fields`() = runBlocking<Unit> {
-        val categories = repository().categories(ContentType.LIVE)
+        val categories = repository().allCategories(ContentType.LIVE)
         assertEquals(
             listOf(Category("1", "Chaînes Tunisiennes", "0"), Category("2", "beIN SPORTS", "0")),
             categories,
@@ -120,7 +122,7 @@ class XtreamRepositoryCatalogTest {
                 """{"stream_id":"102","name":"Other","category_id":"1"}""",
             ),
         )
-        val items = repositoryFor(server).catalog(ContentType.LIVE)
+        val items = repositoryFor(server).allItems(ContentType.LIVE)
 
         assertEquals(listOf("101", "102"), items.map { it.id })
         assertEquals(listOf("First", "Other"), items.map { it.title })
@@ -139,8 +141,8 @@ class XtreamRepositoryCatalogTest {
         )
         val repo = repositoryFor(server)
 
-        assertEquals(listOf("M1"), repo.catalog(ContentType.MOVIE).map { it.title })
-        assertEquals(listOf("S5"), repo.catalog(ContentType.SERIES).map { it.title })
+        assertEquals(listOf("M1"), repo.allItems(ContentType.MOVIE).map { it.title })
+        assertEquals(listOf("S5"), repo.allItems(ContentType.SERIES).map { it.title })
     }
 
     @Test
@@ -155,7 +157,7 @@ class XtreamRepositoryCatalogTest {
                 """{"category_id":"2","category_name":"B"}""",
             ),
         )
-        val categories = repositoryFor(server).categories(ContentType.LIVE)
+        val categories = repositoryFor(server).allCategories(ContentType.LIVE)
 
         assertEquals(listOf("1", "2"), categories.map { it.id })
         assertEquals(listOf("A", "B"), categories.map { it.name })
@@ -171,7 +173,7 @@ class XtreamRepositoryCatalogTest {
                 """{"category_id":"4"}""",
             ),
         )
-        val categories = repositoryFor(server).categories(ContentType.LIVE)
+        val categories = repositoryFor(server).allCategories(ContentType.LIVE)
 
         assertEquals(listOf("1", "2", "3", "4"), categories.map { it.id })
         assertEquals(listOf("Nommée", "Sans nom", "Sans nom", "Sans nom"), categories.map { it.name })
@@ -185,7 +187,7 @@ class XtreamRepositoryCatalogTest {
                 """{"category_id":"7","category_name":"Même identifiant"}""",
             ),
         )
-        val categories = repositoryFor(server).categories(ContentType.LIVE)
+        val categories = repositoryFor(server).allCategories(ContentType.LIVE)
         assertEquals(listOf(Category("7", "Sans nom")), categories)
     }
 
@@ -196,7 +198,7 @@ class XtreamRepositoryCatalogTest {
                 """{"stream_id":"1","name":"Valide 1"}""", "42", "\"texte\"", "[1,2]", "null", """{"stream_id":"2","name":"Valide 2"}""",
             ),
         )
-        assertEquals(listOf("1", "2"), repositoryFor(server).catalog(ContentType.LIVE).map { it.id })
+        assertEquals(listOf("1", "2"), repositoryFor(server).allItems(ContentType.LIVE).map { it.id })
     }
 
     @Test
@@ -207,7 +209,7 @@ class XtreamRepositoryCatalogTest {
                 """{"num":"2","name":"Texte","stream_id":"12","category_id":"5"}""",
             ),
         )
-        val items = repositoryFor(server).catalog(ContentType.LIVE)
+        val items = repositoryFor(server).allItems(ContentType.LIVE)
         assertEquals(listOf("11", "12"), items.map { it.id })
         assertEquals(listOf("5", "5"), items.map { it.categoryId })
     }
@@ -233,7 +235,7 @@ class XtreamRepositoryCatalogTest {
                 """{"stream_id":"11","name":"futur ms","added":"${NOW + 2 * day}"}""",
             ),
         )
-        val added = repositoryFor(server).catalog(ContentType.MOVIE).associate { it.id to it.addedAt }
+        val added = repositoryFor(server).allItems(ContentType.MOVIE).associate { it.id to it.addedAt }
 
         assertEquals(1_700_000_000_000L, added["1"])
         assertEquals(1_700_000_000_000L, added["2"])
@@ -264,7 +266,7 @@ class XtreamRepositoryCatalogTest {
                 """{"series_id":"8","name":"added seul","added":"1650000000"}""",
             ),
         )
-        val added = repositoryFor(server).catalog(ContentType.SERIES).associate { it.id to it.addedAt }
+        val added = repositoryFor(server).allItems(ContentType.SERIES).associate { it.id to it.addedAt }
 
         assertEquals(1_650_000_000_000L, added["1"])
         assertEquals(1_690_000_000_000L, added["2"])
@@ -278,7 +280,7 @@ class XtreamRepositoryCatalogTest {
 
     @Test
     fun `live channels carry no added date`() = runBlocking<Unit> {
-        assertTrue(repository().catalog(ContentType.LIVE).all { it.addedAt == null })
+        assertTrue(repository().allItems(ContentType.LIVE).all { it.addedAt == null })
     }
 
     @Test
@@ -288,7 +290,7 @@ class XtreamRepositoryCatalogTest {
                 """{"stream_id":"1","name":"Sorti en 2024","year":"2024","releasedate":"2024-05-01","added":""}""",
             ),
         )
-        assertNull(repositoryFor(server).catalog(ContentType.MOVIE).single().addedAt)
+        assertNull(repositoryFor(server).allItems(ContentType.MOVIE).single().addedAt)
     }
 
     // ---------------------------------------------------------------- Regroupement par catégorie
@@ -297,35 +299,35 @@ class XtreamRepositoryCatalogTest {
     fun `catalog groups items by category`() = runBlocking<Unit> {
         val repo = repository()
 
-        assertEquals(listOf("201", "202"), repo.catalog(ContentType.MOVIE, "10").map { it.id })
-        assertEquals(listOf("203"), repo.catalog(ContentType.MOVIE, "20").map { it.id })
-        assertEquals(listOf("301", "302", "303"), repo.catalog(ContentType.SERIES, "30").map { it.id })
-        assertEquals(listOf("101", "102"), repo.catalog(ContentType.LIVE, "1").map { it.id })
-        assertEquals(listOf("103"), repo.catalog(ContentType.LIVE, "2").map { it.id })
+        assertEquals(listOf("201", "202"), repo.allItems(ContentType.MOVIE, "10").map { it.id })
+        assertEquals(listOf("203"), repo.allItems(ContentType.MOVIE, "20").map { it.id })
+        assertEquals(listOf("301", "302", "303"), repo.allItems(ContentType.SERIES, "30").map { it.id })
+        assertEquals(listOf("101", "102"), repo.allItems(ContentType.LIVE, "1").map { it.id })
+        assertEquals(listOf("103"), repo.allItems(ContentType.LIVE, "2").map { it.id })
     }
 
     @Test
     fun `catalog without a category returns every item in server order`() = runBlocking<Unit> {
         val repo = repository()
-        assertEquals(listOf("201", "202", "203"), repo.catalog(ContentType.MOVIE).map { it.id })
-        assertEquals(listOf("201", "202", "203"), repo.catalog(ContentType.MOVIE, null).map { it.id })
+        assertEquals(listOf("201", "202", "203"), repo.allItems(ContentType.MOVIE).map { it.id })
+        assertEquals(listOf("201", "202", "203"), repo.allItems(ContentType.MOVIE, null).map { it.id })
     }
 
     @Test
     fun `an unknown category gives an empty list`() = runBlocking<Unit> {
         val repo = repository()
-        assertEquals(emptyList<CatalogItem>(), repo.catalog(ContentType.MOVIE, "999"))
-        assertEquals(emptyList<LiveStream>(), repo.liveStreams("999"))
+        assertEquals(emptyList<CatalogItem>(), repo.allItems(ContentType.MOVIE, "999"))
+        assertEquals(emptyList<LiveStream>(), repo.allLive("999"))
     }
 
     @Test
     fun `liveStreams groups channels by category`() = runBlocking<Unit> {
         val repo = repository()
 
-        assertEquals(listOf("101", "102"), repo.liveStreams("1").map { it.streamId })
-        assertEquals(listOf("103"), repo.liveStreams("2").map { it.streamId })
-        assertEquals(listOf("101", "102", "103"), repo.liveStreams().map { it.streamId })
-        assertEquals(listOf("101", "102", "103"), repo.liveStreams(null).map { it.streamId })
+        assertEquals(listOf("101", "102"), repo.allLive("1").map { it.streamId })
+        assertEquals(listOf("103"), repo.allLive("2").map { it.streamId })
+        assertEquals(listOf("101", "102", "103"), repo.allLive().map { it.streamId })
+        assertEquals(listOf("101", "102", "103"), repo.allLive(null).map { it.streamId })
     }
 
     @Test
@@ -338,8 +340,8 @@ class XtreamRepositoryCatalogTest {
             ),
         )
         val repo = repositoryFor(server)
-        assertEquals(listOf("3", "2"), repo.catalog(ContentType.MOVIE, "A").map { it.id })
-        assertEquals(listOf("1"), repo.catalog(ContentType.MOVIE, "B").map { it.id })
+        assertEquals(listOf("3", "2"), repo.allItems(ContentType.MOVIE, "A").map { it.id })
+        assertEquals(listOf("1"), repo.allItems(ContentType.MOVIE, "B").map { it.id })
     }
 
     @Test
@@ -351,8 +353,8 @@ class XtreamRepositoryCatalogTest {
             ),
         )
         val repo = repositoryFor(server)
-        assertEquals(listOf("1", "2"), repo.catalog(ContentType.MOVIE).map { it.id })
-        assertEquals(listOf("2"), repo.catalog(ContentType.MOVIE, "A").map { it.id })
+        assertEquals(listOf("1", "2"), repo.allItems(ContentType.MOVIE).map { it.id })
+        assertEquals(listOf("2"), repo.allItems(ContentType.MOVIE, "A").map { it.id })
     }
 
     // ---------------------------------------------------------------- findItem / peek
@@ -360,6 +362,7 @@ class XtreamRepositoryCatalogTest {
     @Test
     fun `findItem returns the item by type and id`() = runBlocking<Unit> {
         val repo = repository()
+        ContentType.entries.forEach { repo.refresh(it) }
 
         assertEquals("Film B", repo.findItem(ContentType.MOVIE, "202")?.title)
         assertEquals("Série C", repo.findItem(ContentType.SERIES, "303")?.title)
@@ -369,6 +372,7 @@ class XtreamRepositoryCatalogTest {
     @Test
     fun `findItem returns null for an unknown id or a wrong type`() = runBlocking<Unit> {
         val repo = repository()
+        ContentType.entries.forEach { repo.refresh(it) }
 
         assertNull(repo.findItem(ContentType.MOVIE, "999"))
         assertNull("identifiant d'un film cherché parmi les séries", repo.findItem(ContentType.SERIES, "202"))
@@ -377,43 +381,57 @@ class XtreamRepositoryCatalogTest {
     }
 
     @Test
-    fun `peek functions never trigger a load`() = runBlocking<Unit> {
+    fun `reading the local catalog never triggers a network call`() = runBlocking<Unit> {
         val server = FakeXtreamServer()
         val repo = repositoryFor(server)
-
-        assertNull(repo.peekItem(ContentType.MOVIE, "201"))
-        assertNull(repo.peekCategories(ContentType.MOVIE))
-        assertNull(repo.fetchedAt(ContentType.MOVIE))
+        assertNull(repo.findItem(ContentType.MOVIE, "201"))
+        assertEquals(emptyList<CatalogItem>(), repo.catalogPage(ContentType.MOVIE, null))
+        assertEquals(0, repo.catalogCount(ContentType.MOVIE, null))
         assertTrue("aucune requête", server.requests.isEmpty())
-
-        repo.catalog(ContentType.MOVIE)
-        assertEquals("Film A", repo.peekItem(ContentType.MOVIE, "201")?.title)
-        assertEquals(listOf("10", "20"), repo.peekCategories(ContentType.MOVIE)?.map { it.id })
-        assertNull(repo.peekItem(ContentType.MOVIE, "999"))
-    }
-
-    // ---------------------------------------------------------------- Recherche (index partagé)
+        assertEquals(false, repo.isComplete(ContentType.MOVIE))
+        repo.allItems(ContentType.MOVIE)
+        assertEquals("Film A", repo.findItem(ContentType.MOVIE, "201")?.title)
+        assertEquals(true, repo.isComplete(ContentType.MOVIE))
+        assertNull(repo.findItem(ContentType.MOVIE, "999"))
+    }    // ---------------------------------------------------------------- Recherche (index partagé)
 
     @Test
     fun `search finds items across sections with the shared normalization`() = runBlocking<Unit> {
         val repo = repository()
 
-        val results = repo.search("serie")
-        assertEquals(listOf("301", "302", "303"), results.series.map { it.id })
+        val results = repo.searchAll("serie")
+        // Même niveau de pertinence : les plus récemment ajoutées d'abord (302 : last_modified plus récent, 301, puis 303 sans date).
+        assertEquals(listOf("302", "301", "303"), results.series.map { it.id })
         assertEquals(emptyList<CatalogItem>(), results.movies)
-        assertEquals(listOf("101"), repo.search("tn1").live.map { it.streamId })
-        assertEquals(listOf("201", "202", "203"), repo.search("film").movies.map { it.id })
-        assertTrue(repo.search("zzzz").isEmpty)
+        assertEquals(listOf("101"), repo.searchAll("tn1").live.map { it.streamId })
+        assertEquals(listOf("201", "202", "203"), repo.searchAll("film").movies.map { it.id })
+        assertTrue(repo.searchAll("zzzz").isEmpty)
     }
 
     @Test
     fun `search ignores accents and case and ignores one character queries`() = runBlocking<Unit> {
         val repo = repository()
-        assertEquals(repo.search("serie").series, repo.search("SÉRIE").series)
-        assertTrue(repo.search("s").isEmpty)
-        assertTrue(repo.search("").isEmpty)
+        assertEquals(repo.searchAll("serie").series, repo.searchAll("SÉRIE").series)
+        assertTrue(repo.searchAll("s").isEmpty)
+        assertTrue(repo.searchAll("").isEmpty)
     }
-
+    // Les lectures du catalogue sont des pages sur l'index local : les tests actualisent la section d'abord (réseau factice).
+    private suspend fun XtreamRepository.allItems(type: ContentType, categoryId: String? = null): List<CatalogItem> {
+        refresh(type)
+        return catalogPage(type, categoryId, ItemOrder.SOURCE, Int.MAX_VALUE, 0)
+    }
+    private suspend fun XtreamRepository.allLive(categoryId: String? = null): List<LiveStream> {
+        refresh(ContentType.LIVE)
+        return liveStreams(categoryId, Int.MAX_VALUE, 0)
+    }
+    private suspend fun XtreamRepository.allCategories(type: ContentType): List<Category> {
+        refresh(type)
+        return categories(type)
+    }
+    private suspend fun XtreamRepository.searchAll(query: String): SearchResults {
+        ContentType.entries.forEach { refresh(it) }
+        return search(query).last()
+    }
     private companion object {
         const val NOW = FakeClock.DEFAULT_START_MS
     }

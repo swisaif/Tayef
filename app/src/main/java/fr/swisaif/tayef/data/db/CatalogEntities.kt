@@ -1,0 +1,104 @@
+package fr.swisaif.tayef.data.db
+
+import androidx.room.ColumnInfo
+import androidx.room.Entity
+import androidx.room.Fts4
+import androidx.room.FtsOptions
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+/**
+ * Catégorie d'une section (LIVE, MOVIE ou SERIES) d'une source. Remplacées en bloc, dans une transaction, à chaque
+ * actualisation réussie. [position] conserve l'ordre du serveur.
+ */
+@Entity(tableName = "category", primaryKeys = ["sourceId", "type", "id"])
+data class CategoryEntity(
+    val sourceId: String,
+    val type: String,
+    val id: String,
+    val name: String,
+    val parentId: String?,
+    val position: Int,
+)
+
+/**
+ * Chaîne, film ou série du catalogue (métadonnées seulement : aucune URL de flux, aucun identifiant de connexion, aucune
+ * donnée utilisateur : favoris et progression vivent dans leurs propres stockages). Identité : source + type + identifiant
+ * serveur.
+ *
+ * - [normTitle] : titre normalisé (casse, accents, harakat, tatweel…) pour la recherche ; le titre d'affichage n'est
+ *   jamais modifié. Indexé en texte intégral par [ItemFtsEntity].
+ * - [position] : ordre de la source (unique par source et type : départage stable des tris).
+ * - [generation] : numéro de l'actualisation qui a écrit la ligne. Une actualisation réécrit les lignes par lots avec une
+ *   nouvelle génération, puis supprime en une transaction celles de générations plus anciennes (éléments retirés de la
+ *   source) : l'ancien contenu reste lisible pendant toute l'actualisation, et un échec ne le détruit jamais.
+ * - [variantKey], [isPrimary], [variantCount] (LIVE) : variantes d'une même chaîne (« X », « X HD », « X FHD ») d'une même
+ *   catégorie. Seule l'entrée principale (la première de l'ordre de la source) est [isPrimary] ; les autres restent en
+ *   base, accessibles par [CatalogDao.variants]. Aucune chaîne n'est supprimée.
+ *
+ * Index (sens explicite pour servir `ORDER BY addedAt DESC, position ASC` sans tri complet) :
+ * - section entière, ajouts récents ;
+ * - catégorie, ajouts récents ;
+ * - titre normalisé (égalité et préfixe) ;
+ * - variantes d'une chaîne.
+ */
+@Entity(
+    tableName = "item",
+    primaryKeys = ["sourceId", "type", "id"],
+    indices = [
+        Index(
+            value = ["sourceId", "type", "addedAt", "position"],
+            orders = [Index.Order.ASC, Index.Order.ASC, Index.Order.DESC, Index.Order.ASC],
+        ),
+        Index(
+            value = ["sourceId", "type", "categoryId", "addedAt", "position"],
+            orders = [Index.Order.ASC, Index.Order.ASC, Index.Order.ASC, Index.Order.DESC, Index.Order.ASC],
+        ),
+        Index(value = ["sourceId", "type", "normTitle"]),
+        Index(value = ["sourceId", "type", "variantKey"]),
+    ],
+)
+data class ItemEntity(
+    val sourceId: String,
+    val type: String,
+    val id: String,
+    val categoryId: String?,
+    val title: String,
+    val normTitle: String,
+    val image: String?,
+    val rating: String?,
+    val extension: String?,
+    val num: String?,
+    val addedAt: Long?,
+    val position: Int,
+    val generation: Long,
+    val variantKey: String? = null,
+    @ColumnInfo(defaultValue = "1") val isPrimary: Boolean = true,
+    @ColumnInfo(defaultValue = "1") val variantCount: Int = 1,
+)
+
+/**
+ * Index plein texte (FTS4, contenu externe : le texte n'est pas dupliqué) du titre normalisé des éléments. Room maintient
+ * l'index par déclencheurs à chaque insertion, mise à jour ou suppression d'un [ItemEntity] (`docid` = `rowid` de
+ * l'élément). Tokenisation `unicode61` : lettres arabes et latines, chiffres ; le texte est déjà normalisé.
+ */
+@Fts4(contentEntity = ItemEntity::class, tokenizer = FtsOptions.TOKENIZER_UNICODE61)
+@Entity(tableName = "item_fts")
+data class ItemFtsEntity(
+    @PrimaryKey @ColumnInfo(name = "rowid") val rowId: Long,
+    val normTitle: String,
+)
+
+/** État de la dernière actualisation complète d'une section : absent tant qu'aucune n'a abouti. */
+@Entity(tableName = "sync_state", primaryKeys = ["sourceId", "type"])
+data class SyncStateEntity(
+    val sourceId: String,
+    val type: String,
+    val generation: Long,
+    val fetchedAtMs: Long,
+    val itemCount: Int,
+)
+
+/** Nombre d'éléments par catégorie (cartes de catégories). */
+data class CategoryCount(val categoryId: String?, val n: Int)
+

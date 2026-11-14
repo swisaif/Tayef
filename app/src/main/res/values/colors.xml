@@ -1,17 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="tayef_bg">#07111F</color>
-    <color name="tayef_surface">#101C2E</color>
-    <color name="tayef_surface_raised">#17263D</color>
-    <color name="tayef_accent">#27E1C1</color>
-    <color name="tayef_accent_pressed">#0FB9B1</color>
-    <color name="tayef_spectrum_violet">#8B5CF6</color>
-    <color name="tayef_spectrum_coral">#FF6B81</color>
-    <color name="tayef_text_primary">#F7FAFC</color>
-    <color name="tayef_text_secondary">#A9B4C5</color>
-    <color name="tayef_outline">#2A3B55</color>
-    <color name="tayef_success">#55D187</color>
-    <color name="tayef_warning">#FFC857</color>
-    <color name="tayef_error">#FF5C6C</color>
+    <!-- Palette Tayef v3.0.0 (docs/design/tayef-pack-v3.0.0/design-tokens/tayef_tokens.json). -->
+    <color name="tayef_midnight">#090F1D</color>
+    <color name="tayef_midnight_2">#0D1628</color>
+    <color name="tayef_surface">#172238</color>
+    <color name="tayef_surface_raised">#202E49</color>
+    <color name="tayef_text_primary">#F4F7FB</color>
+    <color name="tayef_text_secondary">#B8C4D6</color>
+    <color name="tayef_text_muted">#93A4BC</color>
+    <color name="tayef_turquoise">#37E2CF</color>
+    <color name="tayef_turquoise_soft">#8AF5E9</color>
+    <color name="tayef_violet">#9580FF</color>
+    <color name="tayef_violet_deep">#6C4DFF</color>
+    <color name="tayef_success">#5BE7A9</color>
+    <color name="tayef_warning">#FFC766</color>
+    <color name="tayef_danger">#FF6B7A</color>
+    <color name="tayef_scrim">#B3090F1D</color>
+
+    <!-- Mesures des maquettes v3 (UI_SPEC_V3.md) : bordure de repos, piste de progression, zone de texte des cartes. -->
+    <color name="tayef_outline">#33445E</color>
+    <color name="tayef_progress_track">#405067</color>
+    <color name="tayef_card_text_area">#111A2A</color>
+
+    <!-- Noms hérités du pack v2, conservés pour les ressources existantes : ils pointent vers la palette v3. -->
+    <color name="tayef_bg">@color/tayef_midnight</color>
+    <color name="tayef_accent">@color/tayef_turquoise</color>
+    <color name="tayef_accent_pressed">#29B8A8</color>
+    <color name="tayef_spectrum_violet">@color/tayef_violet</color>
+    <color name="tayef_spectrum_coral">@color/tayef_danger</color>
+    <color name="tayef_error">@color/tayef_danger</color>
     <color name="tayef_black">#02060B</color>
 </resources>
+

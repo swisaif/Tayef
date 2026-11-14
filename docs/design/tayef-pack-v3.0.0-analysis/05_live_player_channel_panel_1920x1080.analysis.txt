@@ -1,0 +1,85 @@
+# Analyse de 05_live_player_channel_panel_1920x1080.png
+
+## Textes (OCR, mot@(x,y,largeur x hauteur) en pixels de l'image)
+Chaînes@(57,74,132x24) —@(201,87,28x4) Actualités@(240,74,170x24)
+Tayef@(152,182,66x22) News@(227,183,64x16)
+En@(153,214,18x12) cours@(178,217,43x9)
+France@(154,318,80x16) Info@(245,317,45x17)
+Direct@(153,349,47x12)
+Monde@(154,452,80x17) 24@(244,453,29x16)
+Direct@(153,484,47x12)
+Economie@(154,587,116x17)
+Direct@(153,619,47x12)
+Cu@(153,723,29x16) 'ture@(186,722,56x17)
+Direct@(153,754,47x12)
+Météo@(154,856,74x18)
+Direct@(153,889,47x12)
+OK@(1649,1008,25x13) Liste@(1686,1007,41x14) des@(1735,1007,30x14) chaînes@(1772,1007,68x14)
+
+Image 1920x1080 px
+
+## Carte des couleurs dominantes (160 colonnes x 54 lignes, cellule 12x20 px)
+Legende : '.' fond #090F1D, ',' fond2 #0D1628, 's' surface #172238, 'r' surface relevee #202E49, 'T' turquoise #37E2CF, 'V' violet #9580FF, 'W' texte clair, 'm' texte discret, 'D' rose/danger, 'Y' ambre, 'x' autre (image, degrade)
+...........................................................sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss
+...........................................................sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss
+...........................................................sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss
+...........................................................sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss
+.....WWWWWWWWWWW....WWWWWWWWWWWWWW.........................sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss
+...........................................................sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss
+...........................................................sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss
+....sssssssssssssssssssssssssssssssssssssssssssssssssss....ssssssssssssssssssssssssssssssssssssssssssssssssssxxxxxxxxxxxxxxxxsssssssssssssssssssssssssssssssssss
+...sssTTTTTsssssssssssssssssssssssssssssssssssssssssssss...sssssssssssssssssssssssssssssssssssssssssssssssxxxxxxxxxxxxxxxxxxxxxxssssssssssssssssssssssssssssssss
+...ssTTTTTTssWWWWWsWWWWsssssssssssssssssssssssssssssssss...sssssssssssssssssssssssssssssssssssssssssssssxxxxxxxxxxxxxxxxxxxxxxxxxxssssssssssssssssssssssssssssss
+...sssTTTTTsssssssssssssssssssssssssssssssssssssssssssss...sssssssssssssssssssssssssssssssssssssssssssxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxssssssssssssssssssssssssssss
+....sssssssssssssssssssssssssssssssssssssssssssssssssss....ssssssssssssssssssssssssssssssssssssssssssxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxsssssssssssssssssssssssssss
+...........................................................sssssssssssssssssssssssssssssssssssssssssxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxssssssssssssssssssssssssss
+....TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT....ssssssssssssssssssssssssssssssssssssssssxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxsssssssssssssssssssssssss
+...TrrrVVrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrT...ssssssssssssssssssssssssssssssssssssssssxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxssssssssssssssssssssssss
+...TrVVVVVVrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrT...,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,,,,,,,,,,,,,,,,,,,,,,,,
+...TrVVVVVVrrrWWWWWrWWWWrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrT...,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,,,,,,,,,,,,,,,,,,,,,,,
+...TrrVVVVrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrT...,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,,,,,,,,,,,,,,,,,,,,,,,
+...TTrrrrrrrTTTTTrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrTT...s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,,,,,,,,,,,,,,,,,,,,,,,
+...........................................................sss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,,,,,,,,,,,,,,,,,,,,,,,
+....sssssssssssssssssssssssssssssssssssssssssssssssssss....sssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,,,,,,,,,,,,,,,,,,,,,,,,
+...sssYYYYssssssssssssssssssssssssssssssssssssssssssssss...sssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,,,,,,,,,,,,,,,,,,,,,,,,
+...ssYYYYYYsssssssssssssssssssssssssssssssssssssssssssss...sssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,,,,,,,,,,,,,,,,,,,,,,,,
+...ssYYYYYYsssWsWsWsssssssssssssssssssssssssssssssssssss...sssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,,,,,,,,,,,,,,,,,,,,,,,,,
+...sssYYYYssssssssssssssssssssssssssssssssssssssssssssss...sssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,,,,,,,,,,,,,,,,,,,,,,,,,,
+....sssssssssssssssssssssssssssssssssssssssssssssssssss....sssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...........................................................sssssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,xxxxxxxxxxxxxxxxxxxxxxxxxxxx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+....sssssssssssssssssssssssssssssssssssssssssssssssssss....sssssssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,xxxxxxxxxxxxxxxxxxxxxxxx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...sssTTTTssssssssssssssssssssssssssssssssssssssssssssss...sssssssssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,xxxxxxxxxxxxxxxxxxxx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...ssTTTTTTssWsssssWsWssssssssssssssssssssssssssssssssss...sssssssssssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,xxxxxxxxxxxx,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...ssTTTTTTsssssssssssssssssssssssssssssssssssssssssssss...sssssssssssssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...ssssTTssssssssssssssssssssssssssssssssssssssssssssss....sssssssssssssssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...........................................................sssssssssssssssssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...........................................................sssssssssssssssssssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+....sssssssssssssssssssssssssssssssssssssssssssssssssss....ssssssssssssssssssssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...sssVVVVVsssssssssssssssssssssssssssssssssssssssssssss...ssssssssssssssssssssssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...ssVVVVVVssWWWWWWWssssssssssssssssssssssssssssssssssss...ssssssssssssssssssssssssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...sssVVVVVsssssssssssssssssssssssssssssssssssssssssssss...ssssssssssssssssssssssssssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+....sssssssssssssssssssssssssssssssssssssssssssssssssss....ssssssssssssssssssssssssssssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...........................................................ssssssssssssssssssssssssssssssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...........................................................ssssssssssssssssssssssssssssssssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...ssssYYssssssssssssssssssssssssssssssssssssssssssssss....ssssssssssssssssssssssssssssssssssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...ssYYYYYYsssssssssssssssssssssssssssssssssssssssssssss...,,,,,,,,,,,,ssssssssssssssssssssssssssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...ssYYYYYYssWWWWWWsssssssssssssssssssssssssssssssssssss...,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,sssssssssssss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...sssYYYYssssssssssssssssssssssssssssssssssssssssssssss...,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+....sssssssssssssssssssssssssssssssssssssssssssssssssss....,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...........................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...........................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...........................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...........................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...........................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,W,,,,,,,,,,,,,,,,,,,,,
+...........................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...........................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+...........................................................,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+
+## Rectangles saillants (>= 60x36 px, remplissage >= 80 %) : 7
+rect x=  41 y= 136 w= 624 h= 107 couleur=#172238 (~surface)
+rect x=  41 y= 406 w= 624 h= 107 couleur=#172238 (~surface)
+rect x=  41 y= 541 w= 624 h= 107 couleur=#172238 (~surface)
+rect x=  41 y= 676 w= 624 h= 107 couleur=#172238 (~surface)
+rect x=  41 y= 811 w= 624 h= 107 couleur=#172238 (~surface)
+rect x=  44 y= 274 w= 618 h= 101 couleur=#24334E (~surface relevee)
+rect x= 711 y=   0 w=1209 h= 301 couleur=#172B3E (~surface)

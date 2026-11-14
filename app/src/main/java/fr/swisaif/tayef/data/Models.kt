@@ -89,8 +89,15 @@ data class CatalogItem(
     /** Date d'ajout fournie par la source (millisecondes Unix), `null` si absente ou invalide. */
     val addedAt: Long? = null,
     val categoryId: String? = null,
+    /** Numéro de chaîne fourni par la source (LIVE seulement). */
+    val num: String? = null,
+    /** LIVE : nombre de variantes (« X », « X HD »…) regroupées sous cette entrée principale ; 1 = aucune. */
+    val variantCount: Int = 1,
 ) {
     val favoriteKey: String get() = "${type.name}:$id"
+
+    /** Favori correspondant à ce contenu pour la source [sourceId] (jamais le titre seul comme identité). */
+    fun toFavorite(sourceId: String) = FavoriteItem(type, id, title, image, extension, sourceId)
 }
 
 data class MovieDetail(
@@ -143,6 +150,12 @@ data class EpgEntry(
         if (end <= start) 0f else ((now - start).toFloat() / (end - start)).coerceIn(0f, 1f)
 }
 
+/**
+ * Identité d'un favori : source + type + identifiant stable fourni par la source, jamais le titre. Une série est un
+ * favori à part entière ([ContentType.SERIES], identifiant de la série) : ses épisodes ne le deviennent pas.
+ */
+data class FavoriteKey(val sourceId: String, val type: ContentType, val id: String)
+
 @Serializable
 data class FavoriteItem(
     val type: ContentType,
@@ -150,8 +163,13 @@ data class FavoriteItem(
     val title: String,
     val image: String? = null,
     val extension: String? = null,
+    /**
+     * Source propriétaire du favori. Vide pour un favori enregistré avant l'identification par source : il est alors
+     * adopté par la source courante (voir `FavoritesRepository.adoptLegacy`).
+     */
+    val sourceId: String = "",
 ) {
-    val key: String get() = "${type.name}:$id"
+    val favoriteKey: FavoriteKey get() = FavoriteKey(sourceId, type, id)
 
     fun toCatalogItem() = CatalogItem(id, title, image, type, extension = extension)
 }

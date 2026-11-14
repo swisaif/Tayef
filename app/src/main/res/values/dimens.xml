@@ -1,8 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 1080p TV renders near 960x540dp; preserve a 48dp x 27dp safe area. -->
-    <dimen name="tayef_safe_horizontal">48dp</dimen>
-    <dimen name="tayef_safe_vertical">27dp</dimen>
+    <!--
+        Pack Tayef v3.0.0 : les valeurs de la maquette sont données sur un canevas 1920 x 1080 où 1 px = 1 dp (UI_SPEC_V3.md § 1).
+        Les écrans refaits les lisent dans `TayefDesignCanvas` ; les écrans hérités gardent la densité du système.
+    -->
+    <dimen name="tayef_safe_horizontal">64dp</dimen>
+    <dimen name="tayef_safe_vertical">40dp</dimen>
+    <dimen name="tayef_focus_stroke">3dp</dimen>
+    <dimen name="tayef_radius_small">8dp</dimen>
+    <dimen name="tayef_radius_medium">14dp</dimen>
+    <dimen name="tayef_radius_large">20dp</dimen>
+    <dimen name="tayef_space_1">4dp</dimen>
+    <dimen name="tayef_space_2">8dp</dimen>
+    <dimen name="tayef_space_3">12dp</dimen>
+    <dimen name="tayef_space_4">16dp</dimen>
+    <dimen name="tayef_space_6">24dp</dimen>
+    <dimen name="tayef_space_8">32dp</dimen>
+    <dimen name="tayef_space_10">40dp</dimen>
+    <dimen name="tayef_space_12">48dp</dimen>
+    <dimen name="tayef_space_16">64dp</dimen>
+    <dimen name="tayef_text_display">46sp</dimen>
+    <dimen name="tayef_text_headline">32sp</dimen>
+    <dimen name="tayef_text_title">24sp</dimen>
+    <dimen name="tayef_text_body">20sp</dimen>
+    <dimen name="tayef_text_label">18sp</dimen>
+
+    <!-- Dimensions héritées du pack v2 (écrans non encore migrés). -->
     <dimen name="tayef_top_bar_height">64dp</dimen>
     <dimen name="tayef_section_spacing">28dp</dimen>
     <dimen name="tayef_card_gap">16dp</dimen>
@@ -12,15 +35,12 @@
     <dimen name="tayef_poster_height">180dp</dimen>
     <dimen name="tayef_channel_width">176dp</dimen>
     <dimen name="tayef_channel_height">100dp</dimen>
-    <dimen name="tayef_radius_small">8dp</dimen>
-    <dimen name="tayef_radius_medium">12dp</dimen>
-    <dimen name="tayef_radius_large">18dp</dimen>
-    <dimen name="tayef_focus_stroke">3dp</dimen>
     <dimen name="tayef_focus_elevation">12dp</dimen>
     <dimen name="tayef_text_hero">32sp</dimen>
     <dimen name="tayef_text_h1">26sp</dimen>
     <dimen name="tayef_text_h2">20sp</dimen>
-    <dimen name="tayef_text_body">16sp</dimen>
+    <dimen name="tayef_text_body_legacy">16sp</dimen>
     <dimen name="tayef_text_meta">13sp</dimen>
     <dimen name="tayef_touch_target">48dp</dimen>
 </resources>
+

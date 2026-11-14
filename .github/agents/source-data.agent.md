@@ -46,3 +46,9 @@ Fakes et mocks uniquement, fixtures en `.invalid` : mapping DTO → domaine → 
 ## Condition de sortie
 
 Gates 4 et 5 : source fictive simulée réussie ou en échec sans source réelle, cache conservé en cas d'échec, hiérarchie testée. Gate 13 (partie données) : progression durable, instantané restauré, règle des 2 h, actualisation sans perte ni requêtes concurrentes.
+
+## Acquis de la tranche 19 (ADR-19-02, 19-03, 19-06) — ne pas refaire
+
+- **Room est en place** (`tayef.db`, version 2) : catalogue par lots avec génération, lecture paginée, **FTS4** (`item_fts`), variantes LIVE (`variantKey`, `isPrimary`, `variantCount`). Écriture par **insertion ignorée puis mise à jour** (`insertIgnoring` + `updateItems`, jamais `REPLACE` : l'index plein texte se désynchroniserait ; jamais `@Upsert` : une exception par ligne existante). Toute évolution = nouvelle version, migration **explicite non destructive** (`TayefMigrations`), schéma exporté dans `app/schemas` et test `TayefMigrationTest` ; aucune migration destructive de repli.
+- **Lectures composées** : `CatalogQuery` / `CategoryScope` → `CatalogSql` (paramètres liés) ; `CatalogPagingSource` (Paging 3) ; jamais de filtrage ni de tri du catalogue en mémoire.
+- **Synchronisation** : une opération en vol, erreurs **par section** (`SyncState.sectionFailures`), `request(reason, priority, only)` ; pas de nouvelle tentative automatique. Données utilisateur (favoris, progression, historique, chaînes récentes) hors de la base du catalogue.

@@ -25,10 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -36,18 +35,17 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -57,8 +55,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -74,15 +77,12 @@ import androidx.tv.material3.Button
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
-import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
-import fr.swisaif.tayef.data.CategoryRow
 import fr.swisaif.tayef.data.initials
 import fr.swisaif.tayef.ui.theme.AppColors
 import fr.swisaif.tayef.ui.theme.marqueeButtonColors
-import kotlinx.coroutines.delay
 
 // ------------------------------------------------------------------ Focus
 
@@ -315,12 +315,7 @@ fun PosterCard(
                     )
                 }
                 if (isFavorite) {
-                    Icon(
-                        Icons.Default.Star,
-                        contentDescription = "Favori",
-                        tint = AppColors.Marquee,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp),
-                    )
+                    FavoriteBadge(Modifier.align(Alignment.TopEnd).padding(6.dp), size = 24.dp)
                 }
                 WatchIndicatorOverlay(indicator)
             }
@@ -346,7 +341,7 @@ fun PosterCard(
     }
 }
 
-/** Vignette 16:9 avec logo de chaîne. */
+/** Vignette 16:9 avec logo de chaîne ; [isFavorite] ajoute la petite icône de favori dans le coin. */
 @Composable
 fun LogoCard(
     title: String,
@@ -355,6 +350,8 @@ fun LogoCard(
     modifier: Modifier = Modifier,
     cardModifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    onFocused: () -> Unit = {},
+    isFavorite: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
@@ -365,13 +362,21 @@ fun LogoCard(
             modifier = cardModifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .onFocusChanged { focused = it.hasFocus },
+                .onFocusChanged {
+                    focused = it.hasFocus
+                    if (it.hasFocus) onFocused()
+                },
             shape = CardDefaults.shape(shape),
             colors = CardDefaults.colors(containerColor = AppColors.PanelHigh),
             scale = CardDefaults.scale(focusedScale = 1.08f),
             border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, AppColors.Marquee), shape = shape)),
         ) {
-            RemoteImage(image, title, Modifier.fillMaxSize().padding(14.dp), contentScale = ContentScale.Fit)
+            Box(Modifier.fillMaxSize()) {
+                RemoteImage(image, title, Modifier.fillMaxSize().padding(14.dp), contentScale = ContentScale.Fit)
+                if (isFavorite) {
+                    FavoriteBadge(Modifier.align(Alignment.TopEnd).padding(6.dp), size = 24.dp)
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(
@@ -385,69 +390,23 @@ fun LogoCard(
     }
 }
 
-/** Rangée horizontale titrée (recherche, favoris). */
+/** Rangée horizontale titrée (recherche, favoris) ; [state] permet de mémoriser et de rendre le défilement. */
 @Composable
-fun ContentRow(title: String, count: Int, content: LazyListScope.() -> Unit) {
+fun ContentRow(
+    title: String,
+    count: Int,
+    state: LazyListState = rememberLazyListState(),
+    content: LazyListScope.() -> Unit,
+) {
     Column {
         SectionTitle(title, trailing = count.toString())
         LazyRow(
+            state = state,
             modifier = Modifier.safeFocusRestorer(),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
             content = content,
         )
-    }
-}
-
-/**
- * Colonne de catégories : la catégorie survolée s'ouvre toute seule après un court
- * délai, pas besoin d'appuyer sur OK.
- */
-@Composable
-fun CategoryList(
-    categories: List<CategoryRow>,
-    selectedId: String?,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    focusRequester: FocusRequester? = null,
-) {
-    val select by rememberUpdatedState(onSelect)
-    var pending by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(pending) {
-        val id = pending ?: return@LaunchedEffect
-        delay(300)
-        select(id)
-    }
-    val selectedIndex = categories.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (selectedIndex - 3).coerceAtLeast(0))
-
-    LazyColumn(
-        modifier = modifier.safeFocusRestorer(),
-        state = listState,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp),
-    ) {
-        itemsIndexed(categories, key = { _, category -> category.id }) { index, category ->
-            ListItem(
-                selected = category.id == selectedId,
-                onClick = { select(category.id) },
-                headlineContent = {
-                    Text(
-                        category.labelRes?.let { stringResource(it) } ?: category.name,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                trailingContent = if (category.isLocal) {
-                    { LocalBadge() }
-                } else {
-                    null
-                },
-                modifier = Modifier
-                    .then(if (index == selectedIndex && focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                    .onFocusChanged { if (it.hasFocus) pending = category.id },
-            )
-        }
     }
 }
 
@@ -469,6 +428,7 @@ fun TvTextField(
     onImeAction: () -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
     val shape = RoundedCornerShape(12.dp)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (label.isNotEmpty()) {
@@ -492,7 +452,17 @@ fun TvTextField(
             keyboardActions = KeyboardActions(onAny = { onImeAction() }),
             modifier = fieldModifier
                 .fillMaxWidth()
-                .onFocusChanged { focused = it.isFocused },
+                .onFocusChanged { focused = it.isFocused }
+                // Champ d'une seule ligne : ▲ ▼ ne servent à rien dans le texte, ils quittent le champ. Sans cela le
+                // champ garde le focus et la télécommande reste bloquée sur lui (le clavier masqué, plus rien ne bouge).
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
+                        Key.DirectionUp -> focusManager.moveFocus(FocusDirection.Up)
+                        else -> false
+                    }
+                },
             decorationBox = { inner ->
                 Row(
                     Modifier

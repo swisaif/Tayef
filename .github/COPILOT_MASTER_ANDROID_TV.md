@@ -41,6 +41,8 @@ Ces décisions sont des exigences explicites. Elles priment sur la conservation 
 | D18 | **Ordre des catégories LIVE** | chaînes tunisiennes, beIN Sports, événements sportifs, puis les autres ; règles centralisées FR / AR / EN ; rien d’inventé ; regroupements locaux marqués « Local » (3.18) |
 | D19 | **Absence longue (2 h ou plus)** | après 2 h ou plus hors de l’app, redémarrage complet : retour à l’Accueil et retéléchargement forcé des catalogues (métadonnées) ; progression, favoris et préférences conservés (3.19) |
 | D20 | **Introduction de démarrage animée** (2026-11-14) | courte (≈ 2 s), logo Tayef, reflet découpé dans le logo synchronisé avec le son `tayef_startup_v2` (`res/raw`), jouée uniquement pour un nouveau démarrage sans état restaurable ou un rechargement complet explicite, jamais à un retour d’arrière-plan ni à une restauration ; réglage « Son au démarrage » ; animations système respectées (3.20) |
+| D21 | **Favoris et historique par menu d’appui long** (2026-11-14) | appui long sur OK = menu contextuel sur les cartes et lignes (« Retirer de l’historique » sur l’historique, « Ajouter aux / Retirer des favoris », « Annuler ») ; appui court inchangé ; retrait de l’historique sans toucher progression, statut « regardé » ni favoris, annulable, réapparition après une nouvelle lecture seulement ; favoris identifiés par source + type + identifiant ; OK du lecteur LIVE inchangé (3.21) |
+| D22 | **Navigation par grands groupes, recherche locale indexée, performances** (2026-11-14) | **remplace D3** (catégorie → sous-catégorie → contenus) : Films / Séries = trois raccourcis côte à côte **Séries · Aflem 3arabi / أفلام عربية · Autres catégories** ; Direct = sept groupes (Tunisie / Maghreb, beIN Sports, Sport et événements, Actualités et généralistes, Cinéma et divertissement, Documentaires et jeunesse, Toutes les chaînes) ; un groupe ouvre directement ses contenus, ses subdivisions sont des **filtres** (langue ≠ plateforme, pays, compétition, thème, catégorie), jamais des niveaux ; Recherche et Filtres toujours visibles, périmètre affiché ; recherche plein texte locale (FTS4) ; listes par pages (Paging 3) ; textes jamais noirs sur fond sombre ; ordre LIVE D18 conservé à l'intérieur de « Tunisie / Maghreb » (ADR-19-01 à 19-08) |
 
 ## Sommaire
 
@@ -383,7 +385,7 @@ Spécificités LIVE (même navigation que 3.3) :
 - niveau Résultats en liste verticale de grandes lignes : numéro, logo avec repli, nom, programme en cours avec barre de progression, programme suivant si l’EPG est fourni ; panneau de détail du programme à côté de la liste ;
 - aucun aperçu vidéo simultané (un seul player actif, section 10) ;
 - touches 0–9 : saut à un numéro de chaîne depuis la liste (zapping numérique dans le lecteur : 3.8) ;
-- OK lance la chaîne en plein écran ; appui long sur OK = favori ;
+- OK lance la chaîne en plein écran ; appui long sur OK = menu contextuel (favori, Annuler : 3.21) ;
 - chaîne sans logo ou sans EPG : repli propre, aucune donnée inventée.
 
 ### 3.5 Films
@@ -905,6 +907,23 @@ La restauration de l’état prime sur l’actualisation : un démarrage à froi
 
 Passer l’introduction : OK ou Retour, ignorés pendant 500 ms (le relâchement de la touche de lancement ne doit pas la passer).
 
+### 3.21 Favoris, historique et menu d’appui long (D21)
+
+**Périmètre.** Un appui long sur OK ouvre un **menu contextuel** sur toute carte ou ligne de contenu : Accueil (rangées « Continuer la lecture » et « Favoris »), résultats Films et Séries (y compris le regroupement local « Reprendre »), chaînes LIVE d’une catégorie, résultats de recherche et liste rapide des chaînes du lecteur LIVE. Un appui court garde son comportement (ouvrir la fiche, lancer la chaîne). Pendant la lecture LIVE, OK sur l’image ouvre toujours la liste des chaînes : le menu n’existe que sur une chaîne de cette liste. Aucune fiche de chaîne n’est créée.
+
+**Historique.** Il n’y a pas de liste d’historique séparée : l’historique de visionnage est **dérivé de la progression** (`domain/history/WatchHistory`) et alimente à l’identique « Continuer la lecture » et « Reprendre » : films commencés et, par série, l’épisode commencé le plus récent (l’entrée ouvre la série). Menu d’une entrée d’historique : « Retirer de l’historique », « Ajouter aux favoris » ou « Retirer des favoris » selon l’état, « Annuler ».
+
+- Retirer = mémoriser un instant de retrait par `(sourceId, type, contentId)` (`HistoryRepository`, clés `history_hidden_<sourceId>` du DataStore de progression). **Jamais** d’écriture dans la progression : position, statut « regardé », favoris, catalogue et autres épisodes d’une série restent intacts.
+- Une entrée retirée reparaît si le contenu est regardé de nouveau (dernière lecture strictement postérieure au retrait), **jamais** à cause d’une synchronisation du catalogue (qui ne touche ni la progression ni ces marques). Annuler (information brève de 7 s « Retiré de l’historique · Annuler ») supprime la marque.
+- Liste mise à jour aussitôt ; focus sur l’élément suivant, sinon précédent, sans revenir au début ; liste vide : état vide clair (`history_empty`), la liste « Reprendre » reste affichée vide au lieu de sauter vers une autre catégorie.
+- Effacer la progression (Réglages) et supprimer la source effacent aussi ces marques.
+
+**Favoris.** Identité `FavoriteKey(sourceId, type, id)`, jamais le titre. Une série est un favori à part entière, ses épisodes ne le deviennent pas. Écritures **idempotentes** (`FavoritesRepository` : ajouter un favori existant ou retirer un favori absent n’écrit rien : aucun doublon, aucune écriture répétée) ; favoris d’avant l’identification par source adoptés une fois par la source courante. Un seul état partagé (`AppContainer.favoriteKeys`) alimente Accueil, catalogue, recherche, chaînes, fiches et lecteur : affichage synchronisé aussitôt. Menu : « Ajouter aux favoris » ou « Retirer des favoris » et « Annuler ». Petite icône de cœur (`FavoriteBadge`) dans le coin « fin » de la miniature, jamais sur les indicateurs de visionnage (coche, barre) ni sur le repère `ST AR`. Fiches film et série : bouton « Ajouter aux favoris » (cœur vide) / « Retirer des favoris » (cœur plein) reflétant l’état réel.
+
+**Télécommande.** Détection par `onLongClick` de tv-material (`repeatCount == 1`, **une fois par maintien**) ; l’appui court n’est pas déclenché au relâchement. Le menu s’ouvre dans sa propre fenêtre (focus piégé : rien n’est lancé derrière), une seule instance à la fois (`ContentMenuState.open` refuse un second menu) ; le focus initial est la première action ; `LongPressReleaseGuard` absorbe les répétitions et le relâchement de l’appui d’origine pour que la première action ne s’active pas au relâchement. Retour ferme sans modification. À la fermeture, le focus revient sur le contenu d’origine (`FocusTarget`), sauf si celui-ci vient de quitter la liste (voisin).
+
+Interdit : stocker l’état « favori » dans un composant visuel ; identifier un contenu par son titre seul ; accès réseau pour ces actions ; modifier OK pendant la lecture LIVE.
+
 ---
 
 ## 4. Exigences Android TV
@@ -925,7 +944,7 @@ Vérifier :
 - restauration du focus au retour ;
 - restauration de la position des grilles et listes ;
 - comportement LTR et RTL ;
-- appui long/répétition ;
+- appui long/répétition (menu contextuel : 3.21) ;
 - aucun piège de focus.
 
 Utiliser des cibles larges, un contraste lisible à distance et des textes brefs. Ne pas copier l’identité d’Alpha IPTV, Avatar ou d’une autre application (3.10).

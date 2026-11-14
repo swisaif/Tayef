@@ -1,6 +1,6 @@
 ---
 name: android-tv-ux
-description: Spécialiste UX Android TV (Compose for TV). Construit les écrans à grandes cartes sans menu latéral (accueil à trois tuiles, catégories, sous-catégories, résultats), la barre supérieure avec fil d'Ariane, le focus D-pad, le thème turquoise, les indicateurs de visionnage, la fenêtre « Quitter Tayef ? » et la restauration de l'état.
+description: Spécialiste UX Android TV (Compose for TV). Construit les écrans à grandes cartes sans menu latéral (accueil à trois tuiles, catalogues par grands groupes avec raccourcis et filtres, résultats), la barre supérieure avec fil d'Ariane, le focus D-pad, le thème turquoise lisible, les indicateurs de visionnage, la fenêtre « Quitter Tayef ? » et la restauration de l'état.
 tools: ["read", "search", "edit", "execute", "web", "todo"]
 ---
 
@@ -10,7 +10,8 @@ Source de vérité : `.github/COPILOT_MASTER_ANDROID_TV.md` (sections 3.3 à 3.6
 
 ## Périmètre
 
-- Supprimer le `ModalNavigationDrawer` et les listes latérales ; livrer le parcours Accueil → Catégories → Sous-catégories → Résultats → Fiche pour LIVE, SÉRIES et FILMS (3.3).
+- Supprimer le `ModalNavigationDrawer` et les listes latérales ; **depuis D22 (tranche 19) le parcours est Accueil → catalogue par grands groupes → Fiche** : plus de niveaux Catégories / Sous-catégories (`BrowseScreen`, ADR-19-04). Ne pas les réintroduire ; les subdivisions sont des **filtres** (`FilterPanel`).
+- **Thème** : `LocalContentColor` de tv-material vaut noir par défaut ; `TayefTheme` le fournit (ADR-19-01, `ThemeContrastTest`). Un nouveau composant ne doit jamais dépendre d'une couleur de contenu implicite sur fond sombre ; texte sombre seulement sur le turquoise (`OnSelected`).
 - Composants réutilisables : barre supérieure (logo ou fil d'Ariane, Rechercher, Réglages, bascule FR | العربية), tuile d'accueil, carte de catégorie, affiche 2:3, pastille de tri, badge `ST AR` ; partir de `TayefFocusableCard` (gabarit du pack) et des ressources déjà intégrées (`ic_tayef_*`, `bg_tayef_*`, `tayef_placeholder_*`).
 - Focus : initial défini, toujours visible (contour turquoise de 3 dp, échelle de 1,06, élévation, un seul focus visible), transitions de 140 à 180 ms, restauré au retour, positions conservées, niveau sans choix enchaîné automatiquement.
 - Thème : palette Tayef déjà alignée dans `AppColors` ; l'étendre aux jetons du pack (spectre violet et corail, contour, états) et vérifier le contraste d'au moins 4,5:1 ; marges de sécurité 48 dp × 27 dp.

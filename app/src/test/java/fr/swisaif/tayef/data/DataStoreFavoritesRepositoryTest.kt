@@ -1,0 +1,214 @@
+package fr.swisaif.tayef.data
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import fr.swisaif.tayef.testutil.DataStoreFixture
+import fr.swisaif.tayef.testutil.Fixtures
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/**
+ * DataStore qui compte les écritures **effectives** (la transformation change réellement les préférences) : mesure
+ * déterministe de « aucune écriture répétée », sans dépendre des émissions d'un flux (qui peuvent être regroupées).
+ */
+private class CountingStore(private val inner: DataStore<Preferences>) : DataStore<Preferences> {
+    @Volatile
+    var effectiveWrites = 0
+        private set
+
+    override val data: Flow<Preferences> get() = inner.data
+
+    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
+        inner.updateData { current ->
+            transform(current).also { updated -> if (updated != current) effectiveWrites++ }
+        }
+}
+
+/**
+ * Favoris sur un VRAI DataStore (fichier temporaire, JVM) : identité source + type + identifiant, aucun doublon, aucune
+ * écriture répétée, isolation des sources, adoption des favoris d'avant l'identification par source, persistance après
+ * redémarrage. Fixtures fictives uniquement.
+ */
+class DataStoreFavoritesRepositoryTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+    }
+
+    private lateinit var fixture: DataStoreFixture
+    private lateinit var repo: DataStoreFavoritesRepository
+
+    private val sourceA = Fixtures.SOURCE_A
+    private val sourceB = Fixtures.SOURCE_B
+
+    @Before
+    fun setUp() {
+        fixture = DataStoreFixture(tmp.root, "session")
+        repo = DataStoreFavoritesRepository(fixture.store, json)
+    }
+
+    @After
+    fun tearDown() = runBlocking { fixture.close() }
+
+    private fun favorite(id: String, type: ContentType = ContentType.MOVIE, source: String = sourceA, title: String = "Titre $id") =
+        FavoriteItem(type, id, title, image = null, extension = null, sourceId = source)
+
+    private suspend fun ids(source: String = sourceA): List<String> = repo.observe(source).first().map { it.id }
+
+    @Test
+    fun `an added favorite is observed, newest first`() = runBlocking<Unit> {
+        assertTrue(repo.add(favorite("m1")))
+        assertTrue(repo.add(favorite("m2")))
+
+        assertEquals(listOf("m2", "m1"), ids())
+    }
+
+    @Test
+    fun `adding the same favorite twice writes once and never duplicates it`() = runBlocking<Unit> {
+        val counting = CountingStore(fixture.store)
+        val counted = DataStoreFavoritesRepository(counting, json)
+
+        assertTrue(counted.add(favorite("m1")))
+        assertEquals(1, counting.effectiveWrites)
+        assertFalse("le favori existe déjà : rien n'est ajouté", counted.add(favorite("m1")))
+        assertFalse("même identité, titre différent : toujours le même favori", counted.add(favorite("m1", title = "Autre titre")))
+
+        assertEquals("les deux ajouts redondants n'ont produit aucune écriture", 1, counting.effectiveWrites)
+        assertEquals(listOf("m1"), ids())
+        assertEquals("Titre m1", repo.observe(sourceA).first().single().title)
+    }
+
+    @Test
+    fun `removing an absent favorite writes nothing`() = runBlocking<Unit> {
+        repo.add(favorite("m1"))
+        val counting = CountingStore(fixture.store)
+        val counted = DataStoreFavoritesRepository(counting, json)
+
+        assertFalse(counted.remove(FavoriteKey(sourceA, ContentType.MOVIE, "absent")))
+        assertFalse("un autre type avec le même identifiant n'est pas ce favori", counted.remove(FavoriteKey(sourceA, ContentType.SERIES, "m1")))
+        assertEquals("aucune écriture", 0, counting.effectiveWrites)
+
+        assertTrue(counted.add(favorite("m2")))
+        assertEquals(1, counting.effectiveWrites)
+        assertEquals(listOf("m2", "m1"), ids())
+    }
+
+    @Test
+    fun `the same id for a different type is a different favorite`() = runBlocking<Unit> {
+        repo.add(favorite("42", ContentType.MOVIE))
+        repo.add(favorite("42", ContentType.SERIES))
+        repo.add(favorite("42", ContentType.LIVE))
+
+        assertEquals(3, repo.observe(sourceA).first().size)
+        repo.remove(FavoriteKey(sourceA, ContentType.SERIES, "42"))
+        assertEquals(setOf(ContentType.MOVIE, ContentType.LIVE), repo.observe(sourceA).first().map { it.type }.toSet())
+    }
+
+    @Test
+    fun `a series favorite does not make its episodes favorites`() = runBlocking<Unit> {
+        repo.add(favorite("series-1", ContentType.SERIES))
+
+        val favorites = repo.observe(sourceA).first()
+        assertEquals(listOf(ContentType.SERIES), favorites.map { it.type })
+        assertTrue(favorites.none { it.id == "episode-1" })
+    }
+
+    @Test
+    fun `sources never share favorites`() = runBlocking<Unit> {
+        repo.add(favorite("m1", source = sourceA))
+        repo.add(favorite("m1", source = sourceB))
+        repo.add(favorite("m2", source = sourceB))
+
+        assertEquals(listOf("m1"), ids(sourceA))
+        assertEquals(listOf("m2", "m1"), ids(sourceB))
+        repo.remove(FavoriteKey(sourceB, ContentType.MOVIE, "m1"))
+        assertEquals("retirer dans une source n'affecte pas l'autre", listOf("m1"), ids(sourceA))
+        assertEquals(listOf("m2"), ids(sourceB))
+    }
+
+    @Test
+    fun `adding a favorite without a source is refused`() = runBlocking<Unit> {
+        val failure = runCatching { repo.add(favorite("m1", source = "")) }.exceptionOrNull()
+        assertTrue(failure is IllegalArgumentException)
+    }
+
+    @Test
+    fun `favorites saved before sources were identified are adopted by the first source that meets them`() = runBlocking<Unit> {
+        // Ancien format : aucune clé sourceId dans le JSON.
+        fixture.store.edit {
+            it[FavoritesPreferenceKey] = """[{"type":"MOVIE","id":"old-1","title":"Ancien film"},{"type":"LIVE","id":"old-2","title":"Ancienne chaîne"}]"""
+        }
+        assertEquals("sans source, ils n'apparaissent dans aucune liste", emptyList<String>(), ids())
+
+        repo.adoptLegacy(sourceA)
+
+        assertEquals(listOf("old-1", "old-2"), ids())
+        assertEquals(emptyList<String>(), ids(sourceB))
+    }
+
+    @Test
+    fun `an operation on a source adopts legacy favorites and keeps them when the same content is added`() = runBlocking<Unit> {
+        fixture.store.edit { it[FavoritesPreferenceKey] = """[{"type":"MOVIE","id":"old-1","title":"Ancien film"}]""" }
+
+        assertFalse("déjà favori (hérité) : aucun doublon", repo.add(favorite("old-1")))
+        assertTrue(repo.add(favorite("m2")))
+
+        assertEquals(listOf("m2", "old-1"), ids())
+    }
+
+    @Test
+    fun `clear removes only the favorites of one source and clearAll removes everything`() = runBlocking<Unit> {
+        repo.add(favorite("m1", source = sourceA))
+        repo.add(favorite("m1", source = sourceB))
+
+        repo.clear(sourceA)
+        assertEquals(emptyList<String>(), ids(sourceA))
+        assertEquals(listOf("m1"), ids(sourceB))
+
+        repo.clearAll()
+        assertEquals(emptyList<String>(), ids(sourceB))
+    }
+
+    @Test
+    fun `favorites survive a restart of the process`() = runBlocking<Unit> {
+        repo.add(favorite("m1"))
+        repo.add(favorite("s1", ContentType.SERIES))
+
+        val reopened = DataStoreFavoritesRepository(fixture.reopen(), json)
+
+        assertEquals(listOf("s1", "m1"), reopened.observe(sourceA).first().map { it.id })
+        assertEquals(setOf(ContentType.MOVIE, ContentType.SERIES), reopened.observe(sourceA).first().map { it.type }.toSet())
+    }
+
+    @Test
+    fun `a corrupted list is read as empty and then replaced by the next write`() = runBlocking<Unit> {
+        fixture.store.edit { it[FavoritesPreferenceKey] = "{pas du json" }
+        assertEquals(emptyList<String>(), ids())
+
+        assertTrue(repo.add(favorite("m1")))
+
+        assertEquals(listOf("m1"), ids())
+    }
+}
+
+
+
+
+
+

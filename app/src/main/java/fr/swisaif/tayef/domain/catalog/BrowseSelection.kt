@@ -1,0 +1,131 @@
+package fr.swisaif.tayef.domain.catalog
+
+import fr.swisaif.tayef.data.CatalogQuery
+import fr.swisaif.tayef.data.ContentType
+import fr.swisaif.tayef.data.ItemOrder
+
+/** Les deux « mondes » de la navigation : le direct, et la vidéo à la demande (Séries, Films arabes, Autres catégories). */
+enum class BrowseFamily(val types: List<ContentType>) {
+    LIVE(listOf(ContentType.LIVE)),
+    VIDEO(listOf(ContentType.SERIES, ContentType.MOVIE)),
+    ;
+
+    companion object {
+        fun of(type: ContentType): BrowseFamily = if (type == ContentType.LIVE) LIVE else VIDEO
+    }
+}
+
+/** Sous-ensemble personnel affiché dans le groupe courant : tout, les favoris, ou les chaînes regardées récemment. */
+enum class Subset { ALL, FAVORITES, RECENT }
+
+/** Raccourci principal affiché côte à côte ; [spec] vaut `null` tant que le catalogue de sa section n'est pas connu. */
+data class Shortcut(val id: GroupId, val spec: GroupSpec?)
+
+/**
+ * Choix de l'utilisateur sur un écran de catalogue : un groupe, au plus une valeur par dimension de filtre, et un
+ * sous-ensemble personnel. Immuable et sans dépendance Android : toutes les transitions sont testées en JVM.
+ *
+ * Les filtres appartiennent à un groupe : changer de groupe les efface (une valeur de « Netflix » n'a aucun sens dans
+ * « Aflem 3arabi »). Le sous-ensemble (favoris) est conservé d'un groupe à l'autre.
+ */
+data class BrowseSelection(
+    val group: GroupId? = null,
+    /** Dimension → identifiant de l'option choisie ([FilterOption.id]). */
+    val options: Map<FilterDimension, String> = emptyMap(),
+    val subset: Subset = Subset.ALL,
+) {
+    /** Nombre de filtres actifs, sous-ensemble compris (pastille du bouton « Filtres »). */
+    val activeCount: Int get() = options.size + if (subset != Subset.ALL) 1 else 0
+
+    val isFiltered: Boolean get() = activeCount > 0
+
+    fun withGroup(next: GroupId): BrowseSelection = if (next == group) this else BrowseSelection(group = next, subset = subset)
+
+    /** Choisit [option] ; la choisir de nouveau la retire (« Toutes » de sa dimension). */
+    fun toggle(option: FilterOption): BrowseSelection =
+        if (options[option.dimension] == option.id) {
+            copy(options = options - option.dimension)
+        } else {
+            copy(options = options + (option.dimension to option.id))
+        }
+
+    fun clear(dimension: FilterDimension): BrowseSelection = copy(options = options - dimension)
+
+    fun withSubset(next: Subset): BrowseSelection = copy(subset = if (subset == next) Subset.ALL else next)
+
+    /** Réinitialiser : plus aucun filtre ni sous-ensemble, le groupe reste. */
+    fun reset(): BrowseSelection = BrowseSelection(group = group)
+
+    /** Retire les options qui n'existent plus dans [spec] (catalogue actualisé) : jamais un filtre fantôme. */
+    fun pruned(spec: GroupSpec?): BrowseSelection {
+        if (spec == null) return copy(options = emptyMap())
+        val valid = options.filter { (dimension, id) -> spec.filters.any { it.dimension == dimension && it.id == id } }
+        return if (valid.size == options.size) this else copy(options = valid)
+    }
+
+    /** Options choisies, résolues dans [spec]. */
+    fun resolved(spec: GroupSpec): List<FilterOption> =
+        options.mapNotNull { (dimension, id) -> spec.filters.firstOrNull { it.dimension == dimension && it.id == id } }
+}
+
+/** Construction des raccourcis et de la requête à partir de la sélection : pure, sans réseau ni base. */
+object BrowseQueries {
+
+    /**
+     * Raccourcis principaux, dans l'ordre demandé. Vidéo : Séries, Aflem 3arabi, Autres catégories ; un groupe vide d'une
+     * section **connue** est masqué ; tant qu'une section n'est pas connue (première actualisation en cours), ses raccourcis
+     * restent proposés pour que l'on puisse passer d'un univers à l'autre sans attendre. Direct : les groupes calculés.
+     */
+    fun shortcuts(family: BrowseFamily, layouts: Map<ContentType, SectionLayout>): List<Shortcut> = when (family) {
+        BrowseFamily.LIVE -> layouts[ContentType.LIVE]?.groups.orEmpty().map { Shortcut(it.id, it) }
+        BrowseFamily.VIDEO -> listOf(GroupId.SERIES, GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES).mapNotNull { id ->
+            val layout = layouts[id.type]
+            when {
+                layout == null -> Shortcut(id, null)
+                else -> layout.group(id)?.let { Shortcut(id, it) }
+            }
+        }
+    }
+
+    /**
+     * Groupe à ouvrir : celui demandé s'il existe, sinon le **raccourci correspondant** à la section d'où l'on vient
+     * (Séries → Séries ; Films → Aflem 3arabi, à défaut Autres catégories ; Direct → le premier groupe).
+     */
+    fun initialGroup(type: ContentType, requested: GroupId?, shortcuts: List<Shortcut>): GroupId? {
+        if (requested != null && shortcuts.any { it.id == requested }) return requested
+        val preferred = when (type) {
+            ContentType.SERIES -> listOf(GroupId.SERIES)
+            ContentType.MOVIE -> listOf(GroupId.ARABIC_MOVIES, GroupId.OTHER_MOVIES)
+            ContentType.LIVE -> emptyList()
+        }
+        return preferred.firstOrNull { p -> shortcuts.any { it.id == p } } ?: shortcuts.firstOrNull()?.id
+    }
+
+    /** Ordre par défaut : ajouts récents (vidéo), ordre du serveur (Direct : une chaîne n'a pas de date d'ajout utile). */
+    fun defaultOrder(type: ContentType): ItemOrder = if (type == ContentType.LIVE) ItemOrder.SOURCE else ItemOrder.RECENT
+
+    /**
+     * Requête du groupe sélectionné, avec ses filtres et son sous-ensemble ; `null` si le groupe n'existe pas (encore).
+     * [subsetIds] : identifiants serveur des favoris (ou des récentes) du type du groupe ; vide = aucun résultat.
+     */
+    fun query(
+        sourceId: String,
+        selection: BrowseSelection,
+        spec: GroupSpec?,
+        subsetIds: Set<String>,
+        order: ItemOrder? = null,
+    ): CatalogQuery? {
+        spec ?: return null
+        val type = spec.id.type
+        return CatalogQuery(
+            sourceId = sourceId,
+            type = type,
+            categories = spec.scopeFor(selection.resolved(spec)),
+            ids = if (selection.subset == Subset.ALL) null else subsetIds,
+            order = order ?: defaultOrder(type),
+            collapseVariants = type == ContentType.LIVE,
+            priorityCategoryIds = if (selection.options.isEmpty()) spec.priorityCategoryIds else emptySet(),
+        )
+    }
+}
+

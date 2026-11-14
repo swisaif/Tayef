@@ -152,11 +152,17 @@ class AccountViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.settings.setWatchedThreshold(watchedThreshold.value + delta) }
     }
 
-    /** Efface la progression et les statuts « regardé » de la source (les favoris et le catalogue sont conservés). */
+    /**
+     * Efface la progression et les statuts « regardé » de la source, ainsi que les marques de retrait de l'historique
+     * (devenues sans objet). Les favoris et le catalogue sont conservés.
+     */
     fun clearProgress() {
         val sourceId = repository.sourceId ?: return
         viewModelScope.launch {
             container.progress.clear(sourceId)
+            container.history.clear(sourceId)
+            // Plus aucune progression : les cartes de l'accueil système (Watch Next) sont retirées.
+            container.watchNext.request()
             _state.update { it.copy(message = null, messageRes = R.string.settings_progress_cleared) }
         }
     }

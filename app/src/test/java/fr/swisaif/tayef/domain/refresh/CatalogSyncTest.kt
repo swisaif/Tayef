@@ -610,6 +610,82 @@ class CatalogSyncTest {
         assertEquals(SyncState(), sync.state.value)
     }
 
+    // ---------------------------------------------------------------- Section prioritaire (fenêtre de préparation du démarrage)
+
+
+    @Test
+    fun `the priority section is refreshed first, the others keep their usual order`() = runTest {
+        val refresher = FakeRefresher { }
+        val sync = newSync(refresher)
+
+        sync.request(RefreshReason.COLD_START, priority = ContentType.SERIES)
+        advanceUntilIdle()
+        assertEquals(listOf(ContentType.SERIES, ContentType.LIVE, ContentType.MOVIE), refresher.calls)
+
+        refresher.calls.clear()
+        sync.request(RefreshReason.COLD_START, priority = ContentType.MOVIE)
+        advanceUntilIdle()
+        assertEquals(listOf(ContentType.MOVIE, ContentType.LIVE, ContentType.SERIES), refresher.calls)
+    }
+
+    @Test
+    fun `the priority starts the first section without any delay and never runs two sections at once`() = runTest {
+        var inFlight = 0
+        var maxInFlight = 0
+        val refresher = FakeRefresher { _ ->
+            inFlight++
+            maxInFlight = maxOf(maxInFlight, inFlight)
+            delay(1_000)
+            inFlight--
+        }
+        val sync = newSync(refresher)
+
+        sync.request(RefreshReason.COLD_START, priority = ContentType.MOVIE)
+        runCurrent()
+
+        assertEquals("première requête à 0 ms", listOf(ContentType.MOVIE), refresher.calls)
+        advanceUntilIdle()
+        assertEquals(1, maxInFlight)
+        assertEquals(3, refresher.calls.size)
+    }
+
+    @Test
+    fun `a priority that is not a known section changes nothing`() = runTest {
+        val refresher = FakeRefresher { }
+        val sync = CatalogSync(syncScope(), refresher, clock, RefreshPolicy(), classifier, sections = listOf(ContentType.LIVE, ContentType.MOVIE))
+
+        sync.request(RefreshReason.COLD_START, priority = ContentType.SERIES)
+        advanceUntilIdle()
+
+        assertEquals(listOf(ContentType.LIVE, ContentType.MOVIE), refresher.calls)
+    }
+
+    @Test
+    fun `a request attached to a running refresh with a priority never starts a second one`() = runTest {
+        val refresher = FakeRefresher()
+        val sync = newSync(refresher)
+
+        assertEquals(RequestOutcome.STARTED, sync.request(RefreshReason.COLD_START, priority = ContentType.MOVIE))
+        assertEquals(RequestOutcome.ATTACHED, sync.request(RefreshReason.USER_RETRY, priority = ContentType.SERIES))
+        advanceUntilIdle()
+
+        assertEquals(listOf(ContentType.MOVIE, ContentType.LIVE, ContentType.SERIES), refresher.calls)
+    }
+
+    @Test
+    fun `a forced rerun keeps the priority order`() = runTest {
+        val refresher = FakeRefresher()
+        val sync = newSync(refresher)
+        sync.request(RefreshReason.FOREGROUND, priority = ContentType.SERIES)
+        runCurrent()
+        sync.request(RefreshReason.USER_RETRY, priority = ContentType.SERIES) // second passage forcé en attente
+
+        advanceUntilIdle()
+
+        val pass = listOf(ContentType.SERIES, ContentType.LIVE, ContentType.MOVIE)
+        assertEquals(pass + pass, refresher.calls)
+    }
+
     private companion object {
         const val NOW = FakeClock.DEFAULT_START_MS
     }

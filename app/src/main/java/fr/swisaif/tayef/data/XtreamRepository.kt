@@ -2,30 +2,39 @@ package fr.swisaif.tayef.data
 
 import android.net.Uri
 import android.util.Base64
+import fr.swisaif.tayef.data.paging.CatalogReader
 import fr.swisaif.tayef.domain.Clock
 import fr.swisaif.tayef.domain.SystemWallClock
 import fr.swisaif.tayef.domain.catalog.AddedDate
+import fr.swisaif.tayef.domain.catalog.CoverCandidate
+import fr.swisaif.tayef.domain.catalog.FuzzyMatcher
 import fr.swisaif.tayef.domain.catalog.SearchTextNormalizer
 import fr.swisaif.tayef.domain.progress.DurationHint
+import fr.swisaif.tayef.domain.progress.EpisodeRef
 import fr.swisaif.tayef.domain.progress.ProgressTarget
 import fr.swisaif.tayef.domain.progress.ProgressType
 import fr.swisaif.tayef.domain.refresh.SectionRefresher
 import fr.swisaif.tayef.domain.refresh.SyncFailure
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -36,53 +45,23 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
 
 /**
- * Contenu complet d'une section (Live, Films ou Séries) : catégories et éléments, avec l'heure de récupération.
- * Instantané immuable : une actualisation en construit un nouveau et le publie en une seule affectation (transaction).
- */
-class SectionData<T : Any>(
-    val categories: List<Category>,
-    val items: List<T>,
-    val fetchedAtMs: Long,
-    categoryOf: (T) -> String?,
-    nameOf: (T) -> String,
-    toItem: (T) -> CatalogItem,
-) {
-    val byCategory: Map<String, List<T>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        items.groupBy { categoryOf(it).orEmpty() }
-    }
-    val catalogItems: List<CatalogItem> by lazy(LazyThreadSafetyMode.PUBLICATION) { items.map(toItem) }
-    val catalogByCategory: Map<String, List<CatalogItem>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        catalogItems.groupBy { it.categoryId.orEmpty() }
-    }
-    val catalogById: Map<String, CatalogItem> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        catalogItems.associateBy { it.id }
-    }
-    val searchIndex: List<Pair<String, T>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        items.map { SearchTextNormalizer.normalize(nameOf(it)) to it }
-    }
-    val catalogSearchIndex: List<Pair<String, CatalogItem>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        catalogItems.map { SearchTextNormalizer.normalize(it.title) to it }
-    }
-
-    fun catalogFor(categoryId: String?): List<CatalogItem> =
-        if (categoryId == null) catalogItems else catalogByCategory[categoryId].orEmpty()
-}
-
-/**
  * Point d'entrée unique vers le serveur Xtream : compte, catalogues, fiches détaillées, EPG, recherche et construction
  * des URLs de lecture.
  *
- * Catalogues (D17) : chaque section est un instantané [SectionData] gardé en mémoire et sur disque ([CatalogDiskCache]).
- * L'affichage lit d'abord ce cache ; [refresh] récupère les métadonnées (jamais les vidéos) et remplace l'instantané en
- * une transaction. En cas d'échec ou de réponse vide, le dernier cache valide est conservé. La progression, les favoris
- * et les préférences ne sont jamais touchés par une actualisation.
+ * Catalogues (D17) : le catalogue vit dans un [CatalogStore] (Room en production), jamais en mémoire. L'affichage lit
+ * des pages ; [refresh] récupère les métadonnées (jamais les vidéos) en flux, par lots, et les écrit au fur et à mesure :
+ * un écran ouvert pendant la première actualisation voit les catégories dès qu'elles sont écrites, puis les éléments
+ * arriver. En cas d'échec ou de réponse vide, le dernier contenu valide est conservé. La progression, les favoris et
+ * les préférences ne sont jamais touchés par une actualisation.
  */
 class XtreamRepository(
     private val api: XtreamApi,
     private val json: Json,
-    private val diskCache: CatalogDiskCache? = null,
+    private val store: CatalogStore,
     private val clock: Clock = SystemWallClock,
-) : SectionRefresher {
+    /** Portée des premières actualisations, qui doivent survivre à l'écran qui les a déclenchées. */
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+) : SectionRefresher, CatalogReader {
 
     private val credentialsState = MutableStateFlow<Credentials?>(null)
 
@@ -101,82 +80,71 @@ class XtreamRepository(
     private val detailMutex = Mutex()
     private val details = HashMap<String, Any>()
 
-    /** Sérialise écritures et effacements du cache disque : une actualisation en vol ne ressuscite pas une source supprimée. */
-    private val diskMutex = Mutex()
-    private class Holder<T : Any>(
+    /** Une section du catalogue : actions du serveur et conversion d'un lot reçu en éléments du catalogue. */
+    private inner class Section(
         val type: ContentType,
         val categoriesAction: String,
-        val itemsAction: String,
-        val serializer: KSerializer<T>,
-        val categoryOf: (T) -> String?,
-        val nameOf: (T) -> String,
-        val idOf: (T) -> String,
-        val toItem: (T, Long) -> CatalogItem,
+        val items: (Credentials) -> Flow<List<CatalogItem>>,
     ) {
-        @Volatile
-        var data: SectionData<T>? = null
-
-        /** Chargement initial depuis le disque : court, jamais retenu pendant une récupération réseau. */
-        val loadMutex = Mutex()
-
         /** Une seule récupération réseau à la fois par section. */
         val refreshMutex = Mutex()
         val version = MutableStateFlow(0L)
+
+        @Volatile
+        var lastNotifyMs = 0L
+
+        @Volatile
+        var firstLoad: Deferred<Unit>? = null
     }
 
-    private val live = Holder(
-        type = ContentType.LIVE,
-        categoriesAction = "get_live_categories",
-        itemsAction = "get_live_streams",
-        serializer = LiveStream.serializer(),
-        categoryOf = { it.categoryId },
-        nameOf = { it.name },
-        idOf = { it.streamId },
-        toItem = { s, _ -> CatalogItem(s.streamId, s.name, s.icon, ContentType.LIVE, categoryId = s.categoryId) },
-    )
+    private val live = Section(ContentType.LIVE, "get_live_categories") { c ->
+        api.streamList(c, "get_live_streams", LiveStream.serializer()).map { batch ->
+            batch.filter { it.streamId.isNotBlank() }.map { s ->
+                CatalogItem(s.streamId, s.name, s.icon, ContentType.LIVE, categoryId = s.categoryId, num = s.num)
+            }
+        }
+    }
 
-    private val vod = Holder(
-        type = ContentType.MOVIE,
-        categoriesAction = "get_vod_categories",
-        itemsAction = "get_vod_streams",
-        serializer = VodStream.serializer(),
-        categoryOf = { it.categoryId },
-        nameOf = { it.name },
-        idOf = { it.streamId },
-        toItem = { v, now ->
-            CatalogItem(
-                id = v.streamId,
-                title = v.name,
-                image = v.icon,
-                type = ContentType.MOVIE,
-                rating = v.rating,
-                extension = v.extension,
-                addedAt = AddedDate.parse(v.added, now),
-                categoryId = v.categoryId,
-            )
-        },
-    )
+    private val vod = Section(ContentType.MOVIE, "get_vod_categories") { c ->
+        api.streamList(c, "get_vod_streams", VodStream.serializer()).map { batch ->
+            val now = clock.nowMs()
+            batch.filter { it.streamId.isNotBlank() }.map { v ->
+                CatalogItem(
+                    id = v.streamId,
+                    title = v.name,
+                    image = v.icon,
+                    type = ContentType.MOVIE,
+                    rating = v.rating,
+                    extension = v.extension,
+                    addedAt = AddedDate.parse(v.added, now),
+                    categoryId = v.categoryId,
+                )
+            }
+        }
+    }
 
-    private val series = Holder(
-        type = ContentType.SERIES,
-        categoriesAction = "get_series_categories",
-        itemsAction = "get_series",
-        serializer = SeriesStream.serializer(),
-        categoryOf = { it.categoryId },
-        nameOf = { it.name },
-        idOf = { it.seriesId },
-        toItem = { s, now ->
-            CatalogItem(
-                id = s.seriesId,
-                title = s.name,
-                image = s.cover,
-                type = ContentType.SERIES,
-                rating = s.rating,
-                addedAt = AddedDate.forSeries(s.added, s.lastModified, now),
-                categoryId = s.categoryId,
-            )
-        },
-    )
+    private val series = Section(ContentType.SERIES, "get_series_categories") { c ->
+        api.streamList(c, "get_series", SeriesStream.serializer()).map { batch ->
+            val now = clock.nowMs()
+            batch.filter { it.seriesId.isNotBlank() }.map { s ->
+                CatalogItem(
+                    id = s.seriesId,
+                    title = s.name,
+                    image = s.cover,
+                    type = ContentType.SERIES,
+                    rating = s.rating,
+                    addedAt = AddedDate.forSeries(s.added, s.lastModified, now),
+                    categoryId = s.categoryId,
+                )
+            }
+        }
+    }
+
+    private fun section(type: ContentType): Section = when (type) {
+        ContentType.LIVE -> live
+        ContentType.MOVIE -> vod
+        ContentType.SERIES -> series
+    }
 
     // ---------------------------------------------------------------- Compte
 
@@ -187,36 +155,31 @@ class XtreamRepository(
     fun logout() {
         credentialsState.value = null
         userInfo = null
+        cancelFirstLoads()
     }
 
+    /** Efface le catalogue de la source courante (identifiants conservés) ; les écrans se rechargent. */
     suspend fun clearCache() {
         detailMutex.withLock { details.clear() }
-        // Le disque d'abord : les écrans qui se rechargent après la notification ne doivent pas relire l'ancien cache.
         val id = sourceId
         if (id != null) {
-            diskMutex.withLock { withContext(Dispatchers.IO) { attempt { diskCache?.clear(id) } } }
+            cancelFirstLoads()
+            store.clear(id)
         }
-        clearHolder(live)
-        clearHolder(vod)
-        clearHolder(series)
+        ContentType.entries.forEach { notifyChanged(section(it), force = true) }
     }
 
-    /** Efface le cache disque de toutes les sources (suppression de la source, après [logout]). */
-    suspend fun purgeDiskCache() {
-        diskMutex.withLock { withContext(Dispatchers.IO) { attempt { diskCache?.clearAll() } } }
+    /** Efface le catalogue de toutes les sources (suppression de la source, après [logout]). */
+    suspend fun purgeCatalog() {
+        cancelFirstLoads()
+        store.clearAll()
+        ContentType.entries.forEach { notifyChanged(section(it), force = true) }
     }
 
-    /**
-     * Date de la dernière actualisation réussie connue : instantanés en mémoire, sinon date d'écriture des fichiers du
-     * cache disque (disponible dès l'ouverture, même hors ligne).
-     */
+    /** Date de la dernière actualisation réussie connue, disponible dès l'ouverture, même hors ligne. */
     suspend fun lastRefreshMs(): Long? {
         val id = sourceId ?: return null
-        val inMemory = listOfNotNull(live.data?.fetchedAtMs, vod.data?.fetchedAtMs, series.data?.fetchedAtMs)
-        val onDisk = withContext(Dispatchers.IO) {
-            ContentType.entries.mapNotNull { type -> attempt { diskCache?.lastWriteMs(id, type) }.getOrNull() }
-        }
-        return (inMemory + onDisk).maxOrNull()
+        return store.lastFetchedAt(id)
     }
 
     suspend fun login(server: String, username: String, password: String): Credentials {
@@ -255,67 +218,104 @@ class XtreamRepository(
 
     // ------------------------------------------------------------ Catalogues
 
-    /** Incrémenté quand l'instantané d'une section est remplacé ou vidé : les écrans se rechargent sans perdre leur place. */
-    fun updates(type: ContentType): StateFlow<Long> = when (type) {
-        ContentType.LIVE -> live.version.asStateFlow()
-        ContentType.MOVIE -> vod.version.asStateFlow()
-        ContentType.SERIES -> series.version.asStateFlow()
+    /**
+     * Incrémenté quand le contenu d'une section change (lot écrit, actualisation terminée, effacement) : les écrans se
+     * rechargent sans perdre leur place. Pendant une première actualisation, l'incrément est limité à un par
+     * [NOTIFY_INTERVAL_MS].
+     */
+    fun updates(type: ContentType): StateFlow<Long> = section(type).version.asStateFlow()
+
+    /** Vrai quand une actualisation complète de la section a déjà abouti (le catalogue n'est plus partiel). */
+    suspend fun isComplete(type: ContentType): Boolean {
+        val id = sourceId ?: return false
+        return store.meta(id, type) != null
     }
 
-    /** Heure de récupération du cache en mémoire d'une section, `null` s'il n'est pas chargé. */
-    fun fetchedAt(type: ContentType): Long? = when (type) {
-        ContentType.LIVE -> live.data?.fetchedAtMs
-        ContentType.MOVIE -> vod.data?.fetchedAtMs
-        ContentType.SERIES -> series.data?.fetchedAtMs
+    /**
+     * Vrai quand la section a de quoi s'afficher sans attendre le réseau : une actualisation complète a déjà abouti
+     * (cache), ou la première actualisation a déjà écrit les catégories et un premier lot d'éléments. Deux lectures
+     * locales bornées, jamais le catalogue entier ; utilisé par la préparation du démarrage (`StartupPreparation`).
+     */
+    suspend fun hasUsableData(type: ContentType): Boolean {
+        val id = sourceId ?: return false
+        if (store.meta(id, type) != null) return true
+        return store.categories(id, type).isNotEmpty() && store.count(id, type, null) > 0
     }
 
-    suspend fun categories(type: ContentType): List<Category> = when (type) {
-        ContentType.LIVE -> ensure(live).categories
-        ContentType.MOVIE -> ensure(vod).categories
-        ContentType.SERIES -> ensure(series).categories
-    }
-
-    /** Catégories déjà en mémoire, sans rien charger (validation de la restauration). */
-    fun peekCategories(type: ContentType): List<Category>? = when (type) {
-        ContentType.LIVE -> live.data?.categories
-        ContentType.MOVIE -> vod.data?.categories
-        ContentType.SERIES -> series.data?.categories
-    }
-
-    /** Chaînes d'une catégorie, ou toutes les chaînes si [categoryId] est null. */
-    suspend fun liveStreams(categoryId: String? = null): List<LiveStream> {
-        val data = ensure(live)
-        return if (categoryId == null) data.items else data.byCategory[categoryId].orEmpty()
-    }
-
-    /** Films ou séries d'une catégorie, ou tout le catalogue si [categoryId] est null. */
-    suspend fun catalog(type: ContentType, categoryId: String? = null): List<CatalogItem> = when (type) {
-        ContentType.LIVE -> ensure(live).catalogFor(categoryId)
-        ContentType.MOVIE -> ensure(vod).catalogFor(categoryId)
-        ContentType.SERIES -> ensure(series).catalogFor(categoryId)
-    }
-
-    /** Un élément du catalogue par identifiant (cartes « Reprendre », validation de la restauration). */
-    suspend fun findItem(type: ContentType, id: String): CatalogItem? = when (type) {
-        ContentType.LIVE -> ensure(live).catalogById[id]
-        ContentType.MOVIE -> ensure(vod).catalogById[id]
-        ContentType.SERIES -> ensure(series).catalogById[id]
-    }
-
-    /** Élément déjà en mémoire, sans rien charger. */
-    fun peekItem(type: ContentType, id: String): CatalogItem? = when (type) {
-        ContentType.LIVE -> live.data?.catalogById?.get(id)
-        ContentType.MOVIE -> vod.data?.catalogById?.get(id)
-        ContentType.SERIES -> series.data?.catalogById?.get(id)
-    }
-
-    /** Actualisation d'une section (métadonnées seulement) ; lève en cas d'échec, le cache est alors conservé. */
-    override suspend fun refresh(type: ContentType) {
-        when (type) {
-            ContentType.LIVE -> refreshHolder(live)
-            ContentType.MOVIE -> refreshHolder(vod)
-            ContentType.SERIES -> refreshHolder(series)
+    /**
+     * Catégories de la section. Sans catalogue local, la première actualisation démarre et cette fonction rend la main
+     * dès que les catégories sont écrites (les éléments arrivent ensuite) ; elle lève si cette actualisation échoue.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    suspend fun categories(type: ContentType): List<Category> {
+        val c = creds()
+        val section = section(type)
+        store.categories(c.sourceId, type).takeIf { it.isNotEmpty() }?.let { return it }
+        val load = startFirstLoad(section)
+        while (true) {
+            ensureSameSource(c)
+            store.categories(c.sourceId, type).takeIf { it.isNotEmpty() }?.let { return it }
+            if (load.isCompleted) {
+                load.getCompletionExceptionOrNull()?.let { throw it }
+                return emptyList()
+            }
+            delay(FIRST_LOAD_POLL_MS)
         }
+    }
+
+    /**
+     * Catégories déjà en base, sans jamais lancer d'actualisation ni attendre le réseau : vide tant qu'aucune n'a été
+     * écrite. Sert aux raccourcis des autres sections, qui ne doivent pas déclencher leur téléchargement.
+     */
+    suspend fun localCategories(type: ContentType): List<Category> {
+        val id = sourceId ?: return emptyList()
+        return store.categories(id, type)
+    }
+
+    /** Nombre d'éléments par catégorie (clé `null` : sans catégorie), depuis l'index local. */
+    suspend fun categoryCounts(type: ContentType): Map<String?, Int> = store.categoryCounts(creds().sourceId, type)
+
+    /** Comme [categoryCounts] mais sans compte connecté : vide plutôt qu'une exception (raccourcis, restauration). */
+    suspend fun localCategoryCounts(type: ContentType): Map<String?, Int> {
+        val id = sourceId ?: return emptyMap()
+        return store.categoryCounts(id, type)
+    }
+
+    /**
+     * Miniature candidate (élément illustré le mieux noté, puis le plus récent) de chacune des catégories [categoryIds],
+     * depuis l'index local, sans réseau. Les catégories sans élément illustré sont absentes.
+     */
+    suspend fun categoryCovers(type: ContentType, categoryIds: Collection<String>): Map<String, CoverCandidate> =
+        store.categoryCovers(creds().sourceId, type, categoryIds)
+
+    /** Une page d'éléments d'une catégorie (ou de toute la section si [categoryId] est `null`). */
+    suspend fun catalogPage(
+        type: ContentType,
+        categoryId: String?,
+        order: ItemOrder = ItemOrder.RECENT,
+        limit: Int = PAGE_SIZE,
+        offset: Int = 0,
+    ): List<CatalogItem> = store.page(creds().sourceId, type, categoryId, order, limit, offset)
+
+    suspend fun catalogCount(type: ContentType, categoryId: String?): Int = store.count(creds().sourceId, type, categoryId)
+
+    /** Une page de chaînes d'une catégorie, dans l'ordre de la source. */
+    suspend fun liveStreams(categoryId: String?, limit: Int = PAGE_SIZE, offset: Int = 0): List<LiveStream> =
+        store.page(creds().sourceId, ContentType.LIVE, categoryId, ItemOrder.SOURCE, limit, offset).map { it.toLiveStream() }
+
+    /** Un élément du catalogue par identifiant (validation de la restauration), `null` s'il n'est pas (encore) connu. */
+    suspend fun findItem(type: ContentType, id: String): CatalogItem? = store.item(creds().sourceId, type, id)
+
+    /** Éléments par identifiants (cartes « Continuer la lecture »), sans rien charger d'autre. */
+    suspend fun findItems(type: ContentType, ids: Collection<String>): List<CatalogItem> =
+        if (ids.isEmpty()) emptyList() else store.itemsByIds(creds().sourceId, type, ids)
+
+    /**
+     * Actualisation d'une section (métadonnées seulement), écrite par lots ; lève en cas d'échec, le contenu valide
+     * précédent est alors conservé.
+     */
+    override suspend fun refresh(type: ContentType) {
+        refreshSection(section(type))
     }
 
     suspend fun movieDetail(id: String): MovieDetail = cached("movie_$id") {
@@ -332,31 +332,85 @@ class XtreamRepository(
 
     // ------------------------------------------------------------- Recherche
 
-    suspend fun search(query: String): SearchResults = coroutineScope {
-        val q = query.normalizedForSearch()
-        if (q.length < 2) return@coroutineScope SearchResults()
-        val liveResults = async {
-            attempt { ensure(live).searchIndex.filter { it.first.contains(q) }.take(MAX_RESULTS).map { it.second } }
+    /**
+     * Recherche locale : pour chacun des trois catalogues, une requête plein texte indexée (FTS4, mots et préfixes, titre
+     * égal puis titre commençant par la requête d'abord, puis le plus récent), bornée à [MAX_RESULTS] ; si elle en rend peu,
+     * une recherche approximative (fautes de frappe) sur un ensemble **borné** de candidats ([CANDIDATES]). Les trois
+     * catalogues sont interrogés en parallèle et chacun publie dès qu'il a fini : le flux émet des résultats cumulés. Rien
+     * n'est envoyé à un tiers, et aucune recherche distante n'existe dans l'API Xtream (pas de point d'accès de recherche) :
+     * la couverture dépend de l'actualisation des catalogues, indiquée par `isComplete`.
+     */
+    fun search(query: String, scope: SearchScope? = null): Flow<SearchResults> = channelFlow {
+        val q = SearchTextNormalizer.normalize(query)
+        val id = sourceId
+        if (q.length < MIN_QUERY_LENGTH || id == null) {
+            send(SearchResults())
+            return@channelFlow
         }
-        val movies = async {
-            attempt { ensure(vod).catalogSearchIndex.filter { it.first.contains(q) }.take(MAX_RESULTS).map { it.second } }
+        val lock = Mutex()
+        var current = SearchResults()
+        suspend fun publish(update: (SearchResults) -> SearchResults) = lock.withLock {
+            current = update(current)
+            send(current)
         }
-        val seriesResults = async {
-            attempt { ensure(series).catalogSearchIndex.filter { it.first.contains(q) }.take(MAX_RESULTS).map { it.second } }
+        send(current)
+        // Périmètre « groupe courant » : une seule section, restreinte aux catégories du groupe ; sinon tout le catalogue.
+        val sections = scope?.let { listOf(it.type) } ?: ContentType.entries
+        sections.forEach { type ->
+            launch {
+                val found = attempt { searchSection(id, type, q, scope?.categories ?: CategoryScope.All) }.getOrDefault(emptyList())
+                if (found.isEmpty()) return@launch
+                publish { results ->
+                    when (type) {
+                        ContentType.LIVE -> results.copy(live = found.map { it.toLiveStream() })
+                        ContentType.MOVIE -> results.copy(movies = found)
+                        ContentType.SERIES -> results.copy(series = found)
+                    }
+                }
+            }
         }
-        SearchResults(
-            live = liveResults.await().getOrDefault(emptyList()),
-            movies = movies.await().getOrDefault(emptyList()),
-            series = seriesResults.await().getOrDefault(emptyList()),
-        )
     }
+
+    /** Vrai si l'un des catalogues demandés n'a pas encore abouti à une actualisation complète (résultats possibles à venir). */
+    suspend fun isCatalogIncomplete(types: Collection<ContentType> = ContentType.entries): Boolean =
+        sourceId != null && types.any { !(attempt { isComplete(it) }.getOrDefault(true)) }
+
+    private suspend fun searchSection(
+        sourceId: String,
+        type: ContentType,
+        normalized: String,
+        categories: CategoryScope,
+    ): List<CatalogItem> {
+        val exact = store.query(
+            CatalogQuery(sourceId, type, categories = categories, text = normalized, collapseVariants = type == ContentType.LIVE),
+            MAX_RESULTS,
+            0,
+        )
+        val tokens = SearchTextNormalizer.tokens(normalized)
+        val longest = tokens.maxByOrNull { it.length } ?: return exact
+        if (exact.size >= FUZZY_BELOW || longest.length < FUZZY_MIN_LENGTH) return exact
+        val known = exact.mapTo(HashSet()) { it.id }
+        val approximate = store.candidates(sourceId, type, longest.take(CANDIDATE_PREFIX), CANDIDATES)
+            .filter { it.id !in known && categories.accepts(it.categoryId) && FuzzyMatcher.matches(tokens, SearchTextNormalizer.normalize(it.title)) }
+        return (exact + approximate).take(MAX_RESULTS)
+    }
+
+    // ----------------------------------------------- Lectures composées (écrans)
+
+    /** Une page de [query] ; la source de la requête doit être la source courante. */
+    override suspend fun queryPage(query: CatalogQuery, limit: Int, offset: Int): List<CatalogItem> = store.query(query, limit, offset)
+
+    override suspend fun queryCount(query: CatalogQuery): Int = store.queryCount(query)
+
+    /** Variantes (comprise la chaîne elle-même) d'une chaîne LIVE, dans l'ordre de la source. */
+    suspend fun channelVariants(streamId: String): List<CatalogItem> = store.variants(creds().sourceId, streamId)
 
     // ------------------------------------------------------- URLs de lecture
 
     fun liveItem(streamId: String, name: String, icon: String?, number: Int? = null): PlayItem {
         val c = creds()
         val base = "${c.server}/live/${Uri.encode(c.username)}/${Uri.encode(c.password)}/$streamId"
-        val favorite = FavoriteItem(ContentType.LIVE, streamId, name, icon)
+        val favorite = FavoriteItem(ContentType.LIVE, streamId, name, icon, sourceId = c.sourceId)
         return if (c.outputFormat == "m3u8") {
             PlayItem(
                 name, "$base.m3u8", fallbackUrl = "$base.ts", image = icon, liveStreamId = streamId,
@@ -374,13 +428,23 @@ class XtreamRepository(
             title = title,
             url = url,
             image = image,
-            progress = progressTarget(c, ProgressType.MOVIE, id, durationText = info?.duration),
-            favorite = FavoriteItem(ContentType.MOVIE, id, title, image, extension),
+            progress = progressTarget(c, ProgressType.MOVIE, id, durationText = info?.duration, title = title, image = image, extension = extension),
+            favorite = FavoriteItem(ContentType.MOVIE, id, title, image, extension, c.sourceId),
             info = info,
         )
     }
 
-    fun episodeItem(episode: Episode, seriesId: String, seriesTitle: String, seriesImage: String?): PlayItem {
+    /**
+     * Élément de lecture d'un épisode. [next] est l'épisode suivant **dans la liste de la source** (ou `null` pour le
+     * dernier) : il est enregistré avec la progression pour proposer l'épisode suivant quand celui-ci est terminé.
+     */
+    fun episodeItem(
+        episode: Episode,
+        seriesId: String,
+        seriesTitle: String,
+        seriesImage: String?,
+        next: Episode? = null,
+    ): PlayItem {
         val c = creds()
         val url = "${c.server}/series/${Uri.encode(c.username)}/${Uri.encode(c.password)}/${episode.id}.${ext(episode.extension)}"
         return PlayItem(
@@ -390,11 +454,25 @@ class XtreamRepository(
             image = episode.image,
             progress = progressTarget(
                 c, ProgressType.EPISODE, episode.id, seriesId, episode.season, episode.number, durationText = episode.duration,
+                title = seriesTitle, image = seriesImage, extension = episode.extension,
+                next = next?.let { EpisodeRef(it.id, it.season, it.number) },
             ),
-            favorite = FavoriteItem(ContentType.SERIES, seriesId, seriesTitle, seriesImage),
+            favorite = FavoriteItem(ContentType.SERIES, seriesId, seriesTitle, seriesImage, sourceId = c.sourceId),
             info = PlayInfo(plot = episode.plot, duration = episode.duration),
         )
     }
+
+    /** Tous les épisodes d'une série dans l'ordre de lecture, chacun avec son épisode suivant identifié. */
+    fun episodePlaylist(series: SeriesDetail): List<PlayItem> {
+        val ordered = orderedEpisodes(series)
+        return ordered.mapIndexed { index, episode ->
+            episodeItem(episode, series.id, series.title, series.cover, next = ordered.getOrNull(index + 1))
+        }
+    }
+
+    /** Épisodes dans l'ordre de lecture (saison puis numéro) : l'épisode suivant démarre tout seul, y compris au changement de saison. */
+    fun orderedEpisodes(series: SeriesDetail): List<Episode> =
+        series.seasons.toSortedMap().values.flatMap { list -> list.sortedBy { it.number } }
 
     // -------------------------------------------------------------- Interne
 
@@ -406,54 +484,84 @@ class XtreamRepository(
         season: Int? = null,
         episode: Int? = null,
         durationText: String? = null,
+        title: String? = null,
+        image: String? = null,
+        extension: String? = null,
+        next: EpisodeRef? = null,
     ): ProgressTarget? =
         if (c.sourceId.isBlank()) {
             null
         } else {
-            ProgressTarget(c.sourceId, type, contentId, seriesId, season, episode, DurationHint.parseMs(durationText))
+            ProgressTarget(
+                c.sourceId, type, contentId, seriesId, season, episode, DurationHint.parseMs(durationText),
+                title = title, image = image, extension = extension, next = next,
+            )
         }
 
     private fun creds(): Credentials = credentials ?: throw IllegalStateException("Aucun compte connecté.")
 
     private fun ext(raw: String?): String = raw?.trim()?.trimStart('.')?.takeIf { it.isNotBlank() } ?: "mp4"
 
-    /**
-     * Instantané en mémoire, sinon cache disque (affiché sans attendre le réseau, même si une actualisation est en cours),
-     * sinon récupération complète de la section, partagée avec l'actualisation en cours s'il y en a une.
-     */
-    private suspend fun <T : Any> ensure(h: Holder<T>): SectionData<T> {
-        h.data?.let { return it }
-        val c = creds()
-        val cached = h.loadMutex.withLock {
-            h.data ?: readDisk(h, c)?.let { adoptFromDisk(h, c, it) }
-        }
-        if (cached != null) return cached
-        refreshHolder(h)
-        return h.data ?: throw IOException("Catalogue indisponible.")
+    private fun CatalogItem.toLiveStream() = LiveStream(num = num, name = title, streamId = id, icon = image, categoryId = categoryId)
+
+    /** Première actualisation d'une section : une seule en vol, dans la portée du dépôt (survit à l'écran appelant). */
+    private fun startFirstLoad(section: Section): Deferred<Unit> = synchronized(section) {
+        section.firstLoad?.takeIf { it.isActive } ?: scope.async { refreshSection(section) }.also { section.firstLoad = it }
     }
 
-    private suspend fun <T : Any> refreshHolder(h: Holder<T>) {
+    private fun cancelFirstLoads() {
+        listOf(live, vod, series).forEach { section ->
+            synchronized(section) {
+                section.firstLoad?.cancel(CancellationException("Source modifiée."))
+                section.firstLoad = null
+            }
+        }
+    }
+
+    private suspend fun refreshSection(section: Section) {
         val c = creds()
+        val type = section.type
         val requestedAt = clock.nowMs()
-        h.refreshMutex.withLock {
-            val current = h.data
-            // Une récupération complète terminée pendant l'attente du verrou suffit ; un horodatage futur (horloge
-            // de l'appareil fausse) ne compte jamais comme récent.
-            if (current != null && current.fetchedAtMs in requestedAt..clock.nowMs()) return@withLock
-            val fresh = try {
-                fetch(h, c)
+        section.refreshMutex.withLock {
+            val previous = store.meta(c.sourceId, type)
+            // Une actualisation complète terminée pendant l'attente du verrou suffit ; un horodatage futur (horloge de
+            // l'appareil fausse) ne compte jamais comme récent.
+            if (previous != null && previous.fetchedAtMs in requestedAt..clock.nowMs()) return@withLock
+            val writer = store.beginSync(c.sourceId, type)
+            try {
+                val categories = api.list(c, section.categoriesAction, Category.serializer())
+                    .filter { it.id.isNotBlank() }
+                    .map { if (it.name.isBlank()) it.copy(name = "Sans nom") else it }
+                    .distinctBy { it.id }
+                if (categories.isEmpty() && (previous?.itemCount ?: 0) > 0) throw IOException(EMPTY_CATALOG)
+                ensureSameSource(c)
+                writer.putCategories(categories)
+                notifyChanged(section, force = true)
+                section.items(c).collect { batch ->
+                    ensureSameSource(c)
+                    writer.putItems(batch)
+                    notifyChanged(section, force = false)
+                }
+                if (writer.itemCount == 0 && (previous?.itemCount ?: 0) > 0) throw IOException(EMPTY_CATALOG)
+                ensureSameSource(c)
+                writer.commit(clock.nowMs())
             } catch (e: CancellationException) {
+                writer.abort()
                 throw e
             } catch (e: Throwable) {
+                writer.abort()
                 throw refineFailure(c, e)
             }
-            val previous = h.data ?: readDisk(h, c)
-            if (previous != null && previous.items.isNotEmpty() && fresh.items.isEmpty()) {
-                throw IOException("Le serveur a renvoyé un catalogue vide : le cache est conservé.")
-            }
-            persist(h, c, fresh)
-            publish(h, c, fresh, notify = h.data != null)
-            invalidateDetails(h.type)
+            invalidateDetails(type)
+            notifyChanged(section, force = true)
+        }
+    }
+
+    private fun notifyChanged(section: Section, force: Boolean) {
+        val now = clock.elapsedMs()
+        if (force || now - section.lastNotifyMs >= NOTIFY_INTERVAL_MS) {
+            section.lastNotifyMs = now
+            section.version.update { it + 1 }
         }
     }
 
@@ -475,53 +583,6 @@ class XtreamRepository(
         }
     }
 
-    private suspend fun <T : Any> fetch(h: Holder<T>, c: Credentials): SectionData<T> {
-        val categories = api.list(c, h.categoriesAction, Category.serializer())
-            .filter { it.id.isNotBlank() }
-            .map { if (it.name.isBlank()) it.copy(name = "Sans nom") else it }
-            .distinctBy { it.id }
-        val items = api.list(c, h.itemsAction, h.serializer)
-            .filter { h.idOf(it).isNotBlank() }
-            .distinctBy(h.idOf)
-        return build(h, categories, items, clock.nowMs())
-    }
-
-    private fun <T : Any> build(h: Holder<T>, categories: List<Category>, items: List<T>, fetchedAtMs: Long) =
-        SectionData(categories, items, fetchedAtMs, h.categoryOf, h.nameOf) { h.toItem(it, clock.nowMs()) }
-
-    private suspend fun <T : Any> readDisk(h: Holder<T>, c: Credentials): SectionData<T>? {
-        if (diskCache == null || c.sourceId.isBlank()) return null
-        return withContext(Dispatchers.IO) {
-            diskCache.read(c.sourceId, h.type, h.serializer)?.let { build(h, it.categories, it.items, it.fetchedAtMs) }
-        }
-    }
-
-    private suspend fun <T : Any> persist(h: Holder<T>, c: Credentials, data: SectionData<T>) {
-        if (diskCache == null || c.sourceId.isBlank()) return
-        diskMutex.withLock {
-            // La source a pu être supprimée ou remplacée pendant la récupération : rien n'est écrit pour elle.
-            ensureSameSource(c)
-            withContext(Dispatchers.IO) {
-                attempt {
-                    diskCache.write(c.sourceId, h.type, SectionFile(data.fetchedAtMs, data.categories, data.items), h.serializer)
-                }
-            }
-        }
-    }
-
-    /** Le cache disque ne remplace jamais un instantané déjà publié, notamment par une actualisation terminée entre-temps. */
-    private fun <T : Any> adoptFromDisk(h: Holder<T>, c: Credentials, disk: SectionData<T>): SectionData<T> {
-        ensureSameSource(c)
-        return synchronized(h) { h.data ?: disk.also { h.data = it } }
-    }
-
-    private fun <T : Any> publish(h: Holder<T>, c: Credentials, data: SectionData<T>, notify: Boolean) {
-        // La source a pu changer pendant la récupération : on n'applique jamais le catalogue d'une autre source.
-        ensureSameSource(c)
-        synchronized(h) { h.data = data }
-        if (notify) h.version.update { it + 1 }
-    }
-
     private fun ensureSameSource(c: Credentials) {
         if (credentials?.sourceId != c.sourceId) throw CancellationException("Source modifiée pendant l'actualisation.")
     }
@@ -534,15 +595,6 @@ class XtreamRepository(
             ContentType.LIVE -> return
         }
         detailMutex.withLock { details.keys.removeAll { it.startsWith(prefix) } }
-    }
-
-    private suspend fun <T : Any> clearHolder(h: Holder<T>) {
-        h.loadMutex.withLock {
-            if (h.data != null) {
-                h.data = null
-                h.version.update { it + 1 }
-            }
-        }
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -663,7 +715,34 @@ class XtreamRepository(
         else -> null
     }
 
-    private companion object {
+    companion object {
+        /** Taille d'une page d'éléments : assez pour remplir l'écran, assez petit pour s'afficher aussitôt. */
+        const val PAGE_SIZE = 48
+
+        /** Résultats conservés par catalogue et par requête. */
         const val MAX_RESULTS = 60
+        const val MIN_QUERY_LENGTH = 2
+
+        /** Recherche approximative : seulement sous ce nombre de résultats exacts, pour un mot d'au moins 4 lettres. */
+        private const val FUZZY_BELOW = 8
+        private const val FUZZY_MIN_LENGTH = 4
+
+        /** Ensemble de candidats borné de la recherche approximative : début de mot commun (2 lettres), 300 au plus. */
+        private const val CANDIDATE_PREFIX = 2
+        private const val CANDIDATES = 300
+
+        /** Pendant une première actualisation, un seul signal de changement par intervalle. */
+        const val NOTIFY_INTERVAL_MS = 1_500L
+        private const val FIRST_LOAD_POLL_MS = 200L
+        private const val EMPTY_CATALOG = "Le serveur a renvoyé un catalogue vide : le cache est conservé."
     }
 }
+
+
+
+
+
+
+
+
+

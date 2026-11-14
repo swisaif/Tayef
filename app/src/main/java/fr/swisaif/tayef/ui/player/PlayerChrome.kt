@@ -22,11 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,22 +57,35 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import fr.swisaif.tayef.R
+import fr.swisaif.tayef.domain.player.BarControl
 import fr.swisaif.tayef.domain.player.PlayerErrorKind
 import fr.swisaif.tayef.ui.common.Spinner
 import fr.swisaif.tayef.ui.common.formatDuration
+import fr.swisaif.tayef.ui.common.requestFocusWhenReady
 import fr.swisaif.tayef.ui.theme.AppColors
 import fr.swisaif.tayef.ui.theme.marqueeButtonColors
 
+/** Demandeurs de focus des quatre contrôles de la barre d'un film ou d'un épisode. */
+@Stable
+class ControlsFocus {
+    private val requesters = BarControl.entries.associateWith { FocusRequester() }
+
+    fun requester(control: BarControl): FocusRequester = requesters.getValue(control)
+}
+
 /**
- * Barre de contrôles : titre, progression avec temps écoulé et restant, puis exactement quatre contrôles — retour
- * (saut arrière), lecture/pause, avance (saut avant), audio et sous-titres. Elle n'existe qu'à la demande (D13).
+ * Barre de contrôles d'un film ou d'un épisode : titre, progression avec temps écoulé et restant, puis exactement quatre
+ * contrôles — retour (saut arrière), lecture/pause, avance (saut avant), audio et sous-titres. Elle n'existe qu'à la
+ * demande (D13) et n'est composée que visible : un contrôle masqué n'existe plus, donc ne garde ni le focus ni OK.
  * Les icônes de transport et la barre de progression ne sont jamais retournées en RTL (convention média).
+ *
+ * [focus] porte les demandeurs de focus (le focus initial est placé par le lecteur) ; [onControlFocused] mémorise le
+ * dernier contrôle focalisé, pour que le focus y revienne après la fermeture d'un panneau.
  */
 @Composable
 fun ControlsBar(
     title: String,
     subtitle: String?,
-    isLive: Boolean,
     playing: Boolean,
     positionMs: Long,
     durationMs: Long,
@@ -83,7 +96,8 @@ fun ControlsBar(
     onSkipForward: () -> Unit,
     onAudioSubtitles: () -> Unit,
     onSeekKey: (direction: Int, repeatCount: Int) -> Unit,
-    playPauseFocus: FocusRequester,
+    focus: ControlsFocus,
+    onControlFocused: (BarControl) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -93,61 +107,62 @@ fun ControlsBar(
             .padding(start = 48.dp, end = 48.dp, top = 56.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column {
-            Text(
-                title,
-                style = MaterialTheme.typography.headlineSmall,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), maxLines = 1)
-            }
-        }
+        BarTitle(title, subtitle)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            if (!isLive) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(formatDuration(positionMs), style = MaterialTheme.typography.labelLarge, color = Color.White)
-                    SeekBar(
-                        fraction = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f,
-                        description = stringResource(
-                            R.string.player_progress_description,
-                            formatDuration(positionMs),
-                            if (durationMs > 0) formatDuration(durationMs) else "--:--",
-                        ),
-                        onSeekKey = onSeekKey,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        if (durationMs > 0) "−" + formatDuration((durationMs - positionMs).coerceAtLeast(0L)) else "--:--",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White.copy(alpha = 0.75f),
-                    )
-                }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(formatDuration(positionMs), style = MaterialTheme.typography.labelLarge, color = Color.White)
+                SeekBar(
+                    fraction = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f,
+                    description = stringResource(
+                        R.string.player_progress_description,
+                        formatDuration(positionMs),
+                        if (durationMs > 0) formatDuration(durationMs) else "--:--",
+                    ),
+                    onSeekKey = onSeekKey,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    if (durationMs > 0) "−" + formatDuration((durationMs - positionMs).coerceAtLeast(0L)) else "--:--",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White.copy(alpha = 0.75f),
+                )
             }
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!isLive) {
-                    ControlButton(onClick = onSkipBack, label = stringResource(R.string.player_skip_back_label, skipBackSeconds)) {
-                        Icon(painterResource(R.drawable.ic_tayef_rewind), contentDescription = stringResource(R.string.player_rewind))
-                    }
+                ControlButton(
+                    control = BarControl.SKIP_BACK,
+                    focus = focus,
+                    onFocused = onControlFocused,
+                    onClick = onSkipBack,
+                    label = stringResource(R.string.player_skip_back_label, skipBackSeconds),
+                ) {
+                    Icon(painterResource(R.drawable.ic_tayef_rewind), contentDescription = stringResource(R.string.player_rewind))
                 }
-                ControlButton(onClick = onPlayPause, modifier = Modifier.focusRequester(playPauseFocus)) {
+                ControlButton(control = BarControl.PLAY_PAUSE, focus = focus, onFocused = onControlFocused, onClick = onPlayPause) {
                     Icon(
                         painterResource(if (playing) R.drawable.ic_tayef_pause else R.drawable.ic_tayef_play),
                         contentDescription = stringResource(if (playing) R.string.player_pause else R.string.player_play),
                     )
                 }
-                if (!isLive) {
-                    ControlButton(onClick = onSkipForward, label = stringResource(R.string.player_skip_forward_label, skipForwardSeconds)) {
-                        Icon(painterResource(R.drawable.ic_tayef_forward), contentDescription = stringResource(R.string.player_forward))
-                    }
+                ControlButton(
+                    control = BarControl.SKIP_FORWARD,
+                    focus = focus,
+                    onFocused = onControlFocused,
+                    onClick = onSkipForward,
+                    label = stringResource(R.string.player_skip_forward_label, skipForwardSeconds),
+                ) {
+                    Icon(painterResource(R.drawable.ic_tayef_forward), contentDescription = stringResource(R.string.player_forward))
                 }
-                ControlButton(onClick = onAudioSubtitles, label = stringResource(R.string.player_audio_subtitles)) {
+                ControlButton(
+                    control = BarControl.AUDIO_SUBTITLES,
+                    focus = focus,
+                    onFocused = onControlFocused,
+                    onClick = onAudioSubtitles,
+                    label = stringResource(R.string.player_audio_subtitles),
+                ) {
                     Icon(painterResource(R.drawable.ic_tayef_audio), contentDescription = null)
                 }
             }
@@ -155,14 +170,63 @@ fun ControlsBar(
     }
 }
 
+/**
+ * Bannière du direct : numéro et nom de la chaîne, rappel des deux gestes. Informative seulement : ni bouton ni élément
+ * focalisable (pas de lecture/pause/arrêt en direct), donc OK ouvre toujours la liste des chaînes.
+ */
+@Composable
+fun LiveBanner(title: String, subtitle: String?, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))))
+            .padding(start = 48.dp, end = 48.dp, top = 56.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        BarTitle(title, subtitle)
+        Text(
+            stringResource(R.string.player_live_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White.copy(alpha = 0.75f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun BarTitle(title: String, subtitle: String?) {
+    Column {
+        Text(
+            title,
+            style = MaterialTheme.typography.headlineSmall,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (subtitle != null) {
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), maxLines = 1)
+        }
+    }
+}
+
 @Composable
 private fun ControlButton(
+    control: BarControl,
+    focus: ControlsFocus,
+    onFocused: (BarControl) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     label: String? = null,
     icon: @Composable () -> Unit,
 ) {
-    Button(onClick = onClick, colors = marqueeButtonColors(), modifier = modifier) {
+    Button(
+        onClick = onClick,
+        colors = marqueeButtonColors(),
+        modifier = modifier
+            .focusRequester(focus.requester(control))
+            .onFocusChanged { if (it.hasFocus) onFocused(control) },
+    ) {
         icon()
         if (label != null) {
             Spacer(Modifier.size(8.dp))
@@ -276,10 +340,7 @@ fun PlayerErrorPanel(
     modifier: Modifier = Modifier,
 ) {
     val retryFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        runCatching { retryFocus.requestFocus() }
-    }
+    LaunchedEffect(Unit) { retryFocus.requestFocusWhenReady() }
     val message = stringResource(
         when (kind) {
             PlayerErrorKind.NETWORK -> R.string.player_error_network
@@ -327,10 +388,7 @@ fun NextEpisodeCard(
     modifier: Modifier = Modifier,
 ) {
     val playFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        runCatching { playFocus.requestFocus() }
-    }
+    LaunchedEffect(Unit) { playFocus.requestFocusWhenReady() }
     Column(
         modifier
             .widthIn(max = 420.dp)

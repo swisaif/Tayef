@@ -218,17 +218,22 @@ class StartupScenarioTest {
     }
 
     @Test
-    fun `no network at startup still opens the app after the intro, never a loading screen`() = runTest {
+    fun `no network at startup with the local cache still opens the app after the intro, never a loading screen`() = runTest {
         val manager = manager()
-        open(manager)
+        coordinator.onActivityCreated(recreated = false)
+        val decision = manager.startup(SOURCE, activityRecreated = false)
         val sync = CatalogSync(syncScope(), { throw IOException("hors ligne (simulé)") }, clock)
-        sync.request(RefreshReason.COLD_START)
+        // Le cache d'une actualisation précédente est présent : les données utiles existent, hors ligne.
+        val preparation = StartupPreparation(syncScope(), sync, coordinator, { true })
+        preparation.start(decision, lastSection = null, reason = RefreshReason.COLD_START)
+        coordinator.onStartupDecided(decision, soundEnabled = true)
         advanceUntilIdle()
 
         coordinator.startPlayback()
         coordinator.finishIntro()
 
-        assertEquals("on n'attend pas le catalogue", StartupPhase.Ready, phase)
+        assertEquals("on n'attend pas le réseau quand le cache suffit", StartupPhase.Ready, phase)
+        assertEquals(SyncFailure.NETWORK, sync.state.value.failure)
     }
 
     @Test

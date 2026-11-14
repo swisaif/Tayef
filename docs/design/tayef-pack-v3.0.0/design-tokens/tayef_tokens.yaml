@@ -1,0 +1,20 @@
+name: Tayef / طيف
+package: fr.swisaif.tayef
+version: 3.0.0
+colors:
+  background: "#090F1D"
+  surface: "#172238"
+  surfaceRaised: "#202E49"
+  textPrimary: "#F4F7FB"
+  textSecondary: "#B8C4D6"
+  textMuted: "#93A4BC"
+  accent: "#37E2CF"
+  accentSecondary: "#9580FF"
+focus:
+  strokeDp: 3
+  scale: 1.055
+  durationMs: 140
+layout:
+  safeHorizontalDp: 64
+  safeVerticalDp: 40
+  gridDp: 8

@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -26,6 +27,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -41,10 +43,12 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import fr.swisaif.tayef.R
 import fr.swisaif.tayef.data.AppContainer
+import fr.swisaif.tayef.data.DevSource
 import fr.swisaif.tayef.data.SessionStore
 import fr.swisaif.tayef.data.XtreamRepository
 import fr.swisaif.tayef.data.attempt
 import fr.swisaif.tayef.data.toUserMessage
+import fr.swisaif.tayef.debug.DevSourcePrefill
 import fr.swisaif.tayef.ui.common.InitialFocus
 import fr.swisaif.tayef.ui.common.Spinner
 import fr.swisaif.tayef.ui.common.TvTextField
@@ -58,6 +62,8 @@ import kotlinx.coroutines.launch
 class LoginViewModel(
     private val repository: XtreamRepository,
     private val session: SessionStore,
+    /** Source de test locale (build debug seulement, `null` en release ou sans fichier) : lue une seule fois, jamais enregistrée. */
+    private val devPrefill: suspend () -> DevSource? = { null },
 ) : ViewModel() {
 
     data class UiState(
@@ -67,10 +73,29 @@ class LoginViewModel(
         val loading: Boolean = false,
         val error: String? = null,
         val success: Boolean = false,
+        /** Vrai quand les trois champs ont été pré-remplis par la source de test : le focus va au bouton « Se connecter ». */
+        val prefilled: Boolean = false,
     )
 
     private val _state = MutableStateFlow(UiState())
     val state = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val dev = attempt { devPrefill() }.getOrNull() ?: return@launch
+            // Seuls les champs encore vides sont remplis : une saisie de l'utilisateur n'est jamais écrasée. Aucune connexion,
+            // aucune sauvegarde, aucun journal : l'utilisateur appuie lui-même sur « Se connecter ».
+            _state.update { s ->
+                val allEmpty = s.server.isEmpty() && s.username.isEmpty() && s.password.isEmpty()
+                s.copy(
+                    server = s.server.ifEmpty { dev.server },
+                    username = s.username.ifEmpty { dev.username },
+                    password = s.password.ifEmpty { dev.password },
+                    prefilled = allEmpty,
+                )
+            }
+        }
+    }
 
     fun onServerChange(value: String) = _state.update { it.copy(server = value, error = null) }
     fun onUsernameChange(value: String) = _state.update { it.copy(username = value, error = null) }
@@ -98,13 +123,24 @@ class LoginViewModel(
 
 @Composable
 fun LoginScreen(container: AppContainer, onLoggedIn: () -> Unit) {
-    val vm: LoginViewModel = viewModel { LoginViewModel(container.repository, container.session) }
+    val appContext = LocalContext.current.applicationContext
+    val vm: LoginViewModel = viewModel {
+        LoginViewModel(container.repository, container.session, devPrefill = { DevSourcePrefill.load(appContext) })
+    }
     val state by vm.state.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     val serverFocus = remember { FocusRequester() }
+    val connectFocus = remember { FocusRequester() }
 
     LaunchedEffect(state.success) { if (state.success) onLoggedIn() }
     InitialFocus(true, serverFocus)
+    // Source de test pré-remplie (debug) : le focus va directement au bouton, il ne reste qu'à appuyer sur OK.
+    LaunchedEffect(state.prefilled) {
+        if (state.prefilled) {
+            withFrameNanos { }
+            runCatching { connectFocus.requestFocus() }
+        }
+    }
 
     Box(
         Modifier
@@ -163,7 +199,7 @@ fun LoginScreen(container: AppContainer, onLoggedIn: () -> Unit) {
                     onClick = vm::login,
                     enabled = !state.loading,
                     colors = marqueeButtonColors(),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(connectFocus),
                 ) {
                     if (state.loading) {
                         Spinner(diameter = 20.dp, color = AppColors.Text)

@@ -3,6 +3,12 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!--
+        Watch Next (accueil système Android TV) : écriture des cartes « Continuer à regarder » de ce paquet uniquement.
+        Sans cette permission (ou sans Android TV), la publication est simplement désactivée : Tayef fonctionne à l'identique.
+    -->
+    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
+
     <uses-feature
         android:name="android.software.leanback"
         android:required="false" />
@@ -22,15 +28,32 @@
         android:theme="@style/Theme.Tayef"
         android:usesCleartextTraffic="true">
 
+        <!--
+            singleTask : une carte Watch Next touchée alors que Tayef est déjà ouvert arrive dans onNewIntent, jamais dans un
+            second exemplaire de l'activité (donc jamais deux lecteurs).
+        -->
         <activity
             android:name=".MainActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize"
             android:exported="true"
+            android:launchMode="singleTask"
             android:screenOrientation="landscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+            <!--
+                Lien de reprise de l'accueil système : tayef://resume/<jeton opaque>. Le jeton est vérifié à l'entrée
+                (forme exacte, correspondance locale connue) ; aucune URL de lecture n'est jamais acceptée.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="resume"
+                    android:scheme="tayef" />
             </intent-filter>
         </activity>
     </application>

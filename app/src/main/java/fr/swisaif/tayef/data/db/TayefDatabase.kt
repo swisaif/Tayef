@@ -1,0 +1,36 @@
+package fr.swisaif.tayef.data.db
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+
+/**
+ * Base locale Tayef (Room / SQLite, journal WAL) : catalogue (catégories, éléments, index plein texte FTS4) et état des
+ * actualisations. Aucune donnée utilisateur (favoris, progression, préférences, source) : elles vivent dans leurs propres
+ * stockages et ne sont jamais touchées par une migration ni une actualisation du catalogue.
+ *
+ * Versions : 1 = catalogue ; 2 = index d'ordre, variantes LIVE et plein texte FTS4 ([TayefMigrations.MIGRATION_1_2]).
+ * Le schéma est exporté dans `app/schemas` ; toute évolution passe par une migration explicite et testée, jamais par une
+ * migration destructive (`fallbackToDestructiveMigration` est volontairement absent).
+ */
+@Database(
+    entities = [CategoryEntity::class, ItemEntity::class, ItemFtsEntity::class, SyncStateEntity::class],
+    version = 2,
+    exportSchema = true,
+)
+abstract class TayefDatabase : RoomDatabase() {
+
+    abstract fun catalogDao(): CatalogDao
+
+    companion object {
+        const val FILE_NAME = "tayef.db"
+
+        fun open(context: Context): TayefDatabase =
+            Room.databaseBuilder(context.applicationContext, TayefDatabase::class.java, FILE_NAME)
+                .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+                .addMigrations(*TayefMigrations.ALL)
+                .build()
+    }
+}
+

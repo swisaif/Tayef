@@ -40,3 +40,10 @@ Exemples français, arabes, mixtes et légèrement fautifs (ex. `matrx` → *Mat
 ## Condition de sortie
 
 Gate 8 et partie « sous-titrés arabe » de la gate 7 : correspondances exactes, préfixes, fragments et fautes simples prouvées en FR et en AR, résultats pendant la frappe. Gate 13 (partie catalogue) : ordre LIVE et tri « ajouts récents » prouvés par tests.
+
+## Acquis de la tranche 19 (D22, ADR-19-02 à 19-05) — ne pas refaire
+
+- **Recherche** : index plein texte **FTS4** (`item_fts`, `RoomCatalogStore`, `CatalogSql`) ; un préfixe FTS par mot, paramètre lié, mots réduits aux lettres et chiffres en minuscules (jamais d'opérateur FTS) ; pertinence SQL (titre égal, titre commençant par la requête, reste) ; fautes de frappe : `FuzzyMatcher` sur **au plus 300 candidats** (`CatalogStore.candidates`) ; debounce 250 ms, saisies identiques ignorées, recherche obsolète annulée ; périmètre « groupe courant » ou « tout le catalogue » (`SearchScope`). Aucun `LIKE '%…%'` comme stratégie principale ; aucune recherche distante (l'API Xtream n'en a pas).
+- **Groupes et filtres** : `domain/catalog/CatalogGroupRules` + `CatalogLayoutBuilder` (noms de catégories, jetons entiers normalisés, `NameMatcher`) ; Films = Aflem 3arabi + Autres (`AllExcept`) ; Séries = un groupe, filtres Langue ≠ Plateforme ; Direct = 7 groupes, chaînes tunisiennes d'abord (`priorityCategoryIds`) ; aucun filtre « année » ni « qualité » ; aucun contenu perdu. Étendre les motifs dans la table, jamais dans l'UI ; toute nouvelle règle a ses tests sur **catégories fictives**.
+- **Variantes LIVE** : `ChannelVariants` (qualificatifs d'une liste fermée, même catégorie, noms identiques sinon rien) ; entrée principale + « N versions ».
+- **Pagination** : `CatalogPagingSource` (Paging 3, 40 / 80 / 10, emplacements sauf recherche texte).

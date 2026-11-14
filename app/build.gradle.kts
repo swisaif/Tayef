@@ -3,6 +3,13 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
+}
+
+// Room : le schéma est exporté dans le dépôt (app/schemas) pour écrire et tester les migrations.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+    arg("room.incremental", "true")
 }
 
 android {
@@ -21,6 +28,18 @@ android {
         release {
             isMinifyEnabled = false
             // Signé avec la clé debug pour pouvoir l'installer directement sur ta TV.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        // Version optimisée pour **mesurer les performances finales** sur la TV (R8 : code et ressources réduits, aucun
+        // outil de débogage). Même signature, mêmes sources que « release » ; ses règles sont dans proguard-rules.pro. Les
+        // tests unitaires ne sont exécutés que sur « debug » (voir androidComponents plus bas). Non validée sur appareil
+        // tant qu'elle n'a pas été installée : `release` reste la version de référence.
+        create("optimized") {
+            initWith(getByName("release"))
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
         }
     }
@@ -50,6 +69,27 @@ android {
         checkReleaseBuilds = false
         abortOnError = false
     }
+
+    testOptions {
+        // Robolectric : les tests Room (SQLite réel) s'exécutent sur la JVM, sans appareil.
+        unitTests.isIncludeAndroidResources = true
+    }
+
+    // Les schémas exportés (app/schemas) servent d'« assets » aux tests de migration Room (MigrationTestHelper sous
+    // Robolectric lit les assets de la variante debug ; ils n'entrent jamais dans l'APK release).
+    sourceSets {
+        getByName("debug").assets.srcDir("$projectDir/schemas")
+        // « optimized » reprend les sources de « release » (pré-remplissage de développement absent).
+        getByName("optimized").java.srcDir("src/release/java")
+    }
+}
+
+// Tests et instrumentation : uniquement sur « debug » (un seul jeu de tests, pas de doublon pour la variante optimisée).
+androidComponents {
+    beforeVariants(selector().withBuildType("optimized")) { variant ->
+        variant.enableUnitTest = false
+        variant.enableAndroidTest = false
+    }
 }
 
 dependencies {
@@ -77,6 +117,25 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.datastore.preferences)
 
+    // Watch Next (accueil système Android TV) : WatchNextProgram, TvContractCompat.
+    implementation(libs.androidx.tvprovider)
+
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+
+    // Pagination : listes du catalogue par pages (PagingSource sur l'index local), jamais chargées en entier.
+    implementation(libs.androidx.paging.runtime)
+    implementation(libs.androidx.paging.compose)
+
     testImplementation(libs.junit)
+    testImplementation(libs.androidx.room.testing)
+    testImplementation(libs.androidx.paging.testing)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    // Tests d'interface Compose exécutés sur la JVM avec Robolectric (focus, touches de télécommande), sans appareil.
+    // Versions : celles de la BOM Compose. ui-test-manifest déclare l'activité de test dans le manifeste de debug.
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
 }

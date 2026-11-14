@@ -1,0 +1,129 @@
+package fr.swisaif.tayef.data.db
+
+import androidx.sqlite.db.SimpleSQLiteQuery
+import fr.swisaif.tayef.data.CatalogQuery
+import fr.swisaif.tayef.data.CategoryScope
+import fr.swisaif.tayef.data.ItemOrder
+import java.util.Locale
+
+/**
+ * Construit les requêtes SQL de lecture du catalogue ([CatalogQuery]). Toutes les valeurs passent en **paramètres liés**
+ * (`?`) : aucune concaténation de texte saisi ou de donnée du serveur dans le SQL, sauf au-delà de [MAX_BOUND_IDS]
+ * identifiants (limite de variables de SQLite sur les anciens Android), où ils sont écrits en littéraux correctement
+ * échappés (apostrophes doublées : SQLite n'a pas d'autre séquence d'échappement).
+ *
+ * Plein texte : le texte normalisé est découpé en mots, chacun devient un préfixe FTS4 (`mot*`), tous obligatoires. Un mot
+ * ne contient jamais que des lettres et des chiffres (garanti ici, pas seulement par la normalisation) : aucun opérateur
+ * FTS (`"`, `*` isolé, `-`, `:`, `(`, `)`, `^`) ne peut être injecté.
+ */
+internal object CatalogSql {
+
+    /** Variables liées maximum par requête (SQLite d'Android 7 : 999 au total). */
+    const val MAX_BOUND_IDS = 800
+
+    /**
+     * Mots de la requête, sans autre caractère que lettres et chiffres, en minuscules (les opérateurs FTS `OR`, `AND`,
+     * `NOT`, `NEAR` ne sont reconnus qu'en majuscules : un mot saisi n'en est jamais un) ; au plus [MAX_TOKENS].
+     */
+    fun tokens(normalizedText: String): List<String> =
+        normalizedText.split(' ')
+            .map { word -> word.filter { it.isLetterOrDigit() }.lowercase(Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .take(MAX_TOKENS)
+
+    /** Expression `MATCH` FTS4 : préfixes de tous les mots, ou `null` s'il n'y en a aucun. */
+    fun matchExpression(normalizedText: String): String? =
+        tokens(normalizedText).takeIf { it.isNotEmpty() }?.joinToString(" ") { "$it*" }
+
+    fun select(query: CatalogQuery, limit: Int, offset: Int): SimpleSQLiteQuery {
+        val args = ArrayList<Any>()
+        val tokens = tokens(query.text)
+        val from = from(tokens.isNotEmpty())
+        val where = where(query, tokens, args)
+        val order = StringBuilder(" ORDER BY ")
+        if (tokens.isNotEmpty()) {
+            // Pertinence : titre égal, puis titre commençant par la requête, puis le reste ; ensuite l'ordre demandé.
+            val phrase = tokens.joinToString(" ")
+            order.append("CASE WHEN item.normTitle = ? THEN 0 WHEN item.normTitle LIKE ? THEN 1 ELSE 2 END, ")
+            args += phrase
+            args += "$phrase%"
+        }
+        // Catégories prioritaires (ex. chaînes tunisiennes d'abord) : au-delà de la limite de variables, l'ordre normal.
+        if (query.priorityCategoryIds.isNotEmpty() && query.priorityCategoryIds.size <= MAX_BOUND_IDS / 2) {
+            order.append("CASE WHEN item.categoryId IN ").append(idList(query.priorityCategoryIds, args)).append(" THEN 0 ELSE 1 END, ")
+        }
+        order.append(orderBy(query.order))
+        order.append(" LIMIT ? OFFSET ?")
+        args += limit.coerceAtLeast(0)
+        args += offset.coerceAtLeast(0)
+        return SimpleSQLiteQuery("SELECT item.* $from$where$order", args.toTypedArray())
+    }
+
+    fun count(query: CatalogQuery): SimpleSQLiteQuery {
+        val args = ArrayList<Any>()
+        val tokens = tokens(query.text)
+        val from = from(tokens.isNotEmpty())
+        val where = where(query, tokens, args)
+        return SimpleSQLiteQuery("SELECT COUNT(*) $from$where", args.toTypedArray())
+    }
+
+    /** Candidats d'une recherche approximative : un seul préfixe, borné par [limit], du plus récent au plus ancien. */
+    fun candidates(sourceId: String, type: String, prefix: String, limit: Int): SimpleSQLiteQuery? {
+        val word = prefix.filter { it.isLetterOrDigit() }.lowercase(Locale.ROOT)
+        if (word.length < 2) return null
+        val sql = "SELECT item.* FROM item JOIN item_fts ON item_fts.docid = item.rowid " +
+            "WHERE item_fts MATCH ? AND item.sourceId = ? AND item.type = ? AND item.isPrimary = 1 " +
+            "ORDER BY item.addedAt DESC, item.position ASC LIMIT ?"
+        return SimpleSQLiteQuery(sql, arrayOf("$word*", sourceId, type, limit.coerceAtLeast(0)))
+    }
+
+    private fun from(withText: Boolean) =
+        if (withText) "FROM item JOIN item_fts ON item_fts.docid = item.rowid" else "FROM item"
+
+    private fun where(query: CatalogQuery, tokens: List<String>, args: MutableList<Any>): String {
+        val sql = StringBuilder(" WHERE item.sourceId = ? AND item.type = ?")
+        args += query.sourceId
+        args += query.type.name
+        if (tokens.isNotEmpty()) {
+            sql.append(" AND item_fts MATCH ?")
+            args += tokens.joinToString(" ") { "$it*" }
+        }
+        when (val scope = query.categories) {
+            CategoryScope.All -> Unit
+            is CategoryScope.Only ->
+                if (scope.ids.isEmpty()) sql.append(" AND 0") else sql.append(" AND item.categoryId IN ").append(idList(scope.ids, args))
+            is CategoryScope.AllExcept ->
+                if (scope.ids.isNotEmpty()) {
+                    sql.append(" AND (item.categoryId IS NULL OR item.categoryId NOT IN ").append(idList(scope.ids, args)).append(")")
+                }
+        }
+        query.ids?.let { ids ->
+            if (ids.isEmpty()) sql.append(" AND 0") else sql.append(" AND item.id IN ").append(idList(ids, args))
+        }
+        if (query.collapseVariants) sql.append(" AND item.isPrimary = 1")
+        return sql.toString()
+    }
+
+    private fun idList(ids: Set<String>, args: MutableList<Any>): String =
+        if (ids.size <= MAX_BOUND_IDS) {
+            args.addAll(ids)
+            ids.joinToString(prefix = "(", postfix = ")") { "?" }
+        } else {
+            ids.joinToString(prefix = "(", postfix = ")") { "'" + it.replace("'", "''") + "'" }
+        }
+
+    private fun orderBy(order: ItemOrder): String = when (order) {
+        // Total et stable : `position` est unique par actualisation, `id` départage deux générations mélangées.
+        ItemOrder.RECENT -> "item.addedAt DESC, item.position ASC, item.id ASC"
+        ItemOrder.SOURCE -> "item.position ASC, item.id ASC"
+        ItemOrder.TITLE -> "item.normTitle ASC, item.id ASC"
+    }
+
+    private const val MAX_TOKENS = 8
+}
+
+
+
+
+
+

@@ -29,6 +29,8 @@ class SplashResourcesTest {
     private val splashKeys = listOf(
         "app_name", "app_tagline", "splash_credit", "splash_reload_in_progress", "splash_error_title",
         "splash_error_body", "splash_continue_local", "settings_startup_sound", "settings_full_reload",
+        "startup_waiting_title", "startup_waiting_body", "startup_open_anyway", "startup_error_network",
+        "startup_error_auth",
         "retry", "common_on", "common_off",
     )
 

@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -37,6 +40,7 @@ import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import fr.swisaif.tayef.R
+import fr.swisaif.tayef.domain.refresh.SyncFailure
 import fr.swisaif.tayef.domain.splash.SplashReason
 import fr.swisaif.tayef.domain.splash.SplashTimeline
 import fr.swisaif.tayef.domain.splash.StartupCoordinator
@@ -47,7 +51,7 @@ import fr.swisaif.tayef.ui.theme.AppColors
 import fr.swisaif.tayef.ui.theme.marqueeButtonColors
 import kotlinx.coroutines.delay
 
-private enum class HostScreen { BLANK, INTRO, INIT_ERROR, APP }
+private enum class HostScreen { BLANK, SPLASH, STATUS, INIT_ERROR, APP }
 
 /** Un fond seul pendant l'initialisation locale ; l'indicateur n'apparaît que si elle traîne. */
 private const val DECIDING_SPINNER_DELAY_MS = 800L
@@ -55,7 +59,10 @@ private const val DECIDING_SPINNER_DELAY_MS = 800L
 /**
  * Hôte de démarrage :
  * - initialisation locale : fond bleu nuit seul (identique au splash système, sans second écran) ;
- * - nouveau démarrage : introduction plein cadre, puis fondu doux vers l'application ;
+ * - nouveau démarrage : introduction plein cadre (≈ 2 s), puis fondu doux vers l'application dès que les données utiles
+ *   sont prêtes ; sinon le logo reste fixe avec un indicateur discret, au plus [SplashTimeline.PREPARATION_WINDOW_MS]
+ *   depuis le début de l'introduction ; au-delà, écran de chargement sobre (Ouvrir quand même), ou erreur avec Réessayer
+ *   si la synchronisation a échoué sans aucune donnée exploitable ;
  * - restauration, retour d'arrière-plan, actualisation automatique : l'application s'ouvre directement ;
  * - rechargement complet : fenêtre modale au-dessus de l'application (son contexte, son focus et sa navigation ne sont
  *   pas touchés) : introduction, puis indicateur sobre, puis erreur avec Réessayer.
@@ -64,24 +71,37 @@ private const val DECIDING_SPINNER_DELAY_MS = 800L
 fun StartupHost(
     coordinator: StartupCoordinator,
     onRetryInit: () -> Unit,
+    onRetryData: () -> Unit,
     onRetryReload: () -> Unit,
     appContent: @Composable () -> Unit,
 ) {
     val phase by coordinator.phase.collectAsStateWithLifecycle()
     val screen = when (val current = phase) {
         StartupPhase.Deciding -> HostScreen.BLANK
-        is StartupPhase.Intro -> if (current.reason == SplashReason.COLD_START) HostScreen.INTRO else HostScreen.APP
+        is StartupPhase.Intro -> if (current.reason == SplashReason.COLD_START) HostScreen.SPLASH else HostScreen.APP
+        StartupPhase.Preparing -> HostScreen.SPLASH
+        StartupPhase.WaitingForData, is StartupPhase.DataUnavailable -> HostScreen.STATUS
         is StartupPhase.Error -> if (current.reason == SplashReason.COLD_START) HostScreen.INIT_ERROR else HostScreen.APP
         is StartupPhase.Loading, StartupPhase.Ready -> HostScreen.APP
     }
 
+    // Fin de la fenêtre de préparation : une simple attente suspendue (jamais un blocage, jamais un délai avant les
+    // requêtes : elles sont déjà parties), qui ne fait que rendre la main à l'écran de chargement sobre.
+    LaunchedEffect(phase) {
+        while (coordinator.phase.value == StartupPhase.Preparing) {
+            delay(coordinator.preparationRemainingMs().coerceAtLeast(1L))
+            coordinator.onPreparationWindowElapsed()
+        }
+    }
+
     Box(Modifier.fillMaxSize().background(AppColors.Night)) {
-        // Fondu doux seulement de l'introduction vers l'application : ni au début de l'introduction (le reflet reste
-        // calé sur le son), ni à l'ouverture directe après une restauration.
+        // Fondu doux entre les écrans de démarrage (introduction, chargement sobre) et vers l'application : jamais au début
+        // de l'introduction (le reflet reste calé sur le son), ni à l'ouverture directe après une restauration.
         AnimatedContent(
             targetState = screen,
             transitionSpec = {
-                if (initialState == HostScreen.INTRO && targetState == HostScreen.APP) {
+                val fromStartup = initialState == HostScreen.SPLASH || initialState == HostScreen.STATUS
+                if (fromStartup) {
                     fadeIn(tween(SplashTimeline.HANDOFF_MS)) togetherWith fadeOut(tween(SplashTimeline.HANDOFF_MS))
                 } else {
                     EnterTransition.None togetherWith ExitTransition.None
@@ -91,9 +111,13 @@ fun StartupHost(
         ) { current ->
             when (current) {
                 HostScreen.BLANK -> DelayedSpinner()
-                HostScreen.INTRO -> {
+                HostScreen.SPLASH -> {
                     BackHandler { coordinator.requestSkip() }
-                    SplashIntro(coordinator)
+                    SplashIntro(coordinator, showProgress = phase == StartupPhase.Preparing)
+                }
+                HostScreen.STATUS -> {
+                    BackHandler { coordinator.openAnyway() }
+                    StartupStatus(phase, onRetry = onRetryData, onOpen = { coordinator.openAnyway() })
                 }
                 HostScreen.INIT_ERROR -> InitError(onRetryInit)
                 HostScreen.APP -> appContent()
@@ -102,6 +126,67 @@ fun StartupHost(
         ReloadOverlay(phase, coordinator, onRetryReload)
     }
 }
+
+/**
+ * Écran de chargement sobre du démarrage, quand aucune donnée n'est exploitable :
+ * - chargement encore en cours : logo fixe, message et indicateur ; « Ouvrir quand même » (focus initial) ne bloque
+ *   jamais l'utilisateur, la synchronisation continue en arrière-plan ;
+ * - échec (réseau absent, source injoignable ou refusée) : message distinct, « Réessayer » (focus initial) et « Ouvrir
+ *   quand même ». La source et le cache ne sont jamais supprimés.
+ */
+@Composable
+private fun StartupStatus(phase: StartupPhase, onRetry: () -> Unit, onOpen: () -> Unit) {
+    val failure = (phase as? StartupPhase.DataUnavailable)?.failure
+    val isError = phase is StartupPhase.DataUnavailable
+    val primaryFocus = remember(isError) { FocusRequester() }
+    LaunchedEffect(isError) {
+        withFrameNanos { }
+        runCatching { primaryFocus.requestFocus() }
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.widthIn(max = 560.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Image(painterResource(R.drawable.ic_tayef_logo), contentDescription = null, modifier = Modifier.size(96.dp))
+            Text(
+                stringResource(if (isError) R.string.splash_error_title else R.string.startup_waiting_title),
+                style = MaterialTheme.typography.headlineSmall,
+                color = AppColors.Text,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                stringResource(
+                    when {
+                        !isError -> R.string.startup_waiting_body
+                        failure == SyncFailure.AUTH -> R.string.startup_error_auth
+                        else -> R.string.startup_error_network
+                    },
+                ),
+                style = MaterialTheme.typography.bodyLarge,
+                color = AppColors.TextMuted,
+                textAlign = TextAlign.Center,
+            )
+            if (isError) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Button(onClick = onRetry, colors = marqueeButtonColors(), modifier = Modifier.focusRequester(primaryFocus)) {
+                        Text(stringResource(R.string.retry))
+                    }
+                    Button(onClick = onOpen, colors = marqueeButtonColors()) {
+                        Text(stringResource(R.string.startup_open_anyway))
+                    }
+                }
+            } else {
+                Spinner(diameter = 28.dp, color = AppColors.TextMuted)
+                Button(onClick = onOpen, colors = marqueeButtonColors(), modifier = Modifier.focusRequester(primaryFocus)) {
+                    Text(stringResource(R.string.startup_open_anyway))
+                }
+            }
+        }
+    }
+}
+
 
 @Composable
 private fun ReloadOverlay(phase: StartupPhase, coordinator: StartupCoordinator, onRetry: () -> Unit) {
@@ -149,7 +234,12 @@ private fun ReloadOverlay(phase: StartupPhase, coordinator: StartupCoordinator, 
                 }
             }
         }
-        StartupPhase.Deciding, StartupPhase.Ready -> Unit
+        StartupPhase.Deciding,
+        StartupPhase.Ready,
+        StartupPhase.Preparing,
+        StartupPhase.WaitingForData,
+        is StartupPhase.DataUnavailable,
+        -> Unit
     }
 }
 

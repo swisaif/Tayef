@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="tayef_safe_horizontal">64dp</dimen>
+    <dimen name="tayef_safe_vertical">40dp</dimen>
+    <dimen name="tayef_focus_stroke">3dp</dimen>
+    <dimen name="tayef_radius_small">8dp</dimen>
+    <dimen name="tayef_radius_medium">14dp</dimen>
+    <dimen name="tayef_radius_large">20dp</dimen>
+    <dimen name="tayef_space_1">4dp</dimen>
+    <dimen name="tayef_space_2">8dp</dimen>
+    <dimen name="tayef_space_3">12dp</dimen>
+    <dimen name="tayef_space_4">16dp</dimen>
+    <dimen name="tayef_space_6">24dp</dimen>
+    <dimen name="tayef_space_8">32dp</dimen>
+    <dimen name="tayef_space_10">40dp</dimen>
+    <dimen name="tayef_space_12">48dp</dimen>
+    <dimen name="tayef_space_16">64dp</dimen>
+    <dimen name="tayef_text_display">46sp</dimen>
+    <dimen name="tayef_text_headline">32sp</dimen>
+    <dimen name="tayef_text_title">24sp</dimen>
+    <dimen name="tayef_text_body">20sp</dimen>
+    <dimen name="tayef_text_label">18sp</dimen>
+</resources>

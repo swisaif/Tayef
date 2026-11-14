@@ -1,0 +1,93 @@
+{
+  "meta": {
+    "name": "Tayef / طيف",
+    "package": "fr.swisaif.tayef",
+    "version": "3.0.0",
+    "target": "Android TV 1080p, 10-foot UI"
+  },
+  "color": {
+    "midnight": "#090F1D",
+    "midnight_2": "#0D1628",
+    "surface": "#172238",
+    "surface_2": "#202E49",
+    "text_primary": "#F4F7FB",
+    "text_secondary": "#B8C4D6",
+    "text_muted": "#93A4BC",
+    "turquoise": "#37E2CF",
+    "turquoise_soft": "#8AF5E9",
+    "violet": "#9580FF",
+    "violet_deep": "#6C4DFF",
+    "success": "#5BE7A9",
+    "warning": "#FFC766",
+    "danger": "#FF6B7A",
+    "scrim": "#B3090F1D"
+  },
+  "type": {
+    "latinPreferred": "Inter",
+    "arabicPreferred": "Noto Sans Arabic",
+    "runtimeFallback": "sans-serif",
+    "display": {
+      "sizeSp": 46,
+      "weight": 600,
+      "lineHeightSp": 54
+    },
+    "headline": {
+      "sizeSp": 32,
+      "weight": 600,
+      "lineHeightSp": 40
+    },
+    "title": {
+      "sizeSp": 24,
+      "weight": 600,
+      "lineHeightSp": 32
+    },
+    "body": {
+      "sizeSp": 20,
+      "weight": 400,
+      "lineHeightSp": 28
+    },
+    "label": {
+      "sizeSp": 18,
+      "weight": 500,
+      "lineHeightSp": 24
+    }
+  },
+  "spaceDp": [
+    4,
+    8,
+    12,
+    16,
+    24,
+    32,
+    40,
+    48,
+    64,
+    80
+  ],
+  "radiusDp": {
+    "small": 8,
+    "medium": 14,
+    "large": 20,
+    "pill": 999
+  },
+  "focus": {
+    "strokeDp": 3,
+    "scale": 1.055,
+    "glowAlpha": 0.24,
+    "durationMs": 140
+  },
+  "safeAreaDp": {
+    "horizontal": 64,
+    "vertical": 40
+  },
+  "poster": {
+    "ratio": "2:3",
+    "widthDp": 180,
+    "heightDp": 270
+  },
+  "landscapeCard": {
+    "ratio": "16:9",
+    "widthDp": 320,
+    "heightDp": 180
+  }
+}

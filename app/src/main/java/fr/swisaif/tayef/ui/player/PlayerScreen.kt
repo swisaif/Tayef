@@ -4,9 +4,9 @@ import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -24,18 +24,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -73,17 +69,14 @@ import fr.swisaif.tayef.domain.player.BackOutcome
 import fr.swisaif.tayef.domain.player.ChannelEntry
 import fr.swisaif.tayef.domain.player.ChannelEntryState
 import fr.swisaif.tayef.domain.player.ControlsReducer
-import fr.swisaif.tayef.domain.player.ControlsState
 import fr.swisaif.tayef.domain.player.PlayerControlsPolicy
 import fr.swisaif.tayef.domain.player.PlayerErrorClassifier
 import fr.swisaif.tayef.domain.player.PlayerErrorKind
-import fr.swisaif.tayef.domain.player.PlayerKeyPolicy
 import fr.swisaif.tayef.domain.player.PlayerPrefs
 import fr.swisaif.tayef.domain.player.QualityLabels
 import fr.swisaif.tayef.domain.player.QualityLevel
 import fr.swisaif.tayef.domain.player.QualityPolicy
 import fr.swisaif.tayef.domain.player.RemoteAction
-import fr.swisaif.tayef.domain.player.RemoteKey
 import fr.swisaif.tayef.domain.player.SleepTimer
 import fr.swisaif.tayef.domain.player.SubtitleEdge
 import fr.swisaif.tayef.domain.player.SubtitleMode
@@ -121,9 +114,16 @@ private const val SEEK_SETTLE_MS = 1_500L
  * puis « Autres réglages ». La progression est enregistrée pendant la lecture, à la pause, à la sortie et en arrière-plan
  * (D14). Aucune lecture automatique au retour au premier plan.
  *
- * Film et épisode : ◀ ▶ sauts, OK lecture/pause ; Direct : OK ouvre la liste des chaînes, ▲ ▼ ou CH+ CH− zappent,
- * ◀ ouvre aussi la liste, ▶ affiche la barre, 0–9 saisit un numéro (table : [PlayerKeyPolicy]).
- * Menu (si la télécommande en a une) ouvre « Audio et sous-titres » ; Home n'est jamais intercepté.
+ * Film et épisode : OK affiche la barre (le focus va sur lecture/pause), ◀ ▶ sauts, ▲ ▼ affichent la barre ; barre visible,
+ * OK active le contrôle qui a le focus. Direct : aucun bouton, OK ouvre toujours la liste des chaînes, ▲ ▼ ou CH+ CH−
+ * zappent, ◀ ouvre aussi la liste, ▶ affiche la bannière puis ouvre « Audio et sous-titres », 0–9 saisit un numéro
+ * (table : [PlayerKeyPolicy] ; routage et priorité : [PlayerKeyRouter]).
+ * Menu (si la télécommande en a une) ouvre « Audio et sous-titres » ; Home et volume ne sont jamais interceptés.
+ *
+ * Priorité des touches : fenêtre modale → panneau ouvert → contrôles visibles → image ([PlayerSurface]). Le routeur est
+ * branché en tête de chaîne (`onPreviewKeyEvent`) : un appui traité absorbe ses répétitions et son relâchement, donc un
+ * même appui n'ouvre pas la liste puis ne sélectionne pas aussitôt une chaîne. Le focus est placé une seule fois par
+ * changement de surface ([PlayerFocus]) : sur l'image, sur le contrôle d'origine, ou par le panneau lui-même.
  * Qualité vidéo : Automatique (adaptation Media3) ou une hauteur choisie, mémorisée et réappliquée à chaque flux.
  */
 @OptIn(UnstableApi::class)
@@ -152,7 +152,7 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
     val currentPrefs by rememberUpdatedState(prefs)
     val records by container.progressByKey.collectAsStateWithLifecycle()
     val policy by container.watchedPolicy.collectAsStateWithLifecycle()
-    val favorites by container.session.favorites.collectAsStateWithLifecycle(initialValue = emptyList())
+    val favorites by container.favoriteKeys.collectAsStateWithLifecycle()
 
     var index by rememberSaveable { mutableIntStateOf(queue.startIndex) }
     var firstLoadDone by rememberSaveable { mutableStateOf(false) }
@@ -182,8 +182,10 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
             .apply { playWhenReady = !restoredAtStart }
     }
 
-    var controls by remember { mutableStateOf(ControlsState()) }
-    var panel by remember { mutableStateOf<PlayerPanel?>(null) }
+    // Barre, panneau ouvert, focus et routage des touches : état partagé avec les tests d'interface.
+    val chrome = remember { PlayerChromeState(isLive) { clock.elapsedMs() } }
+    var controls by chrome::controls
+    var panel by chrome::panel
     var buffering by remember { mutableStateOf(true) }
     var wantsPlay by remember { mutableStateOf(exoPlayer.playWhenReady) }
     var playing by remember { mutableStateOf(false) }
@@ -205,8 +207,8 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
     var scrubToken by remember { mutableIntStateOf(0) }
     var seekToken by remember { mutableIntStateOf(0) }
 
-    val rootFocus = remember { FocusRequester() }
-    val playPauseFocus = remember { FocusRequester() }
+    /** Fenêtre modale du lecteur : erreur de lecture ou carte « Épisode suivant ». */
+    fun modalOpen() = error != null || nextCard != null
 
     fun snapshot() = PlaybackPoint(
         positionMs = exoPlayer.currentPosition.coerceAtLeast(0L),
@@ -219,23 +221,25 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
         toastToken++
     }
 
-    fun showBar() {
-        controls = ControlsReducer.interaction(controls, clock.elapsedMs())
+    /**
+     * Accueil système (Watch Next) : demande de mise à jour **regroupée** aux moments utiles seulement (pause, changement
+     * d'épisode, fin, erreur, arrière-plan, sortie), jamais à chaque seconde. Elle ne bloque pas, ne lève pas et ne
+     * touche pas à la lecture ; la progression locale, écrite juste avant, reste la source de vérité.
+     */
+    fun requestWatchNext() {
+        if (!isLive) container.watchNext.request()
     }
 
-    fun openPanel(target: PlayerPanel) {
-        panel = target
-        controls = ControlsReducer.openPanel(controls, clock.elapsedMs())
-    }
+    fun showBar() = chrome.showBar()
 
-    fun closePanel() {
-        panel = null
-        controls = ControlsReducer.closePanel(controls, clock.elapsedMs())
-    }
+    fun openPanel(target: PlayerPanel) = chrome.openPanel(target)
+
+    fun closePanel() = chrome.closePanel()
 
     fun goTo(newIndex: Int) {
         if (newIndex !in queue.items.indices || newIndex == index) return
         tracker.flush(snapshot())
+        requestWatchNext()
         if (isLive) lastLiveIndex = index
         nextCard = null
         error = null
@@ -249,6 +253,24 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
         goTo(target)
         val item = queue.items[target]
         showToast(context.getString(R.string.player_live_title, item.number ?: (target + 1), item.title))
+    }
+
+    /**
+     * Choix dans la liste des chaînes : la liste se ferme et la chaîne se lance. Choisir la chaîne en cours ne recharge
+     * rien mais reprend la lecture si elle était en pause (retour d'arrière-plan) : le direct n'a pas de bouton lecture.
+     */
+    fun selectChannel(selected: Int) {
+        closePanel()
+        if (selected == safeIndex) {
+            if (!exoPlayer.playWhenReady) {
+                exoPlayer.seekToDefaultPosition()
+                exoPlayer.play()
+            }
+            return
+        }
+        goTo(selected)
+        val item = queue.items.getOrNull(selected) ?: return
+        showToast(context.getString(R.string.player_live_title, item.number ?: (selected + 1), item.title))
     }
 
     fun togglePlay() {
@@ -490,6 +512,7 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
                 buffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_ENDED && !isLive) {
                     tracker.onEnded(snapshot())
+                    requestWatchNext()
                     when {
                         sleep == SleepTimer.END_OF_ITEM -> {
                             sleep = SleepTimer.OFF
@@ -509,7 +532,10 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 wantsPlay = playWhenReady
-                if (!playWhenReady) tracker.onPaused(snapshot())
+                if (!playWhenReady) {
+                    tracker.onPaused(snapshot())
+                    requestWatchNext()
+                }
             }
 
             override fun onPositionDiscontinuity(
@@ -584,6 +610,7 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
                     }
                     else -> {
                         tracker.flush(snapshot())
+                        requestWatchNext()
                         val status = (e.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
                         error = PlayerErrorClassifier.classify(e.errorCode, status)
                         controls = ControlsReducer.hide(controls.copy(panelOpen = false))
@@ -596,6 +623,7 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
         onDispose {
             // La progression est écrite avant la libération du player, dans la portée applicative.
             tracker.flush(snapshot())
+            requestWatchNext()
             exoPlayer.removeListener(listener)
             exoPlayer.release()
         }
@@ -604,13 +632,17 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         exoPlayer.pause()
         tracker.flush(snapshot())
+        requestWatchNext()
+        // Plus aucun appui en cours : un relâchement perdu ne doit jamais bloquer une touche au retour.
+        chrome.onStop()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         // Retour au premier plan : jamais de lecture automatique ni de son ; la barre réapparaît, en pause.
         if (!rt.firstStartSeen) {
             rt.firstStartSeen = true
-        } else if (exoPlayer.currentMediaItem != null) {
-            showBar()
+        } else {
+            if (exoPlayer.currentMediaItem != null) showBar()
+            chrome.onStart()
         }
     }
 
@@ -638,95 +670,101 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
         }
     }
 
-    // Focus : lecture/pause quand la barre apparaît, sinon la racine (touches directes).
-    val barShown = controls.visible && panel == null && error == null
-    LaunchedEffect(barShown, panel == null, error == null, nextCard == null) {
-        withFrameNanos { }
-        runCatching {
-            when {
-                barShown -> playPauseFocus.requestFocus()
-                panel == null && error == null && nextCard == null -> rootFocus.requestFocus()
+    // Focus : placé une seule fois par changement de surface (ou retour au premier plan), jamais à chaque mise à jour.
+    // Image (toujours en direct) : la racine ; contrôles : le contrôle d'origine ou lecture/pause ; panneau et
+    // fenêtre : ils placent eux-mêmes leur focus initial.
+    PlayerFocusEffect(chrome, modalOpen = modalOpen())
+    val barShown = controls.visible && panel == null && !modalOpen()
+
+    /** Actions du lecteur lui-même ; la barre et les panneaux sont déjà traités par [PlayerChromeState]. */
+    fun execute(action: RemoteAction) {
+        when (action) {
+            RemoteAction.ZAP_NEXT -> zap(+1)
+            RemoteAction.ZAP_PREVIOUS -> zap(-1)
+            RemoteAction.SKIP_BACK -> {
+                skip(-currentPrefs.seekBackMs)
+                showBar()
             }
+            RemoteAction.SKIP_FORWARD -> {
+                skip(currentPrefs.seekForwardMs)
+                showBar()
+            }
+            RemoteAction.COMMIT_CHANNEL_ENTRY -> commitChannelEntry()
+            else -> Unit
         }
     }
 
+    /**
+     * Touches média, chaînes, Menu et chiffres, traitées quand aucun enfant ne les a consommées. Un appui prolongé ne
+     * déclenche qu'une action (seuls les sauts ⏩ ⏪ se répètent). Home et volume ne sont jamais consommés.
+     */
     fun handleKey(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
-        val key = event.key
-        val barVisible = controls.visible
-
         if (error != null) return false // le panneau d'erreur porte son propre focus
         if (nextCard != null) return false // la carte « Épisode suivant » porte son propre focus
+        val key = event.key
+        val repeated = event.nativeKeyEvent.repeatCount > 0
 
         when (key) {
-            Key.MediaPlayPause -> { togglePlay(); showBar(); return true }
-            Key.MediaPlay -> { if (isLive) exoPlayer.seekToDefaultPosition(); exoPlayer.play(); return true }
-            Key.MediaPause -> { exoPlayer.pause(); showBar(); return true }
             Key.MediaFastForward -> { skip(currentPrefs.seekForwardMs); return true }
             Key.MediaRewind -> { skip(-currentPrefs.seekBackMs); return true }
+            Key.MediaPlayPause -> { if (!repeated) { togglePlay(); showBar() }; return true }
+            Key.MediaPlay -> {
+                if (!repeated) {
+                    if (isLive) exoPlayer.seekToDefaultPosition()
+                    exoPlayer.play()
+                }
+                return true
+            }
+            Key.MediaPause -> { if (!repeated) { exoPlayer.pause(); showBar() }; return true }
             Key.MediaNext -> {
-                if (isLive) zap(+1) else if (index < queue.items.lastIndex) goTo(index + 1)
+                if (!repeated) {
+                    if (isLive) zap(+1) else if (index < queue.items.lastIndex) goTo(index + 1)
+                }
                 return true
             }
             Key.MediaPrevious -> {
-                if (isLive) zap(-1) else if (index > 0) goTo(index - 1)
+                if (!repeated) {
+                    if (isLive) zap(-1) else if (index > 0) goTo(index - 1)
+                }
                 return true
             }
             Key.Menu, Key.Captions -> {
-                if (panel == PlayerPanel.AudioSubtitles) closePanel() else openPanel(PlayerPanel.AudioSubtitles)
+                if (!repeated) {
+                    if (panel == PlayerPanel.AudioSubtitles) closePanel() else openPanel(PlayerPanel.AudioSubtitles)
+                }
                 return true
             }
-            Key.ChannelUp -> { if (isLive) zap(+1) else showBar(); return true }
-            Key.ChannelDown -> { if (isLive) zap(-1) else showBar(); return true }
+            Key.ChannelUp -> { if (!repeated) { if (isLive) zap(+1) else showBar() }; return true }
+            Key.ChannelDown -> { if (!repeated) { if (isLive) zap(-1) else showBar() }; return true }
             LastChannelKey -> {
-                if (isLive) lastLiveIndex?.let { zap(it - index); return true }
+                if (isLive) {
+                    if (!repeated) lastLiveIndex?.let { zap(it - index) }
+                    return true
+                }
             }
         }
 
         if (isLive && panel == null) {
             digitOf(key)?.let { digit ->
-                channelEntry = ChannelEntry.append(channelEntry, digit, clock.elapsedMs())
-                return true
-            }
-            if (channelEntry.isActive && (key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter)) {
-                commitChannelEntry()
+                if (!repeated) channelEntry = ChannelEntry.append(channelEntry, digit, clock.elapsedMs())
                 return true
             }
         }
-
-        // Un panneau ouvert gère lui-même le D-pad.
-        if (panel != null) return false
-
-        val remote = when (key) {
-            Key.DirectionUp -> RemoteKey.UP
-            Key.DirectionDown -> RemoteKey.DOWN
-            Key.DirectionLeft -> RemoteKey.LEFT
-            Key.DirectionRight -> RemoteKey.RIGHT
-            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> RemoteKey.CENTER
-            else -> return false
-        }
-        return when (PlayerKeyPolicy.resolve(remote, isLive, barVisible)) {
-            RemoteAction.PASS_THROUGH -> false
-            RemoteAction.ZAP_NEXT -> { zap(+1); true }
-            RemoteAction.ZAP_PREVIOUS -> { zap(-1); true }
-            RemoteAction.SHOW_BAR -> { showBar(); true }
-            RemoteAction.OPEN_CHANNELS -> { openPanel(PlayerPanel.Channels); true }
-            RemoteAction.SKIP_BACK -> { skip(-currentPrefs.seekBackMs); showBar(); true }
-            RemoteAction.SKIP_FORWARD -> { skip(currentPrefs.seekForwardMs); showBar(); true }
-            RemoteAction.TOGGLE_PLAY -> { togglePlay(); showBar(); true }
-        }
+        return false
     }
 
     Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .focusRequester(rootFocus)
-            // Toute touche relance le délai de masquage, sans être consommée.
-            .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown && controls.visible) showBar()
-                false
-            }
+            // Touches directionnelles et OK : routeur en tête de chaîne (priorité modale → panneau → contrôles → image).
+            .playerRootInput(
+                chrome = chrome,
+                modalOpen = ::modalOpen,
+                channelEntryActive = { channelEntry.isActive },
+                onAction = ::execute,
+            )
             .onKeyEvent { handleKey(it) }
             .focusable(),
     ) {
@@ -796,10 +834,12 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
             ChannelEntryOverlay(channelEntry.digits, Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 48.dp))
         }
 
+        // Barre (film, épisode) ou bannière (direct) : composée seulement quand elle est visible, retirée sans animation de
+        // sortie. Un contrôle masqué n'existe donc plus : il ne garde ni le focus ni OK.
         AnimatedVisibility(
-            visible = controls.visible && panel == null && error == null,
+            visible = barShown,
             enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(150)),
+            exit = ExitTransition.None,
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             val target = current.progress
@@ -811,26 +851,29 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
             } else {
                 current.subtitle
             }
-            ControlsBar(
-                title = if (isLive) {
-                    stringResource(R.string.player_live_title, current.number ?: (safeIndex + 1), current.title)
-                } else {
-                    current.title
-                },
-                subtitle = subtitle,
-                isLive = isLive,
-                playing = wantsPlay,
-                positionMs = position,
-                durationMs = duration,
-                skipBackSeconds = (prefs.seekBackMs / 1000).toInt(),
-                skipForwardSeconds = (prefs.seekForwardMs / 1000).toInt(),
-                onSkipBack = { skip(-currentPrefs.seekBackMs); showBar() },
-                onPlayPause = { togglePlay(); showBar() },
-                onSkipForward = { skip(currentPrefs.seekForwardMs); showBar() },
-                onAudioSubtitles = { openPanel(PlayerPanel.AudioSubtitles) },
-                onSeekKey = ::seekFromBar,
-                playPauseFocus = playPauseFocus,
-            )
+            if (isLive) {
+                LiveBanner(
+                    title = stringResource(R.string.player_live_title, current.number ?: (safeIndex + 1), current.title),
+                    subtitle = subtitle,
+                )
+            } else {
+                ControlsBar(
+                    title = current.title,
+                    subtitle = subtitle,
+                    playing = wantsPlay,
+                    positionMs = position,
+                    durationMs = duration,
+                    skipBackSeconds = (prefs.seekBackMs / 1000).toInt(),
+                    skipForwardSeconds = (prefs.seekForwardMs / 1000).toInt(),
+                    onSkipBack = { skip(-currentPrefs.seekBackMs); showBar() },
+                    onPlayPause = { togglePlay(); showBar() },
+                    onSkipForward = { skip(currentPrefs.seekForwardMs); showBar() },
+                    onAudioSubtitles = { openPanel(PlayerPanel.AudioSubtitles) },
+                    onSeekKey = ::seekFromBar,
+                    focus = chrome.controlsFocus,
+                    onControlFocused = { chrome.lastControl = it },
+                )
+            }
         }
 
         val card = nextCard
@@ -867,7 +910,7 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
                 qualityHeight = if (rt.qualityTouched) rt.qualityHeight else prefs.videoQualityHeight,
                 playingHeight = playingHeight,
                 onQuality = ::selectQualityLevel,
-                isFavorite = current.favorite?.let { fav -> favorites.any { it.key == fav.key } } == true,
+                isFavorite = current.favorite?.let { fav -> fav.favoriteKey in favorites } == true,
                 canFavorite = current.favorite != null,
                 onOpenPage = { panel = PlayerPanel.Settings(it) },
                 onSpeed = { speed ->
@@ -880,7 +923,9 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
                 onSubtitleStyle = { style ->
                     appScope.launch { container.settings.updatePlayer { it.copy(subtitleStyle = style) } }
                 },
-                onToggleFavorite = { current.favorite?.let { fav -> appScope.launch { container.session.toggleFavorite(fav) } } },
+                onToggleFavorite = {
+                    current.favorite?.let { fav -> container.library.setFavorite(fav, favorite = fav.favoriteKey !in favorites) }
+                },
                 onToggleAutoplay = {
                     appScope.launch { container.settings.updatePlayer { it.copy(autoplayNext = !it.autoplayNext) } }
                 },
@@ -896,10 +941,14 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
                 },
                 infoContent = { InfoPage(current.info, epg, isLive) },
             )
-            PlayerPanel.Channels -> ChannelListPanel(queue.items, safeIndex, lastLiveIndex) { selected ->
-                closePanel()
-                goTo(selected)
-            }
+            PlayerPanel.Channels -> ChannelListPanel(
+                items = queue.items,
+                currentIndex = safeIndex,
+                lastIndex = lastLiveIndex,
+                favoriteKeys = favorites,
+                onSelect = ::selectChannel,
+                onSetFavorite = { item, favorite -> container.library.setFavorite(item, favorite) },
+            )
             null -> Unit
         }
     }

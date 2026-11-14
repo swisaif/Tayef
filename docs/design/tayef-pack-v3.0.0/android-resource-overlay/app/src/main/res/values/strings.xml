@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tayef</string>
+    <string name="brand_bilingual">Tayef / طيف</string>
+    <string name="splash_tagline">Votre écran, votre univers.</string>
+    <string name="created_by">Créé par Saif Souilmi</string>
+    <string name="nav_live">LIVE</string>
+    <string name="nav_series">SÉRIES</string>
+    <string name="nav_movies">FILMS</string>
+    <string name="recent_additions">Ajouts récents</string>
+    <string name="categories">Catégories</string>
+    <string name="subcategories">Sous-catégories</string>
+    <string name="continue_watching">Continuer la lecture</string>
+    <string name="resume_at">Reprendre à %1$s</string>
+    <string name="restart_from_beginning">Recommencer depuis le début</string>
+    <string name="watched">Vu</string>
+    <string name="in_progress">En cours</string>
+    <string name="player_quality">Qualité</string>
+    <string name="quality_auto">Automatique</string>
+    <string name="quality_single">Qualité unique</string>
+    <string name="audio">Audio</string>
+    <string name="subtitles">Sous-titres</string>
+    <string name="live_channels">Chaînes — %1$s</string>
+    <string name="current_channel">En cours</string>
+    <string name="startup_sound">Son au démarrage</string>
+    <string name="exit_title">Quitter Tayef ?</string>
+    <string name="exit_message">Votre navigation et votre progression seront conservées.</string>
+    <string name="cancel">Annuler</string>
+    <string name="exit">Quitter</string>
+    <string name="retry">Réessayer</string>
+    <string name="search">Rechercher</string>
+    <string name="settings">Réglages</string>
+    <string name="favorites">Favoris</string>
+</resources>

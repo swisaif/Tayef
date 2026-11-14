@@ -18,41 +18,36 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import fr.swisaif.tayef.data.AppContainer
 import fr.swisaif.tayef.data.CatalogItem
 import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.data.FavoriteItem
 import fr.swisaif.tayef.data.PlayItem
-import fr.swisaif.tayef.data.SessionStore
 import fr.swisaif.tayef.data.XtreamRepository
+import fr.swisaif.tayef.domain.library.LibraryActions
 import fr.swisaif.tayef.ui.common.ContentRow
 import fr.swisaif.tayef.ui.common.EmptyHint
 import fr.swisaif.tayef.ui.common.InitialFocus
-import fr.swisaif.tayef.ui.common.LoadingBox
 import fr.swisaif.tayef.ui.common.LogoCard
 import fr.swisaif.tayef.ui.common.PosterCard
 import fr.swisaif.tayef.ui.common.SectionTitle
 import fr.swisaif.tayef.ui.common.catalogIndicator
 import fr.swisaif.tayef.ui.navigation.PlayAction
 import fr.swisaif.tayef.ui.theme.Dimens
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 class FavoritesViewModel(
     private val repository: XtreamRepository,
-    private val session: SessionStore,
+    favoriteItems: StateFlow<List<FavoriteItem>>,
+    private val library: LibraryActions,
 ) : ViewModel() {
 
-    /** null tant que la lecture du stockage n'est pas terminée. */
-    val favorites: StateFlow<List<FavoriteItem>?> =
-        session.favorites.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    /** Favoris de la source courante ; la liste partagée de l'application (même état que l'Accueil, la recherche et les fiches). */
+    val favorites: StateFlow<List<FavoriteItem>> = favoriteItems
 
     fun remove(item: FavoriteItem) {
-        viewModelScope.launch { session.toggleFavorite(item) }
+        library.setFavorite(item, favorite = false)
     }
 
     fun liveItems(list: List<FavoriteItem>): List<PlayItem> =
@@ -61,13 +56,14 @@ class FavoritesViewModel(
 
 @Composable
 fun FavoritesScreen(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPlay: PlayAction) {
-    val vm: FavoritesViewModel = viewModel(key = "favorites") { FavoritesViewModel(container.repository, container.session) }
-    val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val vm: FavoritesViewModel = viewModel(key = "favorites") {
+        FavoritesViewModel(container.repository, container.favoriteItems, container.library)
+    }
+    val list by vm.favorites.collectAsStateWithLifecycle()
     val progress by container.progressByKey.collectAsStateWithLifecycle()
     val policy by container.watchedPolicy.collectAsStateWithLifecycle()
     val sourceId = container.repository.sourceId
     val firstFocus = remember { FocusRequester() }
-    val list = favorites
 
     // Le contexte publié doit être celui des favoris à chaque affichage de la section.
     LaunchedEffect(Unit) {
@@ -81,7 +77,6 @@ fun FavoritesScreen(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPl
     ) {
         SectionTitle("Favoris")
         when {
-            list == null -> LoadingBox()
             list.isEmpty() -> EmptyHint(
                 "Aucun favori pour l’instant. Fais un appui long sur OK sur une chaîne, " +
                     "un film ou une série pour l’ajouter ici.",
@@ -106,12 +101,13 @@ fun FavoritesScreen(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPl
                     if (live.isNotEmpty()) {
                         item(key = "live") {
                             ContentRow("Chaînes", live.size) {
-                                itemsIndexed(live, key = { _, f -> f.key }) { index, fav ->
+                                itemsIndexed(live, key = { _, f -> "${f.type}:${f.id}" }) { index, fav ->
                                     LogoCard(
                                         title = fav.title,
                                         image = fav.image,
                                         onClick = { onPlay(vm.liveItems(live), index, true, 0L) },
                                         onLongClick = { vm.remove(fav) },
+                                        isFavorite = true,
                                         cardModifier = focusFor(ContentType.LIVE, index),
                                     )
                                 }
@@ -121,7 +117,7 @@ fun FavoritesScreen(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPl
                     if (movies.isNotEmpty()) {
                         item(key = "movies") {
                             ContentRow("Films", movies.size) {
-                                itemsIndexed(movies, key = { _, f -> f.key }) { index, fav ->
+                                itemsIndexed(movies, key = { _, f -> "${f.type}:${f.id}" }) { index, fav ->
                                     PosterCard(
                                         title = fav.title,
                                         image = fav.image,
@@ -139,7 +135,7 @@ fun FavoritesScreen(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPl
                     if (series.isNotEmpty()) {
                         item(key = "series") {
                             ContentRow("Séries", series.size) {
-                                itemsIndexed(series, key = { _, f -> f.key }) { index, fav ->
+                                itemsIndexed(series, key = { _, f -> "${f.type}:${f.id}" }) { index, fav ->
                                     PosterCard(
                                         title = fav.title,
                                         image = fav.image,

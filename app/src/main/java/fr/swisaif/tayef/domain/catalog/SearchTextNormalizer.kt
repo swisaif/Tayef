@@ -24,8 +24,24 @@ object SearchTextNormalizer {
         return s.replace(NOT_LETTER_OR_DIGIT, " ").trim()
     }
 
-    /** Jetons d'un texte normalisé. */
-    fun tokens(text: String): List<String> = normalize(text).split(' ').filter { it.isNotEmpty() }
+    /**
+     * Jetons d'un texte normalisé. Mémorisés (au plus [TOKEN_CACHE_SIZE] textes) : les règles de regroupement comparent
+     * chaque nom de catégorie à une trentaine de listes de motifs, et sans mémoire la même normalisation (Unicode, expressions
+     * régulières) serait refaite des milliers de fois à chaque rechargement des groupes. Les listes rendues ne sont jamais
+     * modifiées par les appelants.
+     */
+    fun tokens(text: String): List<String> {
+        synchronized(tokenCache) { tokenCache[text] }?.let { return it }
+        val computed = normalize(text).split(' ').filter { it.isNotEmpty() }
+        synchronized(tokenCache) { tokenCache[text] = computed }
+        return computed
+    }
+
+    private const val TOKEN_CACHE_SIZE = 4_096
+
+    private val tokenCache = object : LinkedHashMap<String, List<String>>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<String>>?): Boolean = size > TOKEN_CACHE_SIZE
+    }
 
     private fun fold(c: Char): String = when (c) {
         'أ', 'إ', 'آ', 'ٱ' -> "ا"

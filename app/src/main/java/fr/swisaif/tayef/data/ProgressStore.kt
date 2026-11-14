@@ -9,6 +9,7 @@ import fr.swisaif.tayef.domain.progress.ProgressRecord
 import fr.swisaif.tayef.domain.progress.ProgressRepository
 import fr.swisaif.tayef.domain.progress.ProgressSink
 import fr.swisaif.tayef.domain.progress.ProgressType
+import fr.swisaif.tayef.domain.progress.keepingKnownMetadata
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -50,7 +51,11 @@ class DataStoreProgressRepository(
         store.edit { prefs ->
             records.groupBy { it.sourceId }.forEach { (sourceId, list) ->
                 val current = decode(prefs[prefKey(sourceId)]).toMutableMap()
-                list.forEach { current[storageKey(it.type, it.contentId)] = it }
+                list.forEach { record ->
+                    val key = storageKey(record.type, record.contentId)
+                    // Une écriture sans affiche, titre, durée ou épisode suivant ne les efface pas.
+                    current[key] = record.keepingKnownMetadata(current[key])
+                }
                 prefs[prefKey(sourceId)] = json.encodeToString(serializer, prune(current))
             }
         }

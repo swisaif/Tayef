@@ -3,6 +3,7 @@ package fr.swisaif.tayef
 import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import coil.memory.MemoryCache
 import fr.swisaif.tayef.data.AppContainer
 
 class TayefApp : Application(), ImageLoaderFactory {
@@ -15,10 +16,23 @@ class TayefApp : Application(), ImageLoaderFactory {
         container = AppContainer(this)
     }
 
+    /**
+     * Images : chargées à la taille affichée (Coil dimensionne la requête sur la zone de la carte, au pixel du canevas de
+     * conception) ; mémoire bornée sur un boîtier de 2 Go : cache d'images à 12 % de la mémoire de l'application (le défaut
+     * de Coil est de 25 %), bitmaps en RGB565 quand l'image n'a pas de transparence (deux fois moins d'octets : des affiches
+     * et des logos de chaînes, sans dégradé fin).
+     */
     override fun newImageLoader(): ImageLoader =
         ImageLoader.Builder(this)
             .okHttpClient(container.httpClient)
+            .memoryCache { MemoryCache.Builder(this).maxSizePercent(IMAGE_CACHE_PERCENT).build() }
+            .allowRgb565(true)
             .crossfade(true)
             .respectCacheHeaders(false)
             .build()
+
+    private companion object {
+        const val IMAGE_CACHE_PERCENT = 0.12
+    }
 }
+

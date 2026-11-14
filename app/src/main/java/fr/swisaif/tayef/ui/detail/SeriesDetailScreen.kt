@@ -50,14 +50,15 @@ import fr.swisaif.tayef.data.AppContainer
 import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.data.Episode
 import fr.swisaif.tayef.data.FavoriteItem
+import fr.swisaif.tayef.data.FavoriteKey
 import fr.swisaif.tayef.data.PlayItem
 import fr.swisaif.tayef.data.SeriesDetail
-import fr.swisaif.tayef.data.SessionStore
 import fr.swisaif.tayef.data.XtreamRepository
 import fr.swisaif.tayef.data.attempt
 import fr.swisaif.tayef.data.ratingLabel
 import fr.swisaif.tayef.data.toUserMessage
 import fr.swisaif.tayef.domain.Clock
+import fr.swisaif.tayef.domain.library.LibraryActions
 import fr.swisaif.tayef.domain.progress.EpisodeRef
 import fr.swisaif.tayef.domain.progress.ProgressKey
 import fr.swisaif.tayef.domain.progress.ProgressRecord
@@ -96,7 +97,8 @@ import kotlinx.coroutines.launch
 
 class SeriesDetailViewModel(
     private val repository: XtreamRepository,
-    private val session: SessionStore,
+    private val favoriteKeys: StateFlow<Set<FavoriteKey>>,
+    private val library: LibraryActions,
     private val progress: ProgressRepository,
     private val appScope: CoroutineScope,
     private val clock: Clock,
@@ -118,9 +120,13 @@ class SeriesDetailViewModel(
     var lastEpisodeId: String? = null
         private set
 
-    val isFavorite: StateFlow<Boolean> = session.favorites
-        .map { list -> list.any { it.type == ContentType.SERIES && it.id == route.id } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    /** État réel du favori de la **série** (source + série) : ses épisodes n'ont pas de favori propre. */
+    val isFavorite: StateFlow<Boolean> = favoriteKeys
+        .map { keys -> isIn(keys) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), isIn(favoriteKeys.value))
+
+    private fun isIn(keys: Set<FavoriteKey>): Boolean =
+        repository.sourceId?.let { FavoriteKey(it, ContentType.SERIES, route.id) in keys } == true
 
     init {
         load()
@@ -151,17 +157,45 @@ class SeriesDetailViewModel(
     }
 
     /** Tous les épisodes dans l'ordre de lecture : l'épisode suivant démarre tout seul, y compris au changement de saison. */
-    fun orderedEpisodes(series: SeriesDetail): List<Episode> =
-        series.seasons.toSortedMap().values.flatMap { list -> list.sortedBy { it.number } }
+    fun orderedEpisodes(series: SeriesDetail): List<Episode> = repository.orderedEpisodes(series)
 
-    fun playlist(series: SeriesDetail): List<PlayItem> =
-        orderedEpisodes(series).map { repository.episodeItem(it, series.id, series.title, series.cover) }
+    /** File de lecture de toute la série ; chaque épisode connaît son épisode suivant identifié (voir `ProgressRecord.next`). */
+    fun playlist(series: SeriesDetail): List<PlayItem> = repository.episodePlaylist(series)
 
+    /** Ce que l'on sait de la série avant que la fiche détaillée n'arrive : la référence stable transmise par la navigation. */
+    val placeholder: SeriesDetail = SeriesDetail(
+        id = route.id,
+        title = route.title,
+        cover = route.image,
+        backdrop = null,
+        plot = null,
+        genre = null,
+        cast = null,
+        year = null,
+        rating = null,
+        seasons = emptyMap(),
+    )
+
+    /**
+     * Favori de **la série** (jamais un épisode), construit depuis la route et la fiche si elle est chargée : l'action
+     * existe dès l'ouverture, même hors connexion, et son identité est source + série + identifiant de la route.
+     */
+    fun favoriteItem(): FavoriteItem? {
+        val source = repository.sourceId ?: return null
+        val series = (_state.value as? UiState.Ready)?.series
+        return FavoriteItem(
+            type = ContentType.SERIES,
+            id = route.id,
+            title = series?.title?.ifBlank { route.title } ?: route.title,
+            image = series?.cover ?: route.image,
+            sourceId = source,
+        )
+    }
+
+    /** Bascule le favori d'après l'état **actuel** de la liste partagée, pas d'une valeur observée plus tôt. */
     fun toggleFavorite() {
-        val series = (_state.value as? UiState.Ready)?.series ?: return
-        viewModelScope.launch {
-            session.toggleFavorite(FavoriteItem(ContentType.SERIES, series.id, series.title, series.cover))
-        }
+        val item = favoriteItem() ?: return
+        library.setFavorite(item, favorite = !isIn(favoriteKeys.value))
     }
 
     /**
@@ -191,7 +225,7 @@ private data class ResumeRequest(val index: Int, val title: String, val position
 fun SeriesDetailScreen(container: AppContainer, route: SeriesRoute, onPlay: PlayAction) {
     val vm: SeriesDetailViewModel = viewModel {
         SeriesDetailViewModel(
-            container.repository, container.session, container.progress, container.appScope, container.clock, route,
+            container.repository, container.favoriteKeys, container.library, container.progress, container.appScope, container.clock, route,
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -201,80 +235,94 @@ fun SeriesDetailScreen(container: AppContainer, route: SeriesRoute, onPlay: Play
     val policy by container.watchedPolicy.collectAsStateWithLifecycle()
     var resumeRequest by remember { mutableStateOf<ResumeRequest?>(null) }
 
-    when (val s = state) {
-        SeriesDetailViewModel.UiState.Loading -> LoadingBox()
-        is SeriesDetailViewModel.UiState.Error -> ErrorBox(s.message, vm::load)
-        is SeriesDetailViewModel.UiState.Ready -> {
-            val series = s.series
-            val season = selectedSeason ?: series.seasons.keys.firstOrNull() ?: 1
-            val sourceId = container.repository.sourceId
-            val ordered = remember(series) { vm.orderedEpisodes(series) }
-
-            LaunchedEffect(series, records, policy) { vm.syncSeriesStatus(series, records, policy) }
-
-            fun recordOf(episode: Episode): ProgressRecord? =
-                sourceId?.let { records[ProgressKey(it, ProgressType.EPISODE, episode.id)] }
-
-            fun play(episode: Episode, startMs: Long) {
-                val index = ordered.indexOfFirst { it.id == episode.id }.coerceAtLeast(0)
-                onPlay(vm.playlist(series), index, false, startMs)
-            }
-
-            val resumeEpisode = sourceId?.let { id ->
-                val refs = ordered.map { EpisodeRef(it.id, it.season, it.number) }
-                SeriesProgress.resumeCandidate(id, refs, records, policy)
-                    ?.let { ref -> ordered.firstOrNull { it.id == ref.contentId } }
-            }
-            val seriesCompleted = sourceId?.let { records[ProgressKey(it, ProgressType.SERIES, series.id)]?.completed } == true
-
-            SeriesContent(
-                series = series,
-                season = season,
-                isFavorite = isFavorite,
-                completed = seriesCompleted,
-                resumeEpisode = resumeEpisode,
-                restoreEpisodeId = vm.lastEpisodeId,
-                policy = policy,
-                recordOf = ::recordOf,
-                onSeason = vm::selectSeason,
-                onEpisodeFocused = vm::onEpisodeFocused,
-                onPlayEpisode = { episode ->
-                    val record = recordOf(episode)
-                    when (val choice = ResumePolicy.choose(record, policy)) {
-                        is StartChoice.OfferResume ->
-                            resumeRequest = ResumeRequest(ordered.indexOfFirst { it.id == episode.id }, episode.title, choice.positionMs)
-                        StartChoice.FromBeginning -> play(episode, 0L)
-                    }
-                },
-                onResumeSeries = { episode -> play(episode, ResumePolicy.autoNextStartMs(recordOf(episode), policy)) },
-                onFavorite = vm::toggleFavorite,
-            )
-
-            resumeRequest?.let { request ->
-                ResumeDialog(
-                    title = request.title,
-                    heading = stringResource(R.string.resume_dialog_title),
-                    resumeLabel = stringResource(R.string.resume_at, formatDuration(request.positionMs)),
-                    restartLabel = stringResource(R.string.restart_from_beginning),
-                    onResume = {
-                        resumeRequest = null
-                        onPlay(vm.playlist(series), request.index.coerceAtLeast(0), false, request.positionMs)
-                    },
-                    onRestart = {
-                        resumeRequest = null
-                        onPlay(vm.playlist(series), request.index.coerceAtLeast(0), false, 0L)
-                    },
-                    onDismiss = { resumeRequest = null },
-                )
-            }
-        }
+    // La fiche existe dès l'ouverture, depuis la référence stable de la navigation : l'action Favoris ne dépend ni du
+    // chargement des épisodes ni de la connexion. Seule la zone des épisodes attend, ou affiche l'erreur.
+    val ready = state as? SeriesDetailViewModel.UiState.Ready
+    val series = ready?.series ?: vm.placeholder
+    val episodesStatus = when (val s = state) {
+        SeriesDetailViewModel.UiState.Loading -> EpisodesStatus.Loading
+        is SeriesDetailViewModel.UiState.Error -> EpisodesStatus.Failed(s.message)
+        is SeriesDetailViewModel.UiState.Ready -> EpisodesStatus.Ready
     }
+    val season = selectedSeason ?: series.seasons.keys.firstOrNull() ?: 1
+    val sourceId = container.repository.sourceId
+    val ordered = remember(series) { vm.orderedEpisodes(series) }
+
+    if (ready != null) {
+        LaunchedEffect(series, records, policy) { vm.syncSeriesStatus(series, records, policy) }
+    }
+
+    fun recordOf(episode: Episode): ProgressRecord? =
+        sourceId?.let { records[ProgressKey(it, ProgressType.EPISODE, episode.id)] }
+
+    fun play(episode: Episode, startMs: Long) {
+        val index = ordered.indexOfFirst { it.id == episode.id }.coerceAtLeast(0)
+        onPlay(vm.playlist(series), index, false, startMs)
+    }
+
+    val resumeEpisode = sourceId?.let { id ->
+        val refs = ordered.map { EpisodeRef(it.id, it.season, it.number) }
+        SeriesProgress.resumeCandidate(id, refs, records, policy)
+            ?.let { ref -> ordered.firstOrNull { it.id == ref.contentId } }
+    }
+    val seriesCompleted = sourceId?.let { records[ProgressKey(it, ProgressType.SERIES, series.id)]?.completed } == true
+
+    SeriesContent(
+        series = series,
+        season = season,
+        episodesStatus = episodesStatus,
+        isFavorite = isFavorite,
+        completed = seriesCompleted,
+        resumeEpisode = resumeEpisode,
+        restoreEpisodeId = vm.lastEpisodeId,
+        policy = policy,
+        recordOf = ::recordOf,
+        onSeason = vm::selectSeason,
+        onEpisodeFocused = vm::onEpisodeFocused,
+        onPlayEpisode = { episode ->
+            val record = recordOf(episode)
+            when (val choice = ResumePolicy.choose(record, policy)) {
+                is StartChoice.OfferResume ->
+                    resumeRequest = ResumeRequest(ordered.indexOfFirst { it.id == episode.id }, episode.title, choice.positionMs)
+                StartChoice.FromBeginning -> play(episode, 0L)
+            }
+        },
+        onResumeSeries = { episode -> play(episode, ResumePolicy.autoNextStartMs(recordOf(episode), policy)) },
+        onFavorite = vm::toggleFavorite,
+        onRetry = vm::load,
+    )
+
+    resumeRequest?.let { request ->
+        ResumeDialog(
+            title = request.title,
+            heading = stringResource(R.string.resume_dialog_title),
+            resumeLabel = stringResource(R.string.resume_at, formatDuration(request.positionMs)),
+            restartLabel = stringResource(R.string.restart_from_beginning),
+            onResume = {
+                resumeRequest = null
+                onPlay(vm.playlist(series), request.index.coerceAtLeast(0), false, request.positionMs)
+            },
+            onRestart = {
+                resumeRequest = null
+                onPlay(vm.playlist(series), request.index.coerceAtLeast(0), false, 0L)
+            },
+            onDismiss = { resumeRequest = null },
+        )
+    }
+}
+
+/** État de la zone des épisodes : la fiche et l'action Favoris, elles, ne dépendent jamais de cet état. */
+private sealed interface EpisodesStatus {
+    data object Loading : EpisodesStatus
+    data class Failed(val message: String) : EpisodesStatus
+    data object Ready : EpisodesStatus
 }
 
 @Composable
 private fun SeriesContent(
     series: SeriesDetail,
     season: Int,
+    episodesStatus: EpisodesStatus,
     isFavorite: Boolean,
     completed: Boolean,
     resumeEpisode: Episode?,
@@ -286,6 +334,7 @@ private fun SeriesContent(
     onPlayEpisode: (Episode) -> Unit,
     onResumeSeries: (Episode) -> Unit,
     onFavorite: () -> Unit,
+    onRetry: () -> Unit,
 ) {
     val seasons = series.seasons.keys.toList()
     val episodes = series.seasons[season].orEmpty()
@@ -293,7 +342,10 @@ private fun SeriesContent(
     val resumeFocus = remember { FocusRequester() }
     val episodeFocus = remember { FocusRequester() }
     val favoriteFocus = remember { FocusRequester() }
-    InitialFocus(true, resumeFocus, episodeFocus, favoriteFocus)
+    // Épisodes prêts : focus sur « Reprendre », sinon sur le premier épisode. Sinon (chargement, erreur) : sur Favoris,
+    // toujours présent, pour que l'écran ne soit jamais sans focus.
+    InitialFocus(episodesStatus is EpisodesStatus.Ready, resumeFocus, episodeFocus, favoriteFocus)
+    if (episodesStatus !is EpisodesStatus.Ready) InitialFocus(true, favoriteFocus)
 
     Box(Modifier.fillMaxSize()) {
         Backdrop(series.backdrop ?: series.cover)
@@ -340,7 +392,11 @@ private fun SeriesContent(
             }
 
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                if (seasons.isEmpty()) {
+                if (episodesStatus is EpisodesStatus.Loading) {
+                    LoadingBox()
+                } else if (episodesStatus is EpisodesStatus.Failed) {
+                    ErrorBox(episodesStatus.message, onRetry)
+                } else if (seasons.isEmpty()) {
                     EmptyHint("Aucun épisode disponible pour cette série.")
                 } else {
                     TabRow(selectedTabIndex = seasons.indexOf(season).coerceAtLeast(0)) {

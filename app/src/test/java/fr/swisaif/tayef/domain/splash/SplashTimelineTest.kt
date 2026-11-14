@@ -96,18 +96,36 @@ class SplashTimelineTest {
     }
 
     @Test
-    fun `the exit fade is soft and only starts at the end`() {
-        assertEquals(1f, frame(1_749).exitAlpha, 0.0001f)
-        assertEquals(1f, frame(1_750).exitAlpha, 0.0001f)
-        assertEquals(0f, frame(2_000).exitAlpha, 0.0001f)
-        var previous = 1f
-        var ms = 1_750f
-        while (ms <= 2_000f) {
-            val alpha = frame(ms).exitAlpha
-            assertTrue(alpha <= previous + 0.0001f)
-            previous = alpha
-            ms += 10f
+    fun `the intro has no fade-out of its own, the logo stays visible and fixed at the end`() {
+        // Le logo ne s'éteint pas : si le chargement continue, il reste affiché ; l'hôte fond vers l'application.
+        for (ms in listOf(1_749, 1_750, 1_900, 2_000)) {
+            assertEquals("logo à $ms ms", 1f, frame(ms).logoAlpha, 0.0001f)
+            assertEquals("nom à $ms ms", 1f, frame(ms).nameAlpha, 0.0001f)
+            assertEquals("phrase à $ms ms", 1f, frame(ms).taglineAlpha, 0.0001f)
         }
+        assertEquals(SplashTimeline.settled, frame(SplashTimeline.TOTAL_MS))
+    }
+
+    @Test
+    fun `the final frame is the settled one with a fixed logo, no sweep, no glow and no scale change`() {
+        val settled = SplashTimeline.settled
+
+        assertNull(settled.sweep)
+        assertEquals(0f, settled.glow, 0f)
+        assertEquals(1f, settled.logoAlpha, 0f)
+        assertEquals(1f, settled.logoScale, 0f)
+        assertEquals(1f, settled.nameAlpha, 0f)
+        assertEquals(1f, settled.taglineAlpha, 0f)
+        assertEquals(1f, settled.creditAlpha, 0f)
+        assertEquals("même image avec ou sans animations", settled, frame(0, reduced = true))
+        assertEquals("la traversée est terminée à 2 s : plus aucun reflet", settled, frame(SplashTimeline.TOTAL_MS + 3_000L))
+    }
+
+    @Test
+    fun `the preparation window is four seconds at most, and longer than the intro`() {
+        assertEquals(4_000L, SplashTimeline.PREPARATION_WINDOW_MS)
+        assertTrue(SplashTimeline.PREPARATION_WINDOW_MS <= 4_000L)
+        assertTrue("l'introduction tient largement dans la fenêtre", SplashTimeline.TOTAL_MS + SplashTimeline.SOUND_READY_TIMEOUT_MS < SplashTimeline.PREPARATION_WINDOW_MS)
     }
 
     @Test
@@ -115,7 +133,7 @@ class SplashTimelineTest {
         var ms = -50f
         while (ms <= 2_500f) {
             val f = frame(ms)
-            listOf(f.logoAlpha, f.nameAlpha, f.taglineAlpha, f.creditAlpha, f.glow, f.exitAlpha).forEach {
+            listOf(f.logoAlpha, f.nameAlpha, f.taglineAlpha, f.creditAlpha, f.glow).forEach {
                 assertTrue("valeur $it à $ms ms", it in 0f..1f)
             }
             assertTrue(f.logoScale in 0.94f..1f)
@@ -143,7 +161,6 @@ class SplashTimelineTest {
         assertEquals(1f, reference.logoAlpha, 0f)
         assertEquals(1f, reference.taglineAlpha, 0f)
         assertEquals(1f, reference.creditAlpha, 0f)
-        assertEquals(1f, reference.exitAlpha, 0f)
         assertFalse(reference.logoScale != 1f)
     }
 

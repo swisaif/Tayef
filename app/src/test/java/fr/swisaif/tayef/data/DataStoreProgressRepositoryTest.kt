@@ -118,11 +118,13 @@ class DataStoreProgressRepositoryTest {
     }
 
     @Test
-    fun `a record has no title field, the identifier is the only way to find it`() {
-        val fields = ProgressRecord::class.java.declaredFields.map { it.name.lowercase() }
-        assertTrue("aucun champ de titre dans l'enregistrement : $fields", fields.none { it.contains("title") || it.contains("name") })
-        val record = Fixtures.progressRecord(contentId = "42")
-        assertEquals(ProgressKey(record.sourceId, record.type, "42"), record.key)
+    fun `the title is display metadata only and never part of the key`() {
+        // Le titre et l'affiche sont copiés de la source pour afficher « Continuer la lecture » sans charger le catalogue :
+        // jamais une clé (maître 3.14) ; renommer le titre ne change pas l'identité de l'enregistrement.
+        val original = Fixtures.progressRecord(contentId = "42").copy(title = "Ancien titre", image = "a.png")
+        val renamed = original.copy(title = "Titre renommé", image = "b.png")
+        assertEquals(original.key, renamed.key)
+        assertEquals(ProgressKey(original.sourceId, original.type, "42"), original.key)
     }
 
     @Test

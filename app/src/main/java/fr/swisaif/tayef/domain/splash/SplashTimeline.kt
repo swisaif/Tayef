@@ -5,7 +5,6 @@ package fr.swisaif.tayef.domain.splash
  *
  * @property sweep position du reflet (0 = bord gauche, 1 = bord droit du logo) ; `null` hors de la traversée.
  * @property glow intensité de la légère lueur qui accompagne la traversée.
- * @property exitAlpha opacité de l'ensemble pendant la sortie douce vers l'écran suivant.
  */
 data class SplashFrame(
     val logoAlpha: Float,
@@ -15,16 +14,27 @@ data class SplashFrame(
     val creditAlpha: Float,
     val sweep: Float?,
     val glow: Float,
-    val exitAlpha: Float,
 )
 
 /**
  * Chronologie de l'introduction (≈ 2 s). Le reflet traverse le logo de 0,2 s à 0,9 s, l'intervalle où l'énergie du
  * son `tayef_startup_v2` monte puis culmine (vérifié sur le fichier par `StartupSoundResourceTest`).
- * Aucun effet en boucle : tout se joue une seule fois, de 0 à [TOTAL_MS].
+ * Aucun effet en boucle : tout se joue une seule fois, de 0 à [TOTAL_MS]. L'image de [TOTAL_MS] est l'image finale
+ * ([settled]) : logo fixe, sans reflet ni lueur ; elle reste affichée tant que le chargement continue, puis l'hôte
+ * fond vers l'application ([HANDOFF_MS]). L'introduction n'a donc pas de fondu de sortie propre : un logo qui
+ * s'éteindrait puis reviendrait serait un clignotement.
  */
 object SplashTimeline {
     const val TOTAL_MS = 2_000L
+
+    /**
+     * Fenêtre de préparation : durée maximale, depuis l'affichage de l'introduction, pendant laquelle l'application
+     * attend les données utiles à l'écran suivant. Au-delà, l'interface s'affiche avec ce qui est disponible (cache,
+     * données déjà reçues) et la synchronisation continue en arrière-plan ; sans aucune donnée, un écran de chargement
+     * sobre prend le relais (voir `StartupPhase.WaitingForData`). Jamais un délai ajouté : le chargement démarre dès
+     * la décision de démarrage, bien avant l'affichage.
+     */
+    const val PREPARATION_WINDOW_MS = 4_000L
 
     const val LOGO_FADE_START_MS = 0L
     const val LOGO_FADE_END_MS = 500L
@@ -43,9 +53,7 @@ object SplashTimeline {
     const val CREDIT_FADE_START_MS = 1_100L
     const val CREDIT_FADE_END_MS = 1_500L
 
-    const val EXIT_FADE_START_MS = 1_750L
-
-    /** Fondu d'entrée de l'application une fois l'introduction terminée. */
+    /** Fondu d'entrée de l'application une fois l'introduction (ou la préparation) terminée. */
     const val HANDOFF_MS = 250
 
     /** Le son ne démarre que si la ressource est prête dans ce délai : l'animation n'attend jamais davantage. */
@@ -54,14 +62,15 @@ object SplashTimeline {
     /** Retour ou OK ignorés pendant ce délai : le relâchement de la touche qui a lancé l'application ne doit pas passer l'intro. */
     const val SKIP_GUARD_MS = 500L
 
+    /** Image finale, fixe : logo, nom, phrase et signature visibles ; ni reflet, ni lueur, ni fondu. */
+    val settled = SplashFrame(
+        logoAlpha = 1f, logoScale = 1f, nameAlpha = 1f, taglineAlpha = 1f, creditAlpha = 1f,
+        sweep = null, glow = 0f,
+    )
+
     /** Image à l'instant [elapsedMs] ; sans animation ([reducedMotion]) : image finale fixe, sans reflet, lueur ni fondu. */
     fun frame(elapsedMs: Float, reducedMotion: Boolean): SplashFrame {
-        if (reducedMotion) {
-            return SplashFrame(
-                logoAlpha = 1f, logoScale = 1f, nameAlpha = 1f, taglineAlpha = 1f, creditAlpha = 1f,
-                sweep = null, glow = 0f, exitAlpha = 1f,
-            )
-        }
+        if (reducedMotion) return settled
         val t = elapsedMs.coerceIn(0f, TOTAL_MS.toFloat())
         val logo = easeOut(span(t, LOGO_FADE_START_MS, LOGO_FADE_END_MS))
         return SplashFrame(
@@ -72,7 +81,6 @@ object SplashTimeline {
             creditAlpha = easeOut(span(t, CREDIT_FADE_START_MS, CREDIT_FADE_END_MS)),
             sweep = sweepAt(t),
             glow = glowAt(t),
-            exitAlpha = 1f - smooth(span(t, EXIT_FADE_START_MS, TOTAL_MS)),
         )
     }
 

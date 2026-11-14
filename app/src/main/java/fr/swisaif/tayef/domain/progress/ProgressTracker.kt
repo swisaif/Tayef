@@ -87,6 +87,10 @@ class ProgressTracker(
                 durationMs = duration,
                 completed = completed,
                 updatedAt = now,
+                title = current.title,
+                image = current.image,
+                extension = current.extension,
+                next = current.next,
             ),
         )
         lastWriteElapsedMs = clock.elapsedMs()

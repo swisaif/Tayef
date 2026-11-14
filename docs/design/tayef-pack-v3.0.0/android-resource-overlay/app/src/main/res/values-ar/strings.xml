@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">طيف</string>
+    <string name="brand_bilingual">طيف / Tayef</string>
+    <string name="splash_tagline">شاشتك، عالمك.</string>
+    <string name="created_by">من إنشاء سيف السويلمي</string>
+    <string name="nav_live">مباشر</string>
+    <string name="nav_series">مسلسلات</string>
+    <string name="nav_movies">أفلام</string>
+    <string name="recent_additions">أضيف حديثًا</string>
+    <string name="categories">الفئات</string>
+    <string name="subcategories">الفئات الفرعية</string>
+    <string name="continue_watching">متابعة المشاهدة</string>
+    <string name="resume_at">المتابعة من %1$s</string>
+    <string name="restart_from_beginning">البدء من البداية</string>
+    <string name="watched">تمت المشاهدة</string>
+    <string name="in_progress">قيد المشاهدة</string>
+    <string name="player_quality">الجودة</string>
+    <string name="quality_auto">تلقائي</string>
+    <string name="quality_single">جودة واحدة</string>
+    <string name="audio">الصوت</string>
+    <string name="subtitles">الترجمة</string>
+    <string name="live_channels">القنوات — %1$s</string>
+    <string name="current_channel">القناة الحالية</string>
+    <string name="startup_sound">صوت بدء التشغيل</string>
+    <string name="exit_title">الخروج من طيف؟</string>
+    <string name="exit_message">سيتم الاحتفاظ بالتنقل وتقدم المشاهدة.</string>
+    <string name="cancel">إلغاء</string>
+    <string name="exit">خروج</string>
+    <string name="retry">إعادة المحاولة</string>
+    <string name="search">بحث</string>
+    <string name="settings">الإعدادات</string>
+    <string name="favorites">المفضلة</string>
+</resources>

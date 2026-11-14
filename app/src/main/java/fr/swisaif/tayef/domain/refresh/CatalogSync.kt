@@ -47,7 +47,13 @@ enum class SyncFailure { NETWORK, AUTH }
 data class SyncState(
     val inProgress: Boolean = false,
     val lastSuccessAtMs: Long? = null,
+    /** Échec global de la dernière passe (le plus grave des échecs de section) ; `null` si toutes les sections ont réussi. */
     val failure: SyncFailure? = null,
+    /**
+     * Échec **par section** de la dernière tentative : un échec sur les films ne rend pas le Live inutilisable (chaque
+     * section garde son dernier catalogue valide) et chaque écran propose son propre « Réessayer ».
+     */
+    val sectionFailures: Map<ContentType, SyncFailure> = emptyMap(),
 )
 
 enum class RequestOutcome { STARTED, ATTACHED, SKIPPED }
@@ -80,21 +86,32 @@ class CatalogSync(
     private val _state = MutableStateFlow(SyncState())
     val state: StateFlow<SyncState> = _state.asStateFlow()
 
-    fun request(reason: RefreshReason): RequestOutcome = synchronized(lock) {
+    /**
+     * Demande une actualisation. [priority] : section traitée en premier (celle de l'écran qui va s'afficher) ; les autres
+     * suivent dans l'ordre habituel. Les sections restent traitées l'une après l'autre : la priorité ne multiplie ni les
+     * requêtes ni la mémoire utilisée, elle change seulement l'ordre. [only] : actualise cette seule section (« Réessayer »
+     * d'un écran dont la section a échoué) ; une actualisation déjà en cours reste l'unique opération (la demande s'y
+     * rattache), jamais deux téléchargements identiques en parallèle.
+     */
+    fun request(reason: RefreshReason, priority: ContentType? = null, only: ContentType? = null): RequestOutcome = synchronized(lock) {
         if (running) {
             if (reason.forced && !runningForced) rerunForced = true
             return RequestOutcome.ATTACHED
         }
         val now = clock.nowMs()
-        val due = sections.filter { policy.isDue(reason, lastSuccess[it], now) }
+        val ordered = prioritized(only ?: priority).filter { only == null || it == only }
+        val due = ordered.filter { policy.isDue(reason, lastSuccess[it], now) }
         if (due.isEmpty()) return RequestOutcome.SKIPPED
         running = true
         runningForced = reason.forced
         val token = ++generation
         _state.update { it.copy(inProgress = true) }
-        job = scope.launch { run(due, token) }
+        job = scope.launch { run(due, ordered, token) }
         RequestOutcome.STARTED
     }
+
+    private fun prioritized(priority: ContentType?): List<ContentType> =
+        if (priority != null && priority in sections) listOf(priority) + sections.filter { it != priority } else sections
 
     /** Suppression de la source : arrête l'actualisation en cours et oublie les dates de succès. */
     fun cancelAndReset() {
@@ -109,7 +126,7 @@ class CatalogSync(
         toCancel?.cancel()
     }
 
-    private suspend fun run(initial: List<ContentType>, token: Int) {
+    private suspend fun run(initial: List<ContentType>, order: List<ContentType>, token: Int) {
         var finished = false
         try {
             var todo = initial
@@ -123,7 +140,7 @@ class CatalogSync(
                         synchronized(lock) {
                             if (token == generation) {
                                 lastSuccess[type] = now
-                                _state.update { it.copy(lastSuccessAtMs = now) }
+                                _state.update { it.copy(lastSuccessAtMs = now, sectionFailures = it.sectionFailures - type) }
                             }
                         }
                     } catch (e: CancellationException) {
@@ -131,6 +148,10 @@ class CatalogSync(
                     } catch (e: Throwable) {
                         val kind = classify(e)
                         if (failure == null || kind == SyncFailure.AUTH) failure = kind
+                        // L'échec d'une section est publié aussitôt : son écran propose « Réessayer » sans attendre les autres.
+                        synchronized(lock) {
+                            if (token == generation) _state.update { it.copy(sectionFailures = it.sectionFailures + (type to kind)) }
+                        }
                     }
                 }
                 val again = synchronized(lock) {
@@ -153,7 +174,7 @@ class CatalogSync(
                     finished = true
                     break
                 }
-                todo = sections
+                todo = order
             }
         } finally {
             if (!finished) {

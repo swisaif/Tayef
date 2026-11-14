@@ -3,9 +3,7 @@ package fr.swisaif.tayef.ui.detail
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -13,11 +11,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import fr.swisaif.tayef.R
 import fr.swisaif.tayef.ui.theme.AppColors
 import fr.swisaif.tayef.ui.theme.marqueeButtonColors
 
@@ -47,11 +48,19 @@ fun Backdrop(url: String?) {
     }
 }
 
+/**
+ * Action de favori des fiches (film, série) : « Ajouter aux favoris » avec un cœur vide, ou « Retirer des favoris » avec un
+ * cœur plein. Libellé et icône suivent l'état réel [isFavorite], jamais un état local au composant.
+ */
 @Composable
 fun FavoriteButton(isFavorite: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Button(onClick = onClick, colors = marqueeButtonColors(), modifier = modifier) {
-        Icon(if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder, contentDescription = null)
+        Icon(
+            painterResource(if (isFavorite) R.drawable.ic_tayef_favorite_filled else R.drawable.ic_tayef_favorite),
+            contentDescription = null,
+            modifier = Modifier.size(24.dp),
+        )
         Spacer(Modifier.width(8.dp))
-        Text(if (isFavorite) "Retirer des favoris" else "Ajouter aux favoris")
+        Text(stringResource(if (isFavorite) R.string.action_favorite_remove else R.string.action_favorite))
     }
 }

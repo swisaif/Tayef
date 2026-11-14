@@ -1,9 +1,11 @@
 package fr.swisaif.tayef
 
+import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -12,6 +14,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import fr.swisaif.tayef.data.AppContainer
+import fr.swisaif.tayef.data.watchnext.ResumeIntents
+import fr.swisaif.tayef.data.watchnext.TvProviderWatchNextGateway
+import fr.swisaif.tayef.data.watchnext.WRITE_EPG_DATA_PERMISSION
 import fr.swisaif.tayef.domain.refresh.RefreshReason
 import fr.swisaif.tayef.domain.session.FreshReason
 import fr.swisaif.tayef.domain.session.StartDecision
@@ -30,6 +35,8 @@ import kotlinx.coroutines.launch
  *
  * - création : décision de démarrage (premier lancement, sortie confirmée, absence de 2 h ou plus, restauration) ;
  *   l'introduction animée (`StartupCoordinator`) n'est jouée que pour un nouveau démarrage sans état restaurable ;
+ *   le chargement des données utiles (section de l'écran à afficher d'abord) part aussitôt, en parallèle de
+ *   l'introduction (`StartupPreparation`, fenêtre de 4 s au plus) ;
  * - `onStart` : absence longue ⇒ retour à l'Accueil et actualisation forcée, sans introduction ; sinon actualisation
  *   avec anti-rebond ;
  * - `onStop` : son d'introduction libéré aussitôt, instantané écrit (heure murale) pour survivre à la mort du processus ;
@@ -40,11 +47,32 @@ class MainActivity : ComponentActivity() {
     private lateinit var container: AppContainer
     private var resetToken by mutableIntStateOf(0)
 
+    /** Résultat de la demande de permission Watch Next : accordée, la publication part aussitôt (jamais de lecture touchée). */
+    private val watchNextPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) container.watchNext.request()
+    }
+
+    /**
+     * Si la permission d'écriture Watch Next n'est pas accordée à l'installation, elle est demandée **une seule fois**
+     * (Android TV sous Android 8.0 ou plus seulement) ; refusée ou non demandable, la publication reste inactive et Tayef
+     * fonctionne à l'identique. Le choix n'est jamais redemandé.
+     */
+    private fun askWatchNextPermissionOnce() {
+        if (!TvProviderWatchNextGateway.isSupportedDevice(this) || TvProviderWatchNextGateway.isPermissionGranted(this)) return
+        val flags = getSharedPreferences(FLAGS, MODE_PRIVATE)
+        if (flags.getBoolean(KEY_WATCH_NEXT_ASKED, false)) return
+        flags.edit().putBoolean(KEY_WATCH_NEXT_ASKED, true).apply()
+        runCatching { watchNextPermission.launch(WRITE_EPG_DATA_PERMISSION) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         container = (application as TayefApp).container
         val recreated = savedInstanceState != null
         container.startup.onActivityCreated(recreated)
+        // Lien de reprise de l'accueil système (démarrage à froid) : seul le jeton opaque est retenu, jamais une URL. Une
+        // activité recréée (langue, rotation) ne rejoue pas l'intention d'origine.
+        if (!recreated) ResumeIntents.tokenOf(intent)?.let { container.resumeInbox.offer(it) }
 
         setContent {
             TayefTheme {
@@ -60,9 +88,18 @@ class MainActivity : ComponentActivity() {
                         // Processus détruit puis rouvert après 2 h ou plus : le système restaure la pile de navigation et
                         // l'état des écrans (savedInstanceState) ; on revient à l'Accueil au lieu de rouvrir cet ancien contexte.
                         if (recreated && decision is StartDecision.Fresh) resetToken++
-                        if (saved != null) container.sync.request(refreshReasonFor(decision))
+                        // Reprise demandée par l'accueil système : ni introduction ni attente des catalogues, le contenu se
+                        // lance directement ; l'actualisation (forcée si l'absence a été longue) continue en arrière-plan.
+                        val direct = saved != null && container.resumeInbox.hasPending()
+                        val displayed = if (direct && decision is StartDecision.Fresh) StartDecision.Continue else decision
+                        if (saved != null) {
+                            // Chargement lancé tout de suite (aucun délai avant les requêtes), la section de l'écran qui va
+                            // s'afficher d'abord ; seul un démarrage qui affiche l'introduction attend ses données (fenêtre
+                            // de 4 s au plus). Restauration et retour d'arrière-plan : ouverture directe, aucun splash.
+                            container.preparation.start(displayed, container.lastSectionName, refreshReasonFor(decision))
+                        }
                         start = if (saved != null) HomeRoute else LoginRoute
-                        container.startup.onStartupDecided(decision, startupSoundEnabled())
+                        container.startup.onStartupDecided(displayed, startupSoundEnabled())
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -76,6 +113,7 @@ class MainActivity : ComponentActivity() {
                         container.startup.retryInit()
                         initAttempt++
                     },
+                    onRetryData = { container.preparation.retry() },
                     onRetryReload = { container.fullReload.retry() },
                 ) {
                     start?.let { AppNavHost(container, it, resetToken, onQuit = ::quit) }
@@ -84,12 +122,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Application déjà ouverte : un lien de reprise de l'accueil système arrive ici (`singleTask`), jamais un second exemplaire. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        ResumeIntents.tokenOf(intent)?.let { container.resumeInbox.offer(it) }
+    }
+
     override fun onStart() {
         super.onStart()
         if (container.repository.sourceId == null) return
+        // Accueil système : réconciliation au retour au premier plan (retraits depuis le lanceur, contenus supprimés…).
+        askWatchNextPermissionOnce()
+        container.watchNext.request()
         when (val decision = container.sessionState.foreground()) {
             is StartDecision.Fresh -> {
-                resetToken++
+                // Un lien de reprise en attente prime : le contenu demandé se lance, sans retour forcé à l'Accueil.
+                if (!container.resumeInbox.hasPending()) resetToken++
                 container.sync.request(refreshReasonFor(decision))
             }
             else -> container.sync.request(RefreshReason.FOREGROUND)
@@ -101,6 +150,8 @@ class MainActivity : ComponentActivity() {
         // Home, autre application ou recréation : son libéré tout de suite, introduction jamais rejouée au retour.
         container.startup.interrupt()
         container.sessionState.onStop()
+        // Passage en arrière-plan : la carte de l'accueil système reflète la dernière progression écrite.
+        container.watchNext.request()
     }
 
     /** « Quitter » confirmé : instantané marqué « sortie confirmée », puis fin de la tâche (jamais `System.exit`). */
@@ -128,5 +179,7 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "MainActivity"
+        const val FLAGS = "tayef_flags"
+        const val KEY_WATCH_NEXT_ASKED = "watch_next_permission_asked"
     }
 }

@@ -1,6 +1,7 @@
 package fr.swisaif.tayef.testutil
 
 import fr.swisaif.tayef.data.Credentials
+import fr.swisaif.tayef.domain.progress.EpisodeRef
 import fr.swisaif.tayef.domain.progress.ProgressRecord
 import fr.swisaif.tayef.domain.progress.ProgressType
 
@@ -32,6 +33,10 @@ object Fixtures {
         seriesId: String? = null,
         season: Int? = null,
         episode: Int? = null,
+        title: String? = null,
+        image: String? = null,
+        extension: String? = null,
+        next: EpisodeRef? = null,
     ): ProgressRecord = ProgressRecord(
         sourceId = sourceId,
         type = type,
@@ -43,9 +48,13 @@ object Fixtures {
         durationMs = durationMs,
         completed = completed,
         updatedAt = updatedAt,
+        title = title,
+        image = image,
+        extension = extension,
+        next = next,
     )
 
-    /** Enregistrement d'un épisode de la série « series-1 ». */
+    /** Enregistrement d'un épisode de la série « series-1 » (ou [seriesId]). */
     fun episodeRecord(
         contentId: String,
         season: Int = 1,
@@ -55,6 +64,10 @@ object Fixtures {
         completed: Boolean = false,
         updatedAt: Long = 1_000L,
         sourceId: String = SOURCE_A,
+        seriesId: String = "series-1",
+        title: String? = null,
+        image: String? = null,
+        next: EpisodeRef? = null,
     ): ProgressRecord = progressRecord(
         contentId = contentId,
         sourceId = sourceId,
@@ -63,8 +76,11 @@ object Fixtures {
         durationMs = durationMs,
         completed = completed,
         updatedAt = updatedAt,
-        seriesId = "series-1",
+        seriesId = seriesId,
         season = season,
         episode = episode,
+        title = title,
+        image = image,
+        next = next,
     )
 }

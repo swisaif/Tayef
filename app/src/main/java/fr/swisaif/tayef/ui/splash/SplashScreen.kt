@@ -1,5 +1,9 @@
 package fr.swisaif.tayef.ui.splash
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -50,7 +54,9 @@ import fr.swisaif.tayef.domain.splash.SplashFrame
 import fr.swisaif.tayef.domain.splash.SplashTimeline
 import fr.swisaif.tayef.domain.splash.SplashTypography
 import fr.swisaif.tayef.domain.splash.StartupCoordinator
+import fr.swisaif.tayef.domain.splash.StartupPhase
 import fr.swisaif.tayef.domain.splash.SweepGeometry
+import fr.swisaif.tayef.ui.common.Spinner
 import fr.swisaif.tayef.ui.theme.AppColors
 import fr.swisaif.tayef.ui.theme.Dimens
 import kotlin.math.cos
@@ -63,15 +69,21 @@ private const val SweepTiltRadians = 0.35f
 /**
  * Introduction animée (≈ 2 s), jouée une seule fois : pilote l'horloge de l'animation et démarre le son au premier
  * instant visible, pour que le reflet (0,2 s à 0,9 s) suive la montée du son. Ne bloque rien : le chargement des
- * données se fait en parallèle et l'introduction ne dure jamais plus que [SplashTimeline.TOTAL_MS].
+ * données se fait en parallèle et l'animation ne dure jamais plus que [SplashTimeline.TOTAL_MS].
+ *
+ * Après l'animation, l'image reste **fixe** (logo, nom, phrase, signature : ni reflet, ni son, ni fondu) tant que
+ * l'hôte la garde à l'écran ; [showProgress] ajoute alors un indicateur discret (le chargement continue). Composée alors
+ * que l'introduction a déjà été jouée (« Réessayer », recréation), elle affiche directement l'image fixe : jamais de
+ * seconde traversée lumineuse ni de second son.
  *
  * OK passe l'introduction (après [SplashTimeline.SKIP_GUARD_MS]) ; Retour est géré par l'hôte.
  */
 @Composable
-fun SplashIntro(coordinator: StartupCoordinator, modifier: Modifier = Modifier) {
+fun SplashIntro(coordinator: StartupCoordinator, modifier: Modifier = Modifier, showProgress: Boolean = false) {
     val context = LocalContext.current
     val reducedMotion = remember { isReducedMotion(context) }
-    val elapsedMs = remember { mutableFloatStateOf(0f) }
+    val alreadyPlayed = remember { coordinator.phase.value !is StartupPhase.Intro }
+    val elapsedMs = remember { mutableFloatStateOf(if (alreadyPlayed) SplashTimeline.TOTAL_MS.toFloat() else 0f) }
     val focus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
@@ -79,10 +91,17 @@ fun SplashIntro(coordinator: StartupCoordinator, modifier: Modifier = Modifier) 
         runCatching { focus.requestFocus() }
     }
     LaunchedEffect(Unit) {
-        coordinator.awaitSoundReady(SplashTimeline.SOUND_READY_TIMEOUT_MS)
-        val startNanos = withFrameNanos { now ->
-            coordinator.startPlayback()
-            now
+        if (alreadyPlayed) return@LaunchedEffect
+        val resumedAtMs = coordinator.introElapsedMs()
+        val startNanos = if (resumedAtMs == null) {
+            coordinator.awaitSoundReady(SplashTimeline.SOUND_READY_TIMEOUT_MS)
+            withFrameNanos { now ->
+                coordinator.startPlayback()
+                now
+            }
+        } else {
+            // Activité recréée pendant l'introduction : l'animation reprend où elle en était, sans nouveau son.
+            withFrameNanos { now -> now - resumedAtMs * NANOS_PER_MS_LONG }
         }
         while (elapsedMs.floatValue < SplashTimeline.TOTAL_MS) {
             elapsedMs.floatValue = withFrameNanos { now -> (now - startNanos) / NANOS_PER_MS }
@@ -93,6 +112,7 @@ fun SplashIntro(coordinator: StartupCoordinator, modifier: Modifier = Modifier) 
     SplashContent(
         elapsedMs = { elapsedMs.floatValue },
         reducedMotion = reducedMotion,
+        showProgress = showProgress,
         modifier = modifier
             .focusRequester(focus)
             .focusable()
@@ -110,7 +130,12 @@ fun SplashIntro(coordinator: StartupCoordinator, modifier: Modifier = Modifier) 
 
 /** Rendu pur de l'introduction à l'instant donné ; les textes viennent des ressources FR et AR. */
 @Composable
-fun SplashContent(elapsedMs: () -> Float, reducedMotion: Boolean, modifier: Modifier = Modifier) {
+fun SplashContent(
+    elapsedMs: () -> Float,
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier,
+    showProgress: Boolean = false,
+) {
     val frame = { SplashTimeline.frame(elapsedMs(), reducedMotion) }
     // L'espacement des lettres est réservé au latin : en arabe il casserait la liaison des lettres.
     val letterSpacing = SplashTypography.nameLetterSpacingSp(LocalLayoutDirection.current == LayoutDirection.Rtl).sp
@@ -139,7 +164,7 @@ fun SplashContent(elapsedMs: () -> Float, reducedMotion: Boolean, modifier: Modi
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = letterSpacing,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.graphicsLayer { frame().let { alpha = it.nameAlpha * it.exitAlpha } },
+                modifier = Modifier.graphicsLayer { alpha = frame().nameAlpha },
             )
             Spacer(Modifier.height(8.dp))
             Text(
@@ -147,8 +172,19 @@ fun SplashContent(elapsedMs: () -> Float, reducedMotion: Boolean, modifier: Modi
                 color = AppColors.TextMuted,
                 fontSize = 22.sp,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.graphicsLayer { frame().let { alpha = it.taglineAlpha * it.exitAlpha } },
+                modifier = Modifier.graphicsLayer { alpha = frame().taglineAlpha },
             )
+        }
+        // Indicateur discret : en bas, hors du groupe centré (le logo ne bouge pas quand il apparaît), après l'animation seulement.
+        AnimatedVisibility(
+            visible = showProgress,
+            enter = fadeIn(tween(PROGRESS_FADE_MS)),
+            exit = fadeOut(tween(PROGRESS_FADE_MS)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = Dimens.SafeV + 56.dp),
+        ) {
+            Spinner(diameter = 22.dp, color = AppColors.TextMuted)
         }
         Text(
             text = stringResource(R.string.splash_credit),
@@ -158,7 +194,7 @@ fun SplashContent(elapsedMs: () -> Float, reducedMotion: Boolean, modifier: Modi
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = Dimens.SafeV + 12.dp)
-                .graphicsLayer { frame().let { alpha = it.creditAlpha * it.exitAlpha } },
+                .graphicsLayer { alpha = frame().creditAlpha },
         )
     }
 }
@@ -169,7 +205,7 @@ private fun SplashGlow(frame: () -> SplashFrame) {
     Box(
         Modifier
             .requiredSize(GlowSize)
-            .graphicsLayer { frame().let { alpha = it.glow * it.exitAlpha } }
+            .graphicsLayer { alpha = frame().glow }
             .background(
                 Brush.radialGradient(
                     0f to AppColors.Marquee.copy(alpha = 0.30f),
@@ -194,7 +230,7 @@ private fun SplashLogo(frame: () -> SplashFrame, modifier: Modifier = Modifier) 
         modifier = modifier
             .graphicsLayer {
                 val f = frame()
-                alpha = f.logoAlpha * f.exitAlpha
+                alpha = f.logoAlpha
                 scaleX = f.logoScale
                 scaleY = f.logoScale
                 compositingStrategy = CompositingStrategy.Offscreen
@@ -230,3 +266,7 @@ private fun DrawScope.drawLight(frame: SplashFrame) {
 
 private val VIOLET = Color(0xFF8B5CF6)
 private const val NANOS_PER_MS = 1_000_000f
+private const val NANOS_PER_MS_LONG = 1_000_000L
+
+/** Apparition et disparition douces de l'indicateur de chargement : discret, jamais un clignotement. */
+private const val PROGRESS_FADE_MS = 300

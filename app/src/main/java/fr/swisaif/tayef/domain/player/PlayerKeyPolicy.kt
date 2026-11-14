@@ -3,24 +3,35 @@ package fr.swisaif.tayef.domain.player
 /** Touches directionnelles et OK, vues par le lecteur quand aucune vue enfant ne les a consommées. */
 enum class RemoteKey { UP, DOWN, LEFT, RIGHT, CENTER }
 
-/** Effet d'une touche de télécommande sur l'image du lecteur. */
+/** Effet d'une touche de télécommande sur le lecteur. */
 enum class RemoteAction {
-    /** Rien à faire : la touche est laissée au focus (boutons de la barre, panneau). */
+    /** Rien à faire : la touche est laissée à l'élément qui a le focus (boutons de la barre, panneau). */
     PASS_THROUGH,
     ZAP_NEXT,
     ZAP_PREVIOUS,
     SHOW_BAR,
     OPEN_CHANNELS,
+
+    /** Direct : ▶ sur la bannière déjà affichée ouvre « Audio et sous-titres » (la bannière n'a aucun bouton). */
+    OPEN_AUDIO_SUBTITLES,
     SKIP_BACK,
     SKIP_FORWARD,
-    TOGGLE_PLAY,
+
+    /** Direct : OK valide le numéro de chaîne en cours de saisie au pavé. */
+    COMMIT_CHANNEL_ENTRY,
+
+    /** La barre est affichée mais le focus est resté sur l'image : il est ramené sur un contrôle de la barre. */
+    FOCUS_CONTROLS,
 }
 
 /**
- * Table des touches du lecteur (maître 3.8), sans panneau ouvert.
- * Direct : OK ouvre le panneau des chaînes, ▲ ▼ zappent, ◀ ouvre aussi le panneau, ▶ affiche la barre.
- * Film et épisode : OK lecture/pause, ◀ ▶ sauts, ▲ ▼ affichent la barre.
- * Barre visible : ◀ ▶ appartiennent au focus de la barre (déplacement entre contrôles, barre de progression).
+ * Table des touches de l'image du lecteur, c'est-à-dire quand aucune fenêtre ni aucun panneau n'est ouvert (maître 3.8).
+ *
+ * Direct : OK et ◀ ouvrent toujours la liste des chaînes, ▲ ▼ zappent, ▶ affiche la bannière puis ouvre « Audio et
+ * sous-titres ». La bannière du direct n'a aucun contrôle focalisable : aucun bouton ne peut retenir OK.
+ *
+ * Film et épisode : OK affiche la barre (le focus va alors sur une action visible), ◀ ▶ sautent, ▲ ▼ affichent la barre.
+ * Barre visible : OK, ◀ ▶ ▲ ▼ appartiennent au contrôle qui a le focus ([RemoteAction.PASS_THROUGH]).
  */
 object PlayerKeyPolicy {
 
@@ -36,15 +47,19 @@ object PlayerKeyPolicy {
             else -> RemoteAction.PASS_THROUGH
         }
         RemoteKey.LEFT -> when {
-            barVisible -> RemoteAction.PASS_THROUGH
             isLive -> RemoteAction.OPEN_CHANNELS
+            barVisible -> RemoteAction.PASS_THROUGH
             else -> RemoteAction.SKIP_BACK
         }
         RemoteKey.RIGHT -> when {
+            isLive -> if (barVisible) RemoteAction.OPEN_AUDIO_SUBTITLES else RemoteAction.SHOW_BAR
             barVisible -> RemoteAction.PASS_THROUGH
-            isLive -> RemoteAction.SHOW_BAR
             else -> RemoteAction.SKIP_FORWARD
         }
-        RemoteKey.CENTER -> if (isLive) RemoteAction.OPEN_CHANNELS else RemoteAction.TOGGLE_PLAY
+        RemoteKey.CENTER -> when {
+            isLive -> RemoteAction.OPEN_CHANNELS
+            barVisible -> RemoteAction.PASS_THROUGH
+            else -> RemoteAction.SHOW_BAR
+        }
     }
 }

@@ -25,9 +25,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +49,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import fr.swisaif.tayef.R
 import fr.swisaif.tayef.data.EpgEntry
+import fr.swisaif.tayef.data.FavoriteItem
+import fr.swisaif.tayef.data.FavoriteKey
 import fr.swisaif.tayef.data.PlayInfo
 import fr.swisaif.tayef.data.PlayItem
 import fr.swisaif.tayef.domain.player.ArabicTrackPolicy
@@ -70,10 +72,15 @@ import fr.swisaif.tayef.domain.progress.ProgressKey
 import fr.swisaif.tayef.domain.progress.ProgressRecord
 import fr.swisaif.tayef.domain.progress.WatchedPolicy
 import fr.swisaif.tayef.domain.progress.WatchStatus
+import fr.swisaif.tayef.ui.common.ContentContextMenu
+import fr.swisaif.tayef.ui.common.ContentMenuState
+import fr.swisaif.tayef.ui.common.ContentMenuTarget
+import fr.swisaif.tayef.ui.common.FavoriteBadge
 import fr.swisaif.tayef.ui.common.WatchIndicator
 import fr.swisaif.tayef.ui.common.formatDuration
 import fr.swisaif.tayef.ui.common.formatTime
 import fr.swisaif.tayef.ui.common.indicatorFor
+import fr.swisaif.tayef.ui.common.requestFocusWhenReady
 import fr.swisaif.tayef.ui.theme.AppColors
 import java.util.Locale
 
@@ -105,12 +112,10 @@ fun PanelFrame(title: String, modifier: Modifier = Modifier, content: @Composabl
     }
 }
 
+/** Place le focus sur [requester] à l'ouverture du panneau (ou au changement de [key]), sans jamais le redemander ensuite. */
 @Composable
 private fun RequestFocusOnce(requester: FocusRequester, key: Any? = Unit) {
-    LaunchedEffect(key) {
-        withFrameNanos { }
-        runCatching { requester.requestFocus() }
-    }
+    LaunchedEffect(key) { requester.requestFocusWhenReady() }
 }
 
 @Composable
@@ -121,21 +126,28 @@ private fun OptionRow(
     modifier: Modifier = Modifier,
     trailing: String? = null,
     leading: (@Composable BoxScope.() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    favorite: Boolean = false,
 ) {
     ListItem(
         selected = false,
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier,
         leadingContent = leading,
         headlineContent = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        trailingContent = when {
-            trailing != null -> {
-                { Text(trailing, style = MaterialTheme.typography.labelLarge, color = AppColors.TextMuted, maxLines = 1) }
+        trailingContent = if (trailing == null && !selected && !favorite) {
+            null
+        } else {
+            {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (favorite) FavoriteBadge(size = 24.dp)
+                    when {
+                        trailing != null -> Text(trailing, style = MaterialTheme.typography.labelLarge, color = AppColors.TextMuted, maxLines = 1)
+                        selected -> Icon(painterResource(R.drawable.ic_tayef_check), contentDescription = null, modifier = Modifier.size(20.dp))
+                    }
+                }
             }
-            selected -> {
-                { Icon(painterResource(R.drawable.ic_tayef_check), contentDescription = null, modifier = Modifier.size(20.dp)) }
-            }
-            else -> null
         },
     )
 }
@@ -298,28 +310,53 @@ fun SettingsPanel(
     RequestFocusOnce(firstFocus, page)
     val resolvedQuality = if (QualityPolicy.isChoiceAvailable(qualityLevels)) QualityPolicy.resolve(qualityLevels, qualityHeight) else null
 
+    // Retour d'une sous-page : le focus revient sur la ligne du menu qui l'avait ouverte (sinon sur la première).
+    var lastOpened by remember { mutableStateOf<SettingsPage?>(null) }
+    val hubRows = buildList {
+        if (!isLive) add(SettingsPage.SPEED)
+        add(SettingsPage.ASPECT)
+        if (QualityPolicy.isChoiceAvailable(qualityLevels)) add(SettingsPage.QUALITY)
+        add(SettingsPage.SUBTITLE_STYLE)
+        if (isSeries) add(SettingsPage.EPISODES)
+        add(SettingsPage.INFO)
+        add(SettingsPage.SLEEP)
+    }
+    val hubAnchor = lastOpened?.takeIf { it in hubRows } ?: hubRows.first()
+    fun hubFocus(row: SettingsPage): Modifier = if (hubAnchor == row) Modifier.focusRequester(firstFocus) else Modifier
+    val openPage: (SettingsPage) -> Unit = {
+        lastOpened = it
+        onOpenPage(it)
+    }
+
     when (page) {
         SettingsPage.HUB -> PanelFrame(stringResource(R.string.player_more_settings)) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (!isLive) {
                     OptionRow(
-                        stringResource(R.string.player_setting_speed), false, { onOpenPage(SettingsPage.SPEED) },
-                        Modifier.focusRequester(firstFocus), trailing = speedLabel(prefs.speed),
+                        stringResource(R.string.player_setting_speed), false, { openPage(SettingsPage.SPEED) },
+                        hubFocus(SettingsPage.SPEED), trailing = speedLabel(prefs.speed),
                     )
                 }
                 OptionRow(
-                    stringResource(R.string.player_setting_aspect), false, { onOpenPage(SettingsPage.ASPECT) },
-                    if (isLive) Modifier.focusRequester(firstFocus) else Modifier, trailing = aspectLabel(prefs.aspect),
+                    stringResource(R.string.player_setting_aspect), false, { openPage(SettingsPage.ASPECT) },
+                    hubFocus(SettingsPage.ASPECT), trailing = aspectLabel(prefs.aspect),
                 )
                 if (QualityPolicy.isChoiceAvailable(qualityLevels)) {
                     OptionRow(
-                        stringResource(R.string.player_setting_quality), false, { onOpenPage(SettingsPage.QUALITY) },
+                        stringResource(R.string.player_setting_quality), false, { openPage(SettingsPage.QUALITY) },
+                        hubFocus(SettingsPage.QUALITY),
                         trailing = resolvedQuality?.let { QualityLabels.resolution(it.height) } ?: stringResource(R.string.quality_auto),
                     )
                 }
-                OptionRow(stringResource(R.string.player_setting_subtitle_style), false, { onOpenPage(SettingsPage.SUBTITLE_STYLE) }, trailing = "›")
+                OptionRow(
+                    stringResource(R.string.player_setting_subtitle_style), false, { openPage(SettingsPage.SUBTITLE_STYLE) },
+                    hubFocus(SettingsPage.SUBTITLE_STYLE), trailing = "›",
+                )
                 if (isSeries) {
-                    OptionRow(stringResource(R.string.player_setting_episodes), false, { onOpenPage(SettingsPage.EPISODES) }, trailing = "›")
+                    OptionRow(
+                        stringResource(R.string.player_setting_episodes), false, { openPage(SettingsPage.EPISODES) },
+                        hubFocus(SettingsPage.EPISODES), trailing = "›",
+                    )
                     OptionRow(
                         stringResource(R.string.player_setting_autoplay), false, onToggleAutoplay,
                         trailing = stringResource(if (prefs.autoplayNext) R.string.common_on else R.string.common_off),
@@ -331,8 +368,11 @@ fun SettingsPanel(
                         false, onToggleFavorite,
                     )
                 }
-                OptionRow(stringResource(R.string.player_setting_info), false, { onOpenPage(SettingsPage.INFO) }, trailing = "›")
-                OptionRow(stringResource(R.string.player_setting_sleep), false, { onOpenPage(SettingsPage.SLEEP) }, trailing = sleepLabel(sleep))
+                OptionRow(stringResource(R.string.player_setting_info), false, { openPage(SettingsPage.INFO) }, hubFocus(SettingsPage.INFO), trailing = "›")
+                OptionRow(
+                    stringResource(R.string.player_setting_sleep), false, { openPage(SettingsPage.SLEEP) },
+                    hubFocus(SettingsPage.SLEEP), trailing = sleepLabel(sleep),
+                )
             }
         }
 
@@ -628,17 +668,36 @@ private fun InfoLine(label: String, value: String) {
     }
 }
 
-/** Liste rapide des chaînes (OK ou ◀ en LIVE) avec « Dernière chaîne » en tête quand elle existe. */
+/**
+ * Liste rapide des chaînes (OK ou ◀ en LIVE) avec « Dernière chaîne » en tête quand elle existe. OK sur une chaîne la
+ * lance ; un appui long ouvre le menu « Ajouter aux favoris » ou « Retirer des favoris » / « Annuler » : la lecture continue
+ * derrière et rien n'est lancé tant que le menu est ouvert. Le menu fermé, le focus revient sur la chaîne d'origine.
+ */
 @Composable
 fun ChannelListPanel(
     items: List<PlayItem>,
     currentIndex: Int,
     lastIndex: Int?,
+    favoriteKeys: Set<FavoriteKey> = emptySet(),
+    onSetFavorite: (FavoriteItem, Boolean) -> Unit = { _, _ -> },
     onSelect: (Int) -> Unit,
 ) {
     val currentFocus = remember { FocusRequester() }
     RequestFocusOnce(currentFocus)
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex - 3).coerceAtLeast(0))
+    val menu = remember { ContentMenuState() }
+    val originFocus = remember { FocusRequester() }
+    var originIndex by remember { mutableIntStateOf(-1) }
+    var menuClosed by remember { mutableIntStateOf(0) }
+    LaunchedEffect(menuClosed) {
+        if (menuClosed > 0) originFocus.requestFocusWhenReady()
+    }
+    fun isFavorite(item: PlayItem): Boolean = item.favorite?.favoriteKey?.let { it in favoriteKeys } == true
+    fun openMenu(index: Int) {
+        val favorite = items.getOrNull(index)?.favorite ?: return
+        if (menu.open(ContentMenuTarget(favorite = favorite))) originIndex = index
+    }
+
     PanelFrame(stringResource(R.string.player_live_channels)) {
         if (lastIndex != null && lastIndex in items.indices && lastIndex != currentIndex) {
             OptionRow(
@@ -654,9 +713,20 @@ fun ChannelListPanel(
                     label = stringResource(R.string.player_live_title, item.number ?: (index + 1), item.title),
                     selected = index == currentIndex,
                     onClick = { onSelect(index) },
-                    modifier = if (index == currentIndex) Modifier.focusRequester(currentFocus) else Modifier,
+                    onLongClick = if (item.favorite != null) ({ openMenu(index) }) else null,
+                    favorite = isFavorite(item),
+                    modifier = Modifier
+                        .then(if (index == currentIndex) Modifier.focusRequester(currentFocus) else Modifier)
+                        .then(if (index == originIndex) Modifier.focusRequester(originFocus) else Modifier),
                 )
             }
         }
     }
+
+    ContentContextMenu(
+        state = menu,
+        favoriteKeys = favoriteKeys,
+        onSetFavorite = onSetFavorite,
+        onClosed = { _, _ -> menuClosed++ },
+    )
 }

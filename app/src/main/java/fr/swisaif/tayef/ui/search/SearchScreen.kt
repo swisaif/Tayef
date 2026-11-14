@@ -3,6 +3,7 @@ package fr.swisaif.tayef.ui.search
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -11,11 +12,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -24,21 +28,46 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.tv.material3.Text
+import fr.swisaif.tayef.R
 import fr.swisaif.tayef.data.AppContainer
 import fr.swisaif.tayef.data.CatalogItem
+import fr.swisaif.tayef.data.ContentType
+import fr.swisaif.tayef.data.FavoriteItem
+import fr.swisaif.tayef.data.FavoriteKey
 import fr.swisaif.tayef.data.LiveStream
 import fr.swisaif.tayef.data.PlayItem
 import fr.swisaif.tayef.data.SearchResults
+import fr.swisaif.tayef.data.SearchScope
 import fr.swisaif.tayef.data.XtreamRepository
 import fr.swisaif.tayef.data.attempt
 import fr.swisaif.tayef.data.toUserMessage
+import fr.swisaif.tayef.domain.catalog.CatalogLayoutBuilder
+import fr.swisaif.tayef.domain.catalog.GroupId
+import fr.swisaif.tayef.domain.progress.ProgressKey
+import fr.swisaif.tayef.domain.progress.ProgressRecord
+import fr.swisaif.tayef.domain.progress.WatchedPolicy
+import fr.swisaif.tayef.domain.search.SearchHistory
+import fr.swisaif.tayef.domain.search.SearchHistoryRepository
+import fr.swisaif.tayef.ui.browse.groupLabelRes
+import fr.swisaif.tayef.ui.design.FilterChip
+import fr.swisaif.tayef.ui.theme.AppColors
+import fr.swisaif.tayef.ui.theme.Design
+import fr.swisaif.tayef.ui.theme.TayefType
+import fr.swisaif.tayef.ui.common.ContentContextMenu
+import fr.swisaif.tayef.ui.common.ContentMenuState
+import fr.swisaif.tayef.ui.common.ContentMenuTarget
 import fr.swisaif.tayef.ui.common.ContentRow
 import fr.swisaif.tayef.ui.common.EmptyHint
 import fr.swisaif.tayef.ui.common.InitialFocus
@@ -48,52 +77,186 @@ import fr.swisaif.tayef.ui.common.PosterCard
 import fr.swisaif.tayef.ui.common.SectionTitle
 import fr.swisaif.tayef.ui.common.TvTextField
 import fr.swisaif.tayef.ui.common.catalogIndicator
+import fr.swisaif.tayef.ui.common.requestFocusWhenReady
 import fr.swisaif.tayef.ui.navigation.PlayAction
 import fr.swisaif.tayef.ui.theme.Dimens
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-class SearchViewModel(private val repository: XtreamRepository) : ViewModel() {
+/** Étiquette de test du champ de saisie. */
+const val SEARCH_FIELD_TAG = "search_field"
+
+/** Délai avant de lancer une recherche locale après la dernière frappe : peu de lectures, résultats vite à jour. */
+const val SEARCH_DEBOUNCE_MS = 250L
+
+/**
+ * Recherche locale (index plein texte Room), instantanée et sans réseau :
+ * - délai de [debounceMs] après la dernière frappe, saisies identiques ignorées, recherche obsolète annulée (`collectLatest`) :
+ *   une ancienne réponse ne remplace jamais la recherche courante ;
+ * - périmètre : « groupe courant » (depuis un écran de catalogue : [scopeType], [scopeGroup]) ou tout le catalogue ;
+ * - une saisie de moins de deux caractères ne lance rien (jamais de recherche non bornée) ;
+ * - aucun endpoint de recherche n'existe dans l'API Xtream : rien n'est complété en ligne ; la couverture dépend de
+ *   l'actualisation des catalogues, signalée discrètement par [UiState.incomplete].
+ *
+ * Historique : les [SearchHistory.MAX_ENTRIES] dernières recherches **validées** (touche « Rechercher » du clavier, ou
+ * ouverture d'un résultat issu de la recherche) sont enregistrées par source dans [history] ; jamais chaque caractère
+ * saisi. Les écritures partent dans [scope] (portée applicative) : une recherche validée juste avant de quitter l'écran
+ * n'est jamais perdue.
+ */
+class SearchViewModel(
+    private val repository: XtreamRepository,
+    private val scopeType: ContentType? = null,
+    private val scopeGroup: GroupId? = null,
+    private val debounceMs: Long = SEARCH_DEBOUNCE_MS,
+    private val history: SearchHistoryRepository? = null,
+    private val historyScope: CoroutineScope? = null,
+) : ViewModel() {
 
     data class UiState(
         val loading: Boolean = false,
         val searched: Boolean = false,
         val results: SearchResults = SearchResults(),
         val error: String? = null,
+        /** Un catalogue interrogé n'a pas encore abouti à une actualisation complète : des résultats peuvent arriver. */
+        val incomplete: Boolean = false,
     )
 
     var query by mutableStateOf("")
         private set
 
-    val state: StateFlow<UiState> = snapshotFlow { query.trim() }
-        .debounce(450)
-        .distinctUntilChanged()
-        .flatMapLatest { q ->
-            if (q.length < 2) {
-                flowOf(UiState())
-            } else {
-                flow {
-                    emit(UiState(loading = true))
-                    emit(
-                        attempt { repository.search(q) }.fold(
-                            onSuccess = { UiState(searched = true, results = it) },
-                            onFailure = { UiState(searched = true, error = it.toUserMessage()) },
-                        ),
+    /** Vrai : tout le catalogue ; faux : le groupe courant. Sans groupe connu, toujours tout le catalogue. */
+    var wholeCatalog by mutableStateOf(scopeGroup == null)
+        private set
+
+    /** Le périmètre « groupe courant » est calculé (catégories locales connues) : le choix de périmètre est alors proposé. */
+    var hasGroupScope by mutableStateOf(false)
+        private set
+
+    private var groupScope: SearchScope? = null
+
+    /** Focus, défilement et résultat ouvert : restaurés au retour sur l'écran (voir [SearchScreenMemory]). */
+    val memory = SearchScreenMemory()
+
+    private val _state = MutableStateFlow(UiState())
+
+    /**
+     * État de la recherche. Il vit tant que le ViewModel vit : un retour sur l'écran après une longue absence (fiche,
+     * lecteur) ne relance pas la requête et ne vide donc pas les résultats ni le focus qu'ils portent.
+     */
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    /** Les recherches récentes de la source courante, la plus récente d'abord ; vide sans historique ni source. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val recentSearches: StateFlow<List<String>> = repository.sourceIdFlow
+        .flatMapLatest { id -> if (id == null || history == null) flowOf(emptyList()) else history.observe(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Dernière recherche (au moins deux caractères) réellement lancée : c'est d'elle que sont issus les résultats affichés. */
+    private var lastSearched: String = ""
+
+    init {
+        if (scopeType != null && scopeGroup != null) {
+            viewModelScope.launch {
+                groupScope = attempt { loadGroupScope(scopeType, scopeGroup) }.getOrNull()
+                if (groupScope != null) {
+                    hasGroupScope = true
+                    wholeCatalog = false
+                }
+            }
+        }
+        viewModelScope.launch {
+            snapshotFlow { Triple(query.trim(), wholeCatalog, hasGroupScope) }
+                .debounce(debounceMs)
+                .distinctUntilChanged()
+                .collectLatest { (q, whole, _) -> search(q, whole) }
+        }
+    }
+
+    private suspend fun loadGroupScope(type: ContentType, group: GroupId): SearchScope? {
+        val categories = repository.localCategories(type)
+        val counts = repository.localCategoryCounts(type)
+        val layout = withContext(Dispatchers.Default) { CatalogLayoutBuilder.build(type, categories, counts) }
+        return layout.group(group)?.let { SearchScope(type, it.scope) }
+    }
+
+    fun chooseWholeCatalog(whole: Boolean) {
+        if (hasGroupScope) wholeCatalog = whole
+    }
+
+    /**
+     * Recherche locale progressive : un résultat arrive dès qu'une section a répondu ; `loading` reste vrai jusqu'à la
+     * dernière. Les résultats précédents restent affichés tant que la nouvelle requête n'en a pas produit : la liste (et le
+     * focus qu'elle porte) ne disparaît pas derrière un écran de chargement.
+     */
+    private suspend fun search(q: String, whole: Boolean) {
+        if (q.length < XtreamRepository.MIN_QUERY_LENGTH) {
+            lastSearched = ""
+            _state.value = UiState()
+            return
+        }
+        val scope = if (whole) null else groupScope
+        lastSearched = q
+        _state.update { it.copy(loading = true, error = null) }
+        var last = SearchResults()
+        attempt {
+            repository.search(q, scope).collect { found ->
+                last = found
+                _state.update { current ->
+                    current.copy(
+                        loading = true,
+                        searched = true,
+                        results = SearchRestore.displayedResults(current.results, found),
                     )
                 }
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState())
+            .onFailure { _state.value = UiState(searched = true, error = it.toUserMessage()) }
+            .onSuccess {
+                val incomplete = attempt { repository.isCatalogIncomplete(scope?.let { listOf(it.type) } ?: ContentType.entries) }.getOrDefault(false)
+                _state.value = UiState(searched = true, results = last, incomplete = incomplete)
+            }
+    }
 
     fun onQueryChange(value: String) {
         query = value
+    }
+
+    /** Validation explicite (touche « Rechercher » du clavier) : la saisie courante entre dans l'historique. */
+    fun commitQuery() = recordSearch(query)
+
+    /** Un résultat issu de la recherche est ouvert : la recherche qui l'a produit entre dans l'historique. */
+    fun commitOpenedResult() = recordSearch(lastSearched)
+
+    /** OK sur une recherche récente : la saisie est reprise, la recherche relancée et remontée en première position. */
+    fun selectRecent(text: String) {
+        query = text
+        recordSearch(text)
+    }
+
+    fun deleteRecent(text: String) = launchHistory { id -> remove(id, text) }
+
+    fun clearRecents() = launchHistory { id -> clear(id) }
+
+    private fun recordSearch(text: String) = launchHistory { id -> record(id, text) }
+
+    private fun launchHistory(block: suspend SearchHistoryRepository.(String) -> Unit) {
+        val store = history ?: return
+        val id = repository.sourceId ?: return
+        (historyScope ?: viewModelScope).launch { attempt { store.block(id) } }
     }
 
     fun liveItems(list: List<LiveStream>): List<PlayItem> =
@@ -101,19 +264,138 @@ class SearchViewModel(private val repository: XtreamRepository) : ViewModel() {
 }
 
 @Composable
-fun SearchScreen(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPlay: PlayAction) {
-    val vm: SearchViewModel = viewModel(key = "search") { SearchViewModel(container.repository) }
+fun SearchScreen(
+    container: AppContainer,
+    onOpen: (CatalogItem) -> Unit,
+    onPlay: PlayAction,
+    scopeType: ContentType? = null,
+    scopeGroup: GroupId? = null,
+) {
+    val vm: SearchViewModel = viewModel(key = "search_${scopeType?.name}_${scopeGroup?.key}") {
+        SearchViewModel(
+            container.repository, scopeType, scopeGroup,
+            history = container.searchHistory, historyScope = container.appScope,
+        )
+    }
     val state by vm.state.collectAsStateWithLifecycle()
+    val recentSearches by vm.recentSearches.collectAsStateWithLifecycle()
     val progress by container.progressByKey.collectAsStateWithLifecycle()
     val policy by container.watchedPolicy.collectAsStateWithLifecycle()
-    val sourceId = container.repository.sourceId
-    val focusManager = LocalFocusManager.current
-    val fieldFocus = remember { FocusRequester() }
-    InitialFocus(true, fieldFocus)
+    val favoriteKeys by container.favoriteKeys.collectAsStateWithLifecycle()
 
     // Le contexte publié doit être celui de la recherche (la saisie elle-même n'est jamais enregistrée).
     LaunchedEffect(Unit) {
         container.sessionState.update { it.copy(section = "SEARCH", path = emptyList(), scroll = emptyList(), focusKey = null, selected = null) }
+    }
+
+    SearchContent(
+        query = vm.query,
+        onQueryChange = vm::onQueryChange,
+        state = state,
+        memory = vm.memory,
+        sourceId = container.repository.sourceId,
+        progress = progress,
+        policy = policy,
+        liveItems = vm::liveItems,
+        onOpen = onOpen,
+        onPlay = onPlay,
+        favoriteKeys = favoriteKeys,
+        onSetFavorite = { item, favorite -> container.library.setFavorite(item, favorite) },
+        scopeLabel = if (vm.hasGroupScope) scopeGroup?.let { stringResource(groupLabelRes(it)) } else null,
+        wholeCatalog = vm.wholeCatalog,
+        onWholeCatalogChange = vm::chooseWholeCatalog,
+        recentSearches = recentSearches,
+        onQueryValidated = vm::commitQuery,
+        onResultOpened = vm::commitOpenedResult,
+        onRecentSelected = vm::selectRecent,
+        onRecentDeleted = vm::deleteRecent,
+        onRecentsCleared = vm::clearRecents,
+    )
+}
+
+/**
+ * Contenu de la recherche, sans accès aux données : champ de saisie et rangées de résultats.
+ *
+ * Focus : à la première entrée le champ de saisie le prend ; au retour d'un contenu ouvert, c'est le résultat qui avait le
+ * focus (s'il existe encore) qui le reprend, au même défilement, et le champ ne le prend pas (son clavier ne revient pas
+ * par-dessus). Les mises à jour de résultats ne redemandent jamais le focus : les cartes ont des clés stables.
+ *
+ * Appui long sur un résultat (chaîne, film, série) : menu « Ajouter aux favoris » ou « Retirer des favoris » / « Annuler » ;
+ * OK garde son rôle. Le menu fermé, le focus revient sur le résultat d'origine.
+ */
+@Composable
+fun SearchContent(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    state: SearchViewModel.UiState,
+    memory: SearchScreenMemory,
+    sourceId: String?,
+    progress: Map<ProgressKey, ProgressRecord>,
+    policy: WatchedPolicy,
+    liveItems: (List<LiveStream>) -> List<PlayItem>,
+    onOpen: (CatalogItem) -> Unit,
+    onPlay: PlayAction,
+    favoriteKeys: Set<FavoriteKey> = emptySet(),
+    onSetFavorite: (FavoriteItem, Boolean) -> Unit = { _, _ -> },
+    /** Nom du groupe d'où l'on vient (périmètre « groupe courant »), ou `null` : seule la recherche dans tout le catalogue. */
+    scopeLabel: String? = null,
+    wholeCatalog: Boolean = true,
+    onWholeCatalogChange: ((Boolean) -> Unit)? = null,
+    /** Recherches récentes (champ vide) : OK relance, une action supprime une entrée, « Effacer l'historique » les efface toutes. */
+    recentSearches: List<String> = emptyList(),
+    /** Validation explicite de la saisie (touche « Rechercher » du clavier). */
+    onQueryValidated: () -> Unit = {},
+    /** Un résultat issu de la recherche est ouvert ou lancé. */
+    onResultOpened: () -> Unit = {},
+    onRecentSelected: (String) -> Unit = {},
+    onRecentDeleted: (String) -> Unit = {},
+    onRecentsCleared: () -> Unit = {},
+) {
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    // Entrée sur l'écran : si un résultat avait le focus avant l'ouverture d'un contenu (et existe encore), c'est lui qui
+    // le reprend ; le champ de saisie ne le prend qu'à la première entrée, sinon son clavier reviendrait par-dessus.
+    val restoreTarget = remember { SearchRestore.target(memory.focused, state.results) }
+    val fieldFocus = remember { FocusRequester() }
+    val restoreFocus = remember { FocusRequester() }
+    // Résultat qui porte le demandeur de focus : celui de la restauration, puis celui d'où s'ouvre un menu contextuel.
+    var focusRef by remember { mutableStateOf(restoreTarget) }
+    val menu = remember { ContentMenuState() }
+    var menuClosed by remember { mutableIntStateOf(0) }
+    InitialFocus(restoreTarget == null, fieldFocus)
+    LaunchedEffect(restoreTarget) {
+        if (restoreTarget != null) restoreFocus.requestFocusWhenReady()
+    }
+    LaunchedEffect(menuClosed) {
+        if (menuClosed > 0) restoreFocus.requestFocusWhenReady()
+    }
+
+    fun openMenu(ref: ResultRef, favorite: FavoriteItem) {
+        if (sourceId == null) return
+        if (menu.open(ContentMenuTarget(favorite = favorite.copy(sourceId = sourceId)))) focusRef = ref
+    }
+    fun isFavorite(favorite: FavoriteItem): Boolean = sourceId != null && FavoriteKey(sourceId, favorite.type, favorite.id) in favoriteKeys
+
+    // Défilements : rendus à l'identique au retour (position enregistrée à la sortie de l'écran).
+    val listState = rememberLazyListState(memory.listScroll.index, memory.listScroll.offset)
+    val liveRowState = rememberLazyListState(memory.rowScroll(SearchSection.LIVE).index, memory.rowScroll(SearchSection.LIVE).offset)
+    val movieRowState = rememberLazyListState(memory.rowScroll(SearchSection.MOVIES).index, memory.rowScroll(SearchSection.MOVIES).offset)
+    val seriesRowState = rememberLazyListState(memory.rowScroll(SearchSection.SERIES).index, memory.rowScroll(SearchSection.SERIES).offset)
+    DisposableEffect(listState, liveRowState, movieRowState, seriesRowState) {
+        onDispose {
+            memory.listScroll = ScrollPosition(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            memory.saveRowScroll(SearchSection.LIVE, ScrollPosition(liveRowState.firstVisibleItemIndex, liveRowState.firstVisibleItemScrollOffset))
+            memory.saveRowScroll(SearchSection.MOVIES, ScrollPosition(movieRowState.firstVisibleItemIndex, movieRowState.firstVisibleItemScrollOffset))
+            memory.saveRowScroll(SearchSection.SERIES, ScrollPosition(seriesRowState.firstVisibleItemIndex, seriesRowState.firstVisibleItemScrollOffset))
+        }
+    }
+
+    /** Ouvrir un résultat : le clavier ne reste jamais actif derrière le nouvel écran. */
+    fun leaveForContent(ref: ResultRef) {
+        memory.focused = ref
+        keyboard?.hide()
+        onResultOpened()
     }
 
     Column(
@@ -121,41 +403,87 @@ fun SearchScreen(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPlay:
             .fillMaxSize()
             .padding(start = Dimens.ContentStart, end = Dimens.SafeH, top = Dimens.SafeV),
     ) {
-        SectionTitle("Recherche")
+        SectionTitle(stringResource(R.string.nav_search))
         TvTextField(
-            value = vm.query,
-            onValueChange = vm::onQueryChange,
-            placeholder = "Une chaîne, un film ou une série",
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = stringResource(R.string.search_hint),
             leadingIcon = Icons.Default.Search,
             imeAction = ImeAction.Search,
-            onImeAction = { focusManager.moveFocus(FocusDirection.Down) },
+            onImeAction = {
+                onQueryValidated()
+                focusManager.moveFocus(FocusDirection.Down)
+            },
             modifier = Modifier.width(560.dp),
-            fieldModifier = Modifier.focusRequester(fieldFocus),
+            fieldModifier = Modifier
+                .focusRequester(fieldFocus)
+                .onFocusChanged { if (it.isFocused) memory.focused = null }
+                .testTag(SEARCH_FIELD_TAG),
         )
+        // Périmètre clairement affiché : le groupe d'où l'on vient, ou tout le catalogue (Recherche locale, sans réseau).
+        if (scopeLabel != null && onWholeCatalogChange != null) {
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(Design.ChipGap)) {
+                FilterChip(
+                    label = stringResource(R.string.browse_scope_label, scopeLabel),
+                    selected = !wholeCatalog,
+                    onClick = { onWholeCatalogChange(false) },
+                )
+                FilterChip(
+                    label = stringResource(R.string.search_scope_all),
+                    selected = wholeCatalog,
+                    onClick = { onWholeCatalogChange(true) },
+                )
+            }
+        }
+        if (state.incomplete) {
+            Spacer(Modifier.height(10.dp))
+            Text(stringResource(R.string.search_catalog_incomplete), style = TayefType.Label, color = AppColors.TextDim)
+        }
         Spacer(Modifier.height(24.dp))
 
         val results = state.results
         val error = state.error
         when {
-            state.loading -> LoadingBox(text = "Recherche dans tout le catalogue…")
-            error != null -> EmptyHint(error)
-            !state.searched -> EmptyHint(
-                "Tape au moins deux lettres. La première recherche charge tout le catalogue, " +
-                    "ça peut prendre quelques secondes.",
+            // Champ vide : les dernières recherches validées ; OK en relance une, ✕ la supprime, « Effacer » les efface toutes.
+            query.isBlank() && recentSearches.isNotEmpty() -> RecentSearches(
+                entries = recentSearches,
+                onSelect = { text ->
+                    onRecentSelected(text)
+                    // La liste des récentes disparaît dès que le champ n'est plus vide : le focus ne reste jamais sur une ligne retirée.
+                    runCatching { fieldFocus.requestFocus() }
+                },
+                onDelete = onRecentDeleted,
+                onClear = onRecentsCleared,
+                onEmptied = { runCatching { fieldFocus.requestFocus() } },
             )
-            results.isEmpty -> EmptyHint("Aucun résultat pour « ${vm.query.trim()} ».")
+            error != null -> EmptyHint(error)
+            !state.searched && !state.loading -> EmptyHint(stringResource(R.string.search_hint_min))
+            results.isEmpty && state.loading -> LoadingBox(text = stringResource(R.string.search_in_progress))
+            results.isEmpty && scopeLabel != null && !wholeCatalog -> EmptyHint(stringResource(R.string.search_no_result_scoped, scopeLabel, query.trim()))
+            results.isEmpty -> EmptyHint(stringResource(R.string.search_no_result, query.trim()))
             else -> LazyColumn(
+                state = listState,
                 verticalArrangement = Arrangement.spacedBy(24.dp),
                 contentPadding = PaddingValues(bottom = 40.dp),
             ) {
                 if (results.live.isNotEmpty()) {
                     item(key = "live") {
-                        ContentRow("Chaînes", results.live.size) {
+                        ContentRow(stringResource(R.string.player_live_channels), results.live.size, state = liveRowState) {
                             itemsIndexed(results.live, key = { _, ch -> ch.streamId }) { index, channel ->
+                                val ref = ResultRef(SearchSection.LIVE, channel.streamId)
+                                val favorite = FavoriteItem(ContentType.LIVE, channel.streamId, channel.name, channel.icon)
                                 LogoCard(
                                     title = channel.name,
                                     image = channel.icon,
-                                    onClick = { onPlay(vm.liveItems(results.live), index, true, 0L) },
+                                    onClick = {
+                                        leaveForContent(ref)
+                                        onPlay(liveItems(results.live), index, true, 0L)
+                                    },
+                                    onLongClick = { openMenu(ref, favorite) },
+                                    isFavorite = isFavorite(favorite),
+                                    cardModifier = if (ref == focusRef) Modifier.focusRequester(restoreFocus) else Modifier,
+                                    onFocused = { memory.focused = ref },
                                 )
                             }
                         }
@@ -163,14 +491,23 @@ fun SearchScreen(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPlay:
                 }
                 if (results.movies.isNotEmpty()) {
                     item(key = "movies") {
-                        ContentRow("Films", results.movies.size) {
+                        ContentRow(stringResource(R.string.breadcrumb_movies), results.movies.size, state = movieRowState) {
                             items(results.movies, key = { it.id }) { movie ->
+                                val ref = ResultRef(SearchSection.MOVIES, movie.id)
+                                val favorite = movie.toFavorite(sourceId.orEmpty())
                                 PosterCard(
                                     title = movie.title,
                                     image = movie.image,
-                                    onClick = { onOpen(movie) },
+                                    onClick = {
+                                        leaveForContent(ref)
+                                        onOpen(movie)
+                                    },
+                                    onLongClick = { openMenu(ref, favorite) },
+                                    isFavorite = isFavorite(favorite),
                                     indicator = catalogIndicator(movie, sourceId, progress, policy),
                                     modifier = Modifier.width(116.dp),
+                                    cardModifier = if (ref == focusRef) Modifier.focusRequester(restoreFocus) else Modifier,
+                                    onFocused = { memory.focused = ref },
                                 )
                             }
                         }
@@ -178,14 +515,23 @@ fun SearchScreen(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPlay:
                 }
                 if (results.series.isNotEmpty()) {
                     item(key = "series") {
-                        ContentRow("Séries", results.series.size) {
+                        ContentRow(stringResource(R.string.breadcrumb_series), results.series.size, state = seriesRowState) {
                             items(results.series, key = { it.id }) { series ->
+                                val ref = ResultRef(SearchSection.SERIES, series.id)
+                                val favorite = series.toFavorite(sourceId.orEmpty())
                                 PosterCard(
                                     title = series.title,
                                     image = series.image,
-                                    onClick = { onOpen(series) },
+                                    onClick = {
+                                        leaveForContent(ref)
+                                        onOpen(series)
+                                    },
+                                    onLongClick = { openMenu(ref, favorite) },
+                                    isFavorite = isFavorite(favorite),
                                     indicator = catalogIndicator(series, sourceId, progress, policy),
                                     modifier = Modifier.width(116.dp),
+                                    cardModifier = if (ref == focusRef) Modifier.focusRequester(restoreFocus) else Modifier,
+                                    onFocused = { memory.focused = ref },
                                 )
                             }
                         }
@@ -194,4 +540,11 @@ fun SearchScreen(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPlay:
             }
         }
     }
+
+    ContentContextMenu(
+        state = menu,
+        favoriteKeys = favoriteKeys,
+        onSetFavorite = onSetFavorite,
+        onClosed = { _, _ -> menuClosed++ },
+    )
 }

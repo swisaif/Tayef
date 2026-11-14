@@ -32,9 +32,12 @@ object ControlsReducer {
     fun openPanel(state: ControlsState, nowMs: Long): ControlsState =
         state.copy(visible = true, panelOpen = true, lastInteractionAtMs = nowMs)
 
-    /** À la fermeture du panneau, le délai de masquage repart. */
-    fun closePanel(state: ControlsState, nowMs: Long): ControlsState =
-        state.copy(visible = true, panelOpen = false, lastInteractionAtMs = nowMs)
+    /**
+     * À la fermeture du panneau, le délai de masquage repart. [keepBarVisible] faux (direct) : la liste des chaînes
+     * rend la main à l'image seule, sans bannière réaffichée.
+     */
+    fun closePanel(state: ControlsState, nowMs: Long, keepBarVisible: Boolean = true): ControlsState =
+        state.copy(visible = keepBarVisible, panelOpen = false, lastInteractionAtMs = nowMs)
 
     fun scrub(state: ControlsState, active: Boolean, nowMs: Long): ControlsState =
         state.copy(visible = true, scrubbing = active, lastInteractionAtMs = nowMs)
