@@ -29,9 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -413,7 +415,11 @@ internal fun SeriesContent(
                         }
                     }
                     Spacer(Modifier.height(16.dp))
-                    val listState = rememberSaveable(season, saver = LazyListState.Saver) { LazyListState() }
+                    // La liste s'ouvre sur l'épisode à reprendre (retour du lecteur) : sinon, s'il est hors de l'écran, il n'est
+                    // pas composé, ne peut pas prendre le focus, et le focus retombait sur « Favoris ».
+                    val listState = rememberSaveable(season, saver = LazyListState.Saver) {
+                        LazyListState(firstVisibleItemIndex = episodes.indexOfFirst { it.id == focusTargetId }.coerceAtLeast(0))
+                    }
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize().safeFocusRestorer(),
@@ -428,9 +434,9 @@ internal fun SeriesContent(
                                 modifier = Modifier
                                     .then(if (episode.id == focusTargetId) Modifier.focusRequester(episodeFocus) else Modifier)
                                     // Ticket #13 : la liste de la saison est complète (aucune pagination) ; Bas sur le dernier
-                                    // épisode ne doit mener nulle part. Sans cela, la recherche de focus de Compose sort de la
-                                    // liste et le focus peut tomber sur un élément invisible ou disparaître.
-                                    .then(if (index == episodes.lastIndex) Modifier.focusProperties { down = FocusRequester.Cancel } else Modifier)
+                                    // épisode ne mène nulle part (sinon la recherche de focus sort de la liste vers « Favoris »).
+                                    // La touche est absorbée avant l'élément : `focusProperties` n'agit pas sur le ListItem TV.
+                                    .then(if (index == episodes.lastIndex) Modifier.onPreviewKeyEvent { it.key == Key.DirectionDown } else Modifier)
                                     .onFocusChanged { if (it.hasFocus) onEpisodeFocused(episode) },
                             )
                         }

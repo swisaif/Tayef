@@ -1,5 +1,6 @@
 package fr.swisaif.tayef.ui.browse
 
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.LaunchedEffect
@@ -11,10 +12,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent as ComposeKeyEvent
+import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performKeyPress
 import androidx.tv.material3.Button
 import androidx.tv.material3.Text
 import fr.swisaif.tayef.domain.catalog.GroupId
@@ -112,7 +116,8 @@ class GroupCarouselUiTest {
     fun `a release without a press on the carousel opens nothing`() {
         start()
 
-        rule.onRoot().performKeyInput { keyUp(Key.DirectionCenter) }
+        // Relâchement seul (événement Android brut : l'injecteur de touches refuse un relâchement sans appui).
+        rule.onRoot().performKeyPress(ComposeKeyEvent(AndroidKeyEvent(0L, 0L, AndroidKeyEvent.ACTION_UP, Key.DirectionCenter.nativeKeyCode, 0)))
         rule.waitForIdle()
 
         assertTrue(opened.isEmpty())
