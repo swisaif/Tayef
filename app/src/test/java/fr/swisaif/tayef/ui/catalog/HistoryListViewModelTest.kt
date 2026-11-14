@@ -14,6 +14,7 @@ import fr.swisaif.tayef.testutil.FakeXtreamServer
 import fr.swisaif.tayef.testutil.Fixtures
 import fr.swisaif.tayef.testutil.InMemoryCatalogStore
 import fr.swisaif.tayef.testutil.InMemorySnapshotStore
+import fr.swisaif.tayef.testutil.ViewModelTracker
 import fr.swisaif.tayef.testutil.XtreamFixtures
 import fr.swisaif.tayef.ui.browse.CategoriesViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -57,6 +58,8 @@ class HistoryListViewModelTest {
     private val progress = MutableStateFlow<Map<ProgressKey, ProgressRecord>>(emptyMap())
     private val hidden = MutableStateFlow<Map<HistoryKey, Long>>(emptyMap())
 
+    private val viewModels = ViewModelTracker()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -65,6 +68,7 @@ class HistoryListViewModelTest {
 
     @After
     fun tearDown() {
+        viewModels.closeAll()
         scope.cancel()
         Dispatchers.resetMain()
     }
@@ -87,7 +91,7 @@ class HistoryListViewModelTest {
         hidden.value = hidden.value + (HistoryKey(source, type, id) to at)
     }
 
-    private fun resultsViewModel(repository: XtreamRepository) = CatalogViewModel(
+    private fun resultsViewModel(repository: XtreamRepository) = viewModels.track(CatalogViewModel(
         repository,
         SessionStateManager(InMemorySnapshotStore(), clock, scope),
         ContentType.MOVIE,
@@ -96,7 +100,7 @@ class HistoryListViewModelTest {
         { WatchedPolicy() },
         initialCategoryId = CatalogViewModel.RESUME_ID,
         autoSelect = false,
-    )
+    ))
 
     private fun CatalogViewModel.ids() = state.value.items.map { it.id }
 
@@ -264,9 +268,9 @@ class HistoryListViewModelTest {
     fun `the movies category card count follows the history`() {
         startMovies("201" to 300L, "202" to 200L, "203" to 100L)
         val repo = repository().also { runBlocking { it.refresh(ContentType.MOVIE) } }
-        val categories = CategoriesViewModel(
+        val categories = viewModels.track(CategoriesViewModel(
             repo, ContentType.MOVIE, null, SessionStateManager(InMemorySnapshotStore(), clock, scope), progress, hidden,
-        ) { WatchedPolicy() }
+        )) { WatchedPolicy() }
         fun count() = categories.state.value.cards.firstOrNull { it.id == CategoriesViewModel.RESUME_ID }?.count
 
         assertEquals(3, count())

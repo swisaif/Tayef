@@ -14,10 +14,12 @@ import fr.swisaif.tayef.testutil.FakeClock
 import fr.swisaif.tayef.testutil.FakeXtreamServer
 import fr.swisaif.tayef.testutil.Fixtures
 import fr.swisaif.tayef.testutil.InMemoryCatalogStore
+import fr.swisaif.tayef.testutil.ViewModelTracker
 import fr.swisaif.tayef.testutil.awaitCondition
 import fr.swisaif.tayef.ui.home.HomeCard
 import fr.swisaif.tayef.ui.navigation.MovieRoute
 import fr.swisaif.tayef.ui.navigation.SeriesRoute
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -45,7 +47,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.IOException
 
 /**
  * Favoris dans les fiches ouvertes depuis la recherche, le catalogue, l'historique ou les favoris : l'action existe dès
@@ -75,6 +76,8 @@ class DetailFavoritesTest {
     private lateinit var library: LibraryActions
     private lateinit var favoriteKeys: StateFlow<Set<FavoriteKey>>
 
+    private val viewModels = ViewModelTracker()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -93,19 +96,20 @@ class DetailFavoritesTest {
 
     @After
     fun tearDown() = runBlocking {
+        viewModels.closeAll()
         scope.cancel()
         fixture.close()
         historyFixture.close()
         Dispatchers.resetMain()
     }
 
-    private fun movieVm(route: MovieRoute) = MovieDetailViewModel(repository, favoriteKeys, library, route).also { vm ->
+    private fun movieVm(route: MovieRoute) = viewModels.track(MovieDetailViewModel(repository, favoriteKeys, library, route)).also { vm ->
         // Comme l'écran : l'état du favori n'est actif que tant qu'il est observé.
         scope.launch { vm.isFavorite.collect { } }
     }
 
     private fun seriesVm(route: SeriesRoute) =
-        SeriesDetailViewModel(repository, favoriteKeys, library, fakeProgress(), scope, clock, route).also { vm ->
+        viewModels.track(SeriesDetailViewModel(repository, favoriteKeys, library, fakeProgress(), scope, clock, route)).also { vm ->
             scope.launch { vm.isFavorite.collect { } }
         }
 

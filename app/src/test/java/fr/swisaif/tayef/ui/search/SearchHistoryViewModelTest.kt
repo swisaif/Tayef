@@ -10,6 +10,7 @@ import fr.swisaif.tayef.testutil.FakeClock
 import fr.swisaif.tayef.testutil.FakeXtreamServer
 import fr.swisaif.tayef.testutil.Fixtures
 import fr.swisaif.tayef.testutil.InMemoryCatalogStore
+import fr.swisaif.tayef.testutil.ViewModelTracker
 import fr.swisaif.tayef.testutil.awaitCondition
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +51,8 @@ class SearchHistoryViewModelTest {
     private lateinit var history: DataStoreSearchHistoryRepository
     private lateinit var repository: XtreamRepository
 
+    private val viewModels = ViewModelTracker()
+
     @Before
     fun setUp() {
         // Délais réels (anti-rebond court) : le Main de test délègue à Default.
@@ -62,13 +65,14 @@ class SearchHistoryViewModelTest {
 
     @After
     fun tearDown() = runBlocking {
+        viewModels.closeAll()
         scope.cancel()
         fixture.close()
         Dispatchers.resetMain()
     }
 
     private fun viewModel(h: DataStoreSearchHistoryRepository = history) =
-        SearchViewModel(repository, debounceMs = 10, history = h, historyScope = scope)
+        viewModels.track(SearchViewModel(repository, debounceMs = 10, history = h, historyScope = scope))
 
     /** Saisie comme à l'écran : la valeur change, puis le runtime Compose publie l'état aux observateurs. */
     private fun SearchViewModel.type(text: String) {
@@ -192,7 +196,7 @@ class SearchHistoryViewModelTest {
 
     @Test
     fun `without history or source nothing is written and nothing fails`() = runBlocking<Unit> {
-        val noHistory = SearchViewModel(repository, debounceMs = 10)
+        val noHistory = viewModels.track(SearchViewModel(repository, debounceMs = 10))
         noHistory.type("Matrix")
         noHistory.commitQuery()
         noHistory.selectRecent("Matrix")

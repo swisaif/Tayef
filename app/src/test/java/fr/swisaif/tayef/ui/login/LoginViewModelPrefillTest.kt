@@ -8,6 +8,7 @@ import fr.swisaif.tayef.data.XtreamRepository
 import fr.swisaif.tayef.testutil.FakeClock
 import fr.swisaif.tayef.testutil.FakeXtreamServer
 import fr.swisaif.tayef.testutil.InMemoryCatalogStore
+import fr.swisaif.tayef.testutil.ViewModelTracker
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -39,6 +40,8 @@ class LoginViewModelPrefillTest {
     private val server = FakeXtreamServer()
     private val dev = DevSource("https://example.invalid", "fixture_user", "fixture_password_not_real")
 
+    private val viewModels = ViewModelTracker()
+
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -46,13 +49,14 @@ class LoginViewModelPrefillTest {
 
     @After
     fun tearDown() {
+        viewModels.closeAll()
         Dispatchers.resetMain()
     }
 
     private fun viewModel(prefill: suspend () -> DevSource?): LoginViewModel {
         val repository = XtreamRepository(XtreamApi(server.client, json), json, InMemoryCatalogStore(), FakeClock())
         val session = SessionStore(ApplicationProvider.getApplicationContext(), json)
-        return LoginViewModel(repository, session, prefill)
+        return viewModels.track(LoginViewModel(repository, session, prefill))
     }
 
     @Test
