@@ -119,6 +119,17 @@ class DetailFavoritesTest {
 
     private fun key(type: ContentType, id: String) = FavoriteKey(source, type, id)
 
+    /**
+     * Ajout depuis la carte de recherche : on attend la **fin de l'écriture** (ticket #37). Sans cela, sous la charge de la
+     * suite complète, le délai de 10 s pouvait être dépassé, et une écriture en échec n'apparaissait que comme un délai.
+     */
+    private suspend fun addFromSearchCard(item: CatalogItem) {
+        val write = library.setFavorite(item.toFavorite(source), favorite = true)
+        assertNotNull("source connue : l'écriture doit partir", write)
+        write!!.join()
+        assertFalse("écriture du favori en échec (voir la cause dans la sortie)", write.isCancelled)
+    }
+
     private suspend fun awaitFavorite(key: FavoriteKey, expected: Boolean) =
         awaitCondition("favori $key = $expected") { (key in favoriteKeys.value) == expected }
 
@@ -155,7 +166,7 @@ class DetailFavoritesTest {
     @Test
     fun `a favorite added from the search card shows as favorite in the detail, and the reverse`() = runBlocking<Unit> {
         // Ajout depuis la carte de recherche (menu d'appui long) : CatalogItem.toFavorite(source).
-        library.setFavorite(searchedMovie.toFavorite(source), favorite = true)
+        addFromSearchCard(searchedMovie)
         awaitFavorite(key(ContentType.MOVIE, "201"), expected = true)
 
         val vm = movieVm(movieRoute(searchedMovie))
@@ -169,7 +180,7 @@ class DetailFavoritesTest {
 
     @Test
     fun `loading the detail never replaces or resets an existing favorite state`() = runBlocking<Unit> {
-        library.setFavorite(searchedMovie.toFavorite(source), favorite = true)
+        addFromSearchCard(searchedMovie)
         awaitFavorite(key(ContentType.MOVIE, "201"), expected = true)
         server.setContent(
             mapOf(
