@@ -202,7 +202,8 @@ fun BrowseScreen(
                         listOfNotNull(
                             stringResource(R.string.breadcrumb_home),
                             stringResource(sectionLabelRes(groupType)),
-                            group?.let { stringResource(groupLabelRes(it.id)) },
+                            // Carrousel affiché : aucun groupe dans le fil (ce ne serait pas forcément celui au centre, #26).
+                            group?.takeUnless { groupsMode }?.let { stringResource(groupLabelRes(it.id)) },
                         ),
                     )
                 }

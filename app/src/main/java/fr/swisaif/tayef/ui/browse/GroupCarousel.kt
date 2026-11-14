@@ -1,6 +1,9 @@
 package fr.swisaif.tayef.ui.browse
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -18,7 +21,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,12 +36,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -120,20 +127,36 @@ fun GroupCarousel(
             .focusable(),
         contentAlignment = Alignment.Center,
     ) {
+        // Glissement court à chaque changement de carte (ticket #26) : la rangée part d'un cran dans le sens du déplacement
+        // et revient au centre, pendant que la nouvelle carte centrale grandit et l'ancienne rétrécit.
+        val slide = remember { Animatable(0f) }
+        var previous by remember { mutableStateOf(index) }
+        val step = with(LocalDensity.current) { (SideWidth + CardGap).toPx() }
+        LaunchedEffect(index) {
+            if (index == previous || size < 2) return@LaunchedEffect
+            val forward = index == CircularCarousel.next(previous, size)
+            previous = index
+            val direction = (if (forward) 1f else -1f) * (if (rtl) -1f else 1f)
+            slide.snapTo(direction * step)
+            slide.animateTo(0f, tween(AnimationMs, easing = FastOutSlowInEasing))
+        }
         // Plus large que l'écran : la rangée reste centrée et les voisines extrêmes ne sont que partiellement visibles.
         Row(
-            modifier = Modifier.wrapContentWidth(unbounded = true),
+            modifier = Modifier.wrapContentWidth(unbounded = true).graphicsLayer { translationX = slide.value },
             horizontalArrangement = Arrangement.spacedBy(CardGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CircularCarousel.visible(index, size).forEach { (offset, i) ->
                 val shortcut = shortcuts[i]
-                GroupCard(
-                    label = stringResource(groupLabelRes(shortcut.id)),
-                    image = covers[shortcut.id],
-                    center = offset == 0,
-                    focused = focused && offset == 0,
-                )
+                // Clé = la carte elle-même (pas sa place) : sa taille s'anime quand elle arrive au centre ou le quitte.
+                key(shortcut.id) {
+                    GroupCard(
+                        label = stringResource(groupLabelRes(shortcut.id)),
+                        image = covers[shortcut.id],
+                        center = offset == 0,
+                        focused = focused && offset == 0,
+                    )
+                }
             }
         }
     }
@@ -142,13 +165,15 @@ fun GroupCarousel(
 @Composable
 private fun GroupCard(label: String, image: String?, center: Boolean, focused: Boolean) {
     val shape = RoundedCornerShape(Design.RadiusLarge)
-    val width by animateDpAsState(if (center) CenterWidth else SideWidth, tween(AnimationMs), label = "groupCardWidth")
-    val height by animateDpAsState(if (center) CenterHeight else SideHeight, tween(AnimationMs), label = "groupCardHeight")
+    val spec = tween<Dp>(AnimationMs, easing = FastOutSlowInEasing)
+    val width by animateDpAsState(if (center) CenterWidth else SideWidth, spec, label = "groupCardWidth")
+    val height by animateDpAsState(if (center) CenterHeight else SideHeight, spec, label = "groupCardHeight")
+    val alpha by animateFloatAsState(if (center) 1f else 0.6f, tween(AnimationMs), label = "groupCardAlpha")
     Box(
         Modifier
             .width(width)
             .height(height)
-            .alpha(if (center) 1f else 0.55f)
+            .alpha(alpha)
             .clip(shape)
             .background(AppColors.Panel)
             .border(
@@ -183,9 +208,11 @@ private fun GroupCard(label: String, image: String?, center: Boolean, focused: B
 
 const val GROUP_CAROUSEL_TAG = "group_carousel"
 private const val TAG = GROUP_CAROUSEL_TAG
-private const val AnimationMs = 160
-private val CenterWidth: Dp = 620.dp
-private val CenterHeight: Dp = 349.dp
-private val SideWidth: Dp = 360.dp
-private val SideHeight: Dp = 240.dp
-private val CardGap: Dp = 28.dp
+// Ticket #26 : cartes agrandies, carte centrale nettement plus grande (16:9), animation courte. Les animations Compose
+// suivent l'échelle d'animation du système : « Supprimer les animations » les rend instantanées.
+private const val AnimationMs = 220
+private val CenterWidth: Dp = 800.dp
+private val CenterHeight: Dp = 450.dp
+private val SideWidth: Dp = 440.dp
+private val SideHeight: Dp = 264.dp
+private val CardGap: Dp = 32.dp
