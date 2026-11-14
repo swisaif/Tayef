@@ -6,6 +6,8 @@
     <string name="nav_series">مسلسلات</string>
     <string name="nav_movies">أفلام</string>
     <string name="nav_search">بحث</string>
+    <string name="language_fr_description">الواجهة بالفرنسية</string>
+    <string name="language_ar_description">الواجهة بالعربية</string>
     <string name="nav_settings">الإعدادات</string>
     <string name="section_recent">أضيف حديثًا</string>
     <string name="section_continue">متابعة المشاهدة</string>

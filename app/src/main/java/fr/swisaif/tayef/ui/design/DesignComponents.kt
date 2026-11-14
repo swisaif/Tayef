@@ -2,7 +2,6 @@ package fr.swisaif.tayef.ui.design
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +9,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,12 +30,14 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,6 +49,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import fr.swisaif.tayef.R
+import fr.swisaif.tayef.data.AppLanguage
 import fr.swisaif.tayef.domain.progress.WatchStatus
 import fr.swisaif.tayef.ui.common.FavoriteBadge
 import fr.swisaif.tayef.ui.common.RemoteImage
@@ -116,6 +119,51 @@ fun TayefTopBar(
         if (showSettings) {
             TopBarAction(R.drawable.ic_tayef_settings, stringResource(R.string.nav_settings), onSettings, settingsModifier)
         }
+        Spacer(Modifier.width(32.dp))
+        LanguageSwitch()
+    }
+}
+
+/**
+ * Bascule « FR | العربية » de l'en-tête (ticket #3) : accessible partout sans passer par les réglages, à la télécommande
+ * (Gauche / Droite, OK). La langue affichée est mise en évidence (fond turquoise, texte sombre) ; le focus garde le
+ * contour turquoise commun. Chaque libellé est écrit dans sa propre langue.
+ */
+@Composable
+fun LanguageSwitch(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val current = AppLanguage.displayed(context)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        LanguageChip(stringResource(R.string.language_fr), stringResource(R.string.language_fr_description), current == AppLanguage.FRENCH) {
+            AppLanguage.apply(context, AppLanguage.FRENCH)
+        }
+        Text("|", style = TayefType.Body, color = AppColors.TextDim, modifier = Modifier.padding(horizontal = 8.dp))
+        LanguageChip(stringResource(R.string.language_ar), stringResource(R.string.language_ar_description), current == AppLanguage.ARABIC) {
+            AppLanguage.apply(context, AppLanguage.ARABIC)
+        }
+    }
+}
+
+@Composable
+private fun LanguageChip(label: String, description: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(Design.RadiusMedium)
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.semantics {
+            contentDescription = description
+            this.selected = selected
+        },
+        shape = ClickableSurfaceDefaults.shape(shape),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (selected) AppColors.Marquee else Color.Transparent,
+            contentColor = if (selected) AppColors.OnMarquee else AppColors.TextMuted,
+            focusedContainerColor = if (selected) AppColors.Marquee else AppColors.Panel,
+            focusedContentColor = if (selected) AppColors.OnMarquee else AppColors.Text,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        border = focusBorder(shape, null),
+    ) {
+        Text(label, style = TayefType.Body, maxLines = 1, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
     }
 }
 

@@ -6,6 +6,10 @@
     <string name="nav_series">SÉRIES</string>
     <string name="nav_movies">FILMS</string>
     <string name="nav_search">Recherche</string>
+    <string name="language_fr" translatable="false">FR</string>
+    <string name="language_ar" translatable="false">العربية</string>
+    <string name="language_fr_description">Interface en français</string>
+    <string name="language_ar_description">Interface en arabe</string>
     <string name="nav_settings">Réglages</string>
     <string name="section_recent">Ajouts récents</string>
     <string name="section_continue">Continuer à regarder</string>
