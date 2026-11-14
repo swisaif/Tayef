@@ -5,10 +5,9 @@ import androidx.lifecycle.viewModelScope
 import fr.swisaif.tayef.data.CatalogItem
 import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.data.FavoriteItem
-import fr.swisaif.tayef.data.ItemOrder
+import fr.swisaif.tayef.data.HomeTileArtLoader
 import fr.swisaif.tayef.data.XtreamRepository
 import fr.swisaif.tayef.data.attempt
-import fr.swisaif.tayef.domain.catalog.HomeTileArt
 import fr.swisaif.tayef.domain.catalog.HomeTileArtMemory
 import fr.swisaif.tayef.domain.history.HistoryEntry
 import fr.swisaif.tayef.domain.history.HistoryKey
@@ -18,6 +17,7 @@ import fr.swisaif.tayef.domain.progress.ProgressRecord
 import fr.swisaif.tayef.domain.progress.WatchedPolicy
 import fr.swisaif.tayef.ui.common.WatchIndicator
 import fr.swisaif.tayef.ui.common.indicatorFor
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,7 +29,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformWhile
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Épisode d'une carte de série : à reprendre (déjà commencé) ou suivant ([isNext], jamais commencé). Seule la
@@ -115,23 +114,9 @@ class HomeViewModel(
             images.isEmpty()
         }
 
-    private suspend fun chooseTileArt(type: ContentType): List<String> {
-        val sourceId = repository.sourceId ?: return emptyList()
-        tileArtMemory.get(sourceId, type)?.let { return it }
-        val images = attempt {
-            if (type == ContentType.LIVE) {
-                val channels = mutableListOf<CatalogItem>()
-                for (category in HomeTileArt.tunisianCategories(repository.localCategories(type))) {
-                    channels += repository.catalogPage(type, category.id, ItemOrder.SOURCE, HomeTileArt.CANDIDATES, 0)
-                    if (HomeTileArt.channelLogos(channels).size >= HomeTileArt.MAX_IMAGES) break
-                }
-                HomeTileArt.channelLogos(channels)
-            } else {
-                HomeTileArt.posters(repository.catalogPage(type, null, ItemOrder.RECENT, HomeTileArt.CANDIDATES, 0))
-            }
-        }.getOrDefault(emptyList())
-        return tileArtMemory.remember(sourceId, type, images)
-    }
+    private val tileArtLoader = HomeTileArtLoader(repository, tileArtMemory)
+
+    private suspend fun chooseTileArt(type: ContentType): List<String> = tileArtLoader.choose(type)
 
     val favoriteCards: StateFlow<List<HomeCard>> = favoriteItems
         .map { list -> list.map { it.toCard() } }
@@ -184,7 +169,7 @@ class HomeViewModel(
 
     private companion object {
         const val MAX_CONTINUE = 24
-        val TILE_TYPES = listOf(ContentType.LIVE, ContentType.SERIES, ContentType.MOVIE)
+        val TILE_TYPES = HomeTileArtLoader.TILE_TYPES
     }
 }
 

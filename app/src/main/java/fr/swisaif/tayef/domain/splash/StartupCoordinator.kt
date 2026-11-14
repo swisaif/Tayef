@@ -226,6 +226,16 @@ class StartupCoordinator(
         }
     }
 
+    /**
+     * Temps accordé à la préparation des visuels de l'Accueil (ticket #10), sans jamais prolonger la fenêtre de 4 s :
+     * [max] avant le début de l'introduction (elle dure de toute façon), sinon le reste de la fenêtre borné à [max],
+     * 0 une fois la fenêtre écoulée.
+     */
+    fun visualsBudgetMs(max: Long): Long = synchronized(lock) {
+        val started = windowStartedAtMs ?: return@synchronized max
+        (SplashTimeline.PREPARATION_WINDOW_MS - (clock.elapsedMs() - started)).coerceIn(0L, max)
+    }
+
     /** Millisecondes restant de la fenêtre de préparation (0 une fois écoulée ou avant le début de l'introduction). */
     fun preparationRemainingMs(): Long = synchronized(lock) {
         val started = windowStartedAtMs ?: return@synchronized 0L
