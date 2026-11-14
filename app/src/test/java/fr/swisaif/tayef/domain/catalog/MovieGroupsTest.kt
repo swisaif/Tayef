@@ -56,7 +56,7 @@ class MovieGroupsTest {
     fun `origins overlap usefully without duplicates inside a group`() {
         val layout = layout()
 
-        assertEquals(CategoryScope.Only(setOf("1", "3", "6")), layout.group(GroupId.ARABIC_MOVIES)!!.scope)
+        assertEquals("un pays seul (« أفلام مصرية ») ne fait pas un film arabe", CategoryScope.Only(setOf("1", "6")), layout.group(GroupId.ARABIC_MOVIES)!!.scope)
         assertEquals("« AR | Comédie tunisienne » est arabe et tunisien", CategoryScope.Only(setOf("2", "6")), layout.group(GroupId.MOVIES_TUNISIAN)!!.scope)
         assertEquals(CategoryScope.Only(setOf("3")), layout.group(GroupId.MOVIES_EGYPTIAN)!!.scope)
     }
