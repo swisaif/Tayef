@@ -358,4 +358,12 @@
         <item quantity="one">%d saison</item>
         <item quantity="other">%d saisons</item>
     </plurals>
+    <!-- Clavier TV intégré (ticket #21) -->
+    <string name="keyboard_space">Espace</string>
+    <string name="keyboard_clear">Vider</string>
+    <string name="keyboard_search">Rechercher</string>
+    <string name="keyboard_backspace">Effacer (appui long : le mot)</string>
+    <string name="keyboard_mode_arabic">Clavier arabe</string>
+    <string name="keyboard_mode_french">Clavier français</string>
+    <string name="keyboard_mode_symbols">Symboles</string>
 </resources>

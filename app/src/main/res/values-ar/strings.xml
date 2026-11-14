@@ -360,4 +360,12 @@
         <item quantity="many">%d موسمًا</item>
         <item quantity="other">%d موسم</item>
     </plurals>
+    <!-- Clavier TV intégré (ticket #21) -->
+    <string name="keyboard_space">مسافة</string>
+    <string name="keyboard_clear">مسح الكل</string>
+    <string name="keyboard_search">بحث</string>
+    <string name="keyboard_backspace">حذف (ضغطة مطوّلة: الكلمة)</string>
+    <string name="keyboard_mode_arabic">لوحة مفاتيح عربية</string>
+    <string name="keyboard_mode_french">لوحة مفاتيح فرنسية</string>
+    <string name="keyboard_mode_symbols">رموز</string>
 </resources>
