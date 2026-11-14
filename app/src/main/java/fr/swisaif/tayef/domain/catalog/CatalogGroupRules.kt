@@ -91,19 +91,21 @@ object CatalogGroupRules {
         ),
     )
 
-    /** Films égyptiens / أفلام مصرية : pays dans le nom de la catégorie seulement. */
+    /**
+     * Films égyptiens / أفلام مصرية : pays dans le nom de la catégorie seulement. « مصر » (Égypte) n'a que 3 lettres : le seuil
+     * d'un motif d'un seul jeton est abaissé à 3 pour ce groupe (sans lui, la construction de la table échouait au démarrage).
+     */
     val EGYPTIAN_MOVIES = NameMatcher(
         patterns = listOf(
             "egypte", "egyptien", "egyptienne", "egyptiens", "egyptiennes", "egypt", "egyptian", "masri", "masry",
             "مصر", "مصري", "مصرية", "أفلام مصرية", "افلام مصرية",
         ),
+        minSingleToken = 3,
         codes = setOf("eg"),
         vetoes = listOf(
             "sub", "subs", "subtitle", "subtitles", "subtitled", "sous titre", "sous titres", "soustitre", "soustitres",
             "مترجم", "مترجمة", "ترجمة",
         ),
-        // « مصر » (Égypte) ne compte que 3 lettres : sans ce seuil, la construction des règles échouait au démarrage.
-        minSingleToken = 3,
     )
 
     /**
