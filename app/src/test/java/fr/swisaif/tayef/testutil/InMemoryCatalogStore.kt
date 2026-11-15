@@ -153,6 +153,7 @@ class InMemoryCatalogStore : CatalogStore {
                 (!query.collapseVariants || row.primary) &&
                 (!query.ratedOnly || MovieRating.score(row.item.rating) != null) &&
                 row.keeps(query.languages) &&
+                (row.item.categoryId == null || row.item.categoryId !in query.excludedCategories) &&
                 (tokens.isEmpty() || tokens.all { t -> row.norm.split(' ').any { w -> w.startsWith(t) } })
         }
         val order: Comparator<Row> = when (query.order) {

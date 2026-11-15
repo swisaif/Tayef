@@ -37,6 +37,12 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import fr.swisaif.tayef.R
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import fr.swisaif.tayef.data.ContentType
+import fr.swisaif.tayef.data.Category
+import androidx.compose.ui.res.pluralStringResource
 import fr.swisaif.tayef.data.AppContainer
 import fr.swisaif.tayef.data.StorageSnapshot
 import fr.swisaif.tayef.data.UserInfo
@@ -100,6 +106,36 @@ class AccountViewModel(private val container: AppContainer) : ViewModel() {
     /** Réglage « Son de navigation » (ticket #33, activé par défaut). */
     val navigationSound: StateFlow<Boolean> = container.settings.navigationSoundEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    /** Catégories masquées de la source courante (ticket #85), section par section. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val hiddenCategories: StateFlow<Map<ContentType, Set<String>>> = container.repository.sourceIdFlow
+        .flatMapLatest { id -> if (id == null) flowOf(emptyMap()) else container.hiddenCategories.observe(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    private val _categoriesToHide = MutableStateFlow<Map<ContentType, List<Category>>?>(null)
+
+    /** Catégories de la source déjà en base, masquées comprises ; `null` pendant la lecture. */
+    val categoriesToHide: StateFlow<Map<ContentType, List<Category>>?> = _categoriesToHide.asStateFlow()
+
+    /** Lecture locale des catégories (aucun réseau), à l'ouverture du réglage. */
+    fun loadCategoriesToHide() {
+        viewModelScope.launch {
+            _categoriesToHide.value = ContentType.entries.associateWith { type ->
+                attempt { container.repository.allLocalCategories(type) }.getOrDefault(emptyList())
+            }
+        }
+    }
+
+    fun setCategoryHidden(type: ContentType, categoryId: String, hidden: Boolean) {
+        val sourceId = container.repository.sourceId ?: return
+        viewModelScope.launch { container.hiddenCategories.set(sourceId, type, categoryId, hidden) }
+    }
+
+    fun showAllCategories(type: ContentType) {
+        val sourceId = container.repository.sourceId ?: return
+        viewModelScope.launch { container.hiddenCategories.showAll(sourceId, type) }
+    }
 
     /** Réglage « Films et séries dans d'autres langues » (ticket #108, masqués par défaut). */
     val otherLanguagesShown: StateFlow<Boolean> = container.settings.otherLanguagesShown
@@ -257,6 +293,9 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
     val startupSound by vm.startupSound.collectAsStateWithLifecycle()
     val navigationSound by vm.navigationSound.collectAsStateWithLifecycle()
     val otherLanguagesShown by vm.otherLanguagesShown.collectAsStateWithLifecycle()
+    val hiddenCategories by vm.hiddenCategories.collectAsStateWithLifecycle()
+    val categoriesToHide by vm.categoriesToHide.collectAsStateWithLifecycle()
+    var hiddenPanelOpen by remember { mutableStateOf(false) }
     val sync by container.sync.state.collectAsStateWithLifecycle()
     val lastRefresh by vm.lastRefresh.collectAsStateWithLifecycle()
     val homeScreen by vm.homeScreen.collectAsStateWithLifecycle()
@@ -367,6 +406,35 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
             Button(onClick = vm::toggleNavigationSound, colors = marqueeButtonColors()) {
                 Text(stringResource(if (navigationSound) R.string.common_on else R.string.common_off))
             }
+        }
+
+        // Catégories masquées (ticket #85) : par source, réaffichables à tout moment.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(stringResource(R.string.settings_hidden_categories), style = MaterialTheme.typography.bodyLarge)
+            Button(
+                onClick = {
+                    vm.loadCategoriesToHide()
+                    hiddenPanelOpen = true
+                },
+                colors = marqueeButtonColors(),
+            ) { Text(stringResource(R.string.settings_hidden_categories_manage)) }
+            val hiddenTotal = hiddenCategories.values.sumOf { it.size }
+            if (hiddenTotal > 0) {
+                Text(
+                    pluralStringResource(R.plurals.hidden_categories_count, hiddenTotal, hiddenTotal),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppColors.TextMuted,
+                )
+            }
+        }
+        if (hiddenPanelOpen) {
+            HiddenCategoriesPanel(
+                categories = categoriesToHide,
+                hidden = hiddenCategories,
+                onToggle = vm::setCategoryHidden,
+                onShowAll = vm::showAllCategories,
+                onDismiss = { hiddenPanelOpen = false },
+            )
         }
 
         // Langues du catalogue (ticket #108) : le français, l'anglais et l'arabe restent toujours affichés.

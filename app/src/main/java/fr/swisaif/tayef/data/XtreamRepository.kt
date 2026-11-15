@@ -70,6 +70,10 @@ class XtreamRepository(
     @Volatile
     private var shownLanguages: Set<String>? = languages
 
+    /** Catégories masquées par l'utilisateur pour la source courante (ticket #85), section par section. */
+    @Volatile
+    private var hiddenCategories: Map<ContentType, Set<String>> = emptyMap()
+
     private val credentialsState = MutableStateFlow<Credentials?>(null)
 
     val credentials: Credentials? get() = credentialsState.value
@@ -272,11 +276,11 @@ class XtreamRepository(
     suspend fun categories(type: ContentType): List<Category> {
         val c = creds()
         val section = section(type)
-        store.categories(c.sourceId, type).takeIf { it.isNotEmpty() }?.let { return it }
+        store.categories(c.sourceId, type).takeIf { it.isNotEmpty() }?.let { return it.withoutHidden(type) }
         val load = startFirstLoad(section)
         while (true) {
             ensureSameSource(c)
-            store.categories(c.sourceId, type).takeIf { it.isNotEmpty() }?.let { return it }
+            store.categories(c.sourceId, type).takeIf { it.isNotEmpty() }?.let { return it.withoutHidden(type) }
             if (load.isCompleted) {
                 load.getCompletionExceptionOrNull()?.let { throw it }
                 return emptyList()
@@ -290,6 +294,12 @@ class XtreamRepository(
      * écrite. Sert aux raccourcis des autres sections, qui ne doivent pas déclencher leur téléchargement.
      */
     suspend fun localCategories(type: ContentType): List<Category> {
+        val id = sourceId ?: return emptyList()
+        return store.categories(id, type).withoutHidden(type)
+    }
+
+    /** Toutes les catégories déjà en base, masquées comprises (réglage « Catégories masquées », ticket #85). */
+    suspend fun allLocalCategories(type: ContentType): List<Category> {
         val id = sourceId ?: return emptyList()
         return store.categories(id, type)
     }
@@ -310,16 +320,49 @@ class XtreamRepository(
     /** Filtre de langue d'une section : jamais pour les chaînes (le Direct a ses propres filtres). */
     private fun languagesOf(type: ContentType): Set<String>? = if (type == ContentType.LIVE) null else shownLanguages
 
-    private fun CatalogQuery.withShownLanguages(): CatalogQuery = copy(languages = languages ?: languagesOf(type))
+    /**
+     * Catégories masquées par l'utilisateur (ticket #85), pour la source courante. Un changement réel invalide les pages
+     * déjà lues et recharge les écrans des sections concernées depuis la base, sans réseau.
+     */
+    fun setHiddenCategories(hidden: Map<ContentType, Set<String>>) {
+        val previous = hiddenCategories
+        if (hidden == previous) return
+        hiddenCategories = hidden
+        for (type in ContentType.entries) {
+            if (previous[type].orEmpty() == hidden[type].orEmpty()) continue
+            val section = section(type)
+            section.dataVersion.incrementAndGet()
+            notifyChanged(section, force = true)
+        }
+    }
+
+    /** Catégories masquées d'une section (ticket #85). */
+    fun hiddenCategories(type: ContentType): Set<String> = hiddenCategories[type].orEmpty()
+
+    private fun isHidden(type: ContentType, categoryId: String?): Boolean = categoryId != null && categoryId in hiddenCategories(type)
+
+    private fun List<Category>.withoutHidden(type: ContentType): List<Category> {
+        val hidden = hiddenCategories[type].orEmpty()
+        return if (hidden.isEmpty()) this else filter { it.id !in hidden }
+    }
+
+    private fun Map<String?, Int>.withoutHidden(type: ContentType): Map<String?, Int> {
+        val hidden = hiddenCategories[type].orEmpty()
+        return if (hidden.isEmpty()) this else filterKeys { it == null || it !in hidden }
+    }
+
+    /** Filtres de l'utilisateur appliqués à une lecture : langues affichées (#108) et catégories masquées (#85). */
+    private fun CatalogQuery.withShownLanguages(): CatalogQuery =
+        copy(languages = languages ?: languagesOf(type), excludedCategories = excludedCategories + hiddenCategories(type))
 
     /** Nombre d'éléments par catégorie (clé `null` : sans catégorie), depuis l'index local, dans les langues affichées. */
     suspend fun categoryCounts(type: ContentType): Map<String?, Int> =
-        store.categoryCounts(creds().sourceId, type, languagesOf(type))
+        store.categoryCounts(creds().sourceId, type, languagesOf(type)).withoutHidden(type)
 
     /** Comme [categoryCounts] mais sans compte connecté : vide plutôt qu'une exception (raccourcis, restauration). */
     suspend fun localCategoryCounts(type: ContentType): Map<String?, Int> {
         val id = sourceId ?: return emptyMap()
-        return store.categoryCounts(id, type, languagesOf(type))
+        return store.categoryCounts(id, type, languagesOf(type)).withoutHidden(type)
     }
 
     /**
@@ -338,16 +381,26 @@ class XtreamRepository(
         offset: Int = 0,
     ): List<CatalogItem> {
         val id = creds().sourceId
+        val hidden = hiddenCategories(type)
         // Chaînes : toutes les entrées ; films et séries : une carte par œuvre (#109), dans les langues affichées (#108).
-        if (type == ContentType.LIVE) return store.page(id, type, categoryId, order, limit, offset)
-        val query = CatalogQuery(id, type, scopeOf(categoryId), order = order, collapseVariants = true, languages = languagesOf(type))
+        if (type == ContentType.LIVE && hidden.isEmpty()) return store.page(id, type, categoryId, order, limit, offset)
+        val query = CatalogQuery(
+            id, type, scopeOf(categoryId), order = order,
+            collapseVariants = type != ContentType.LIVE, languages = languagesOf(type), excludedCategories = hidden,
+        )
         return store.query(query, limit, offset)
     }
 
     suspend fun catalogCount(type: ContentType, categoryId: String?): Int {
         val id = creds().sourceId
-        if (type == ContentType.LIVE) return store.count(id, type, categoryId)
-        return store.queryCount(CatalogQuery(id, type, scopeOf(categoryId), collapseVariants = true, languages = languagesOf(type)))
+        val hidden = hiddenCategories(type)
+        if (type == ContentType.LIVE && hidden.isEmpty()) return store.count(id, type, categoryId)
+        return store.queryCount(
+            CatalogQuery(
+                id, type, scopeOf(categoryId),
+                collapseVariants = type != ContentType.LIVE, languages = languagesOf(type), excludedCategories = hidden,
+            ),
+        )
     }
 
     private fun scopeOf(categoryId: String?): CategoryScope =
@@ -443,6 +496,7 @@ class XtreamRepository(
                 text = normalized,
                 collapseVariants = true,
                 languages = languagesOf(type),
+                excludedCategories = hiddenCategories(type),
             ),
             MAX_RESULTS,
             0,
@@ -452,7 +506,7 @@ class XtreamRepository(
         if (exact.size >= FUZZY_BELOW || longest.length < FUZZY_MIN_LENGTH) return exact
         val known = exact.mapTo(HashSet()) { it.id }
         val approximate = store.candidates(sourceId, type, longest.take(CANDIDATE_PREFIX), CANDIDATES, languagesOf(type))
-            .filter { it.id !in known && categories.accepts(it.categoryId) && FuzzyMatcher.matches(tokens, SearchTextNormalizer.normalize(it.title)) }
+            .filter { it.id !in known && categories.accepts(it.categoryId) && !isHidden(type, it.categoryId) && FuzzyMatcher.matches(tokens, SearchTextNormalizer.normalize(it.title)) }
         return (exact + approximate).take(MAX_RESULTS)
     }
 

@@ -391,6 +391,19 @@
     <string name="keyboard_mode_french">لوحة مفاتيح فرنسية</string>
     <string name="keyboard_mode_symbols">رموز</string>
     <string name="settings_navigation_sound">صوت التنقّل</string>
+    <string name="settings_hidden_categories">الفئات المخفية</string>
+    <string name="settings_hidden_categories_manage">إدارة</string>
+    <string name="settings_hidden_categories_show_all">إظهار الكل</string>
+    <string name="settings_hidden_categories_none">لا توجد فئات حاليًا: تظهر بعد أول تحديث.</string>
+    <string name="settings_hidden_category_hidden">%1$s · مخفية</string>
+    <plurals name="hidden_categories_count">
+        <item quantity="zero">لا فئات مخفية</item>
+        <item quantity="one">فئة مخفية واحدة</item>
+        <item quantity="two">فئتان مخفيتان</item>
+        <item quantity="few">%d فئات مخفية</item>
+        <item quantity="many">%d فئة مخفية</item>
+        <item quantity="other">%d فئة مخفية</item>
+    </plurals>
     <string name="settings_other_languages">أفلام ومسلسلات بلغات أخرى</string>
     <string name="settings_other_languages_hidden">مخفية</string>
     <string name="settings_other_languages_shown">ظاهرة</string>

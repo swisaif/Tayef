@@ -70,6 +70,8 @@ data class CatalogQuery(
      * Codes de `ContentLanguage` (`fr`, `en`, `ar`…).
      */
     val languages: Set<String>? = null,
+    /** Catégories masquées par l'utilisateur (ticket #85) : leurs éléments sont exclus ; sans catégorie, toujours gardés. */
+    val excludedCategories: Set<String> = emptySet(),
 )
 
 /** Périmètre d'une recherche limitée à un groupe : une seule section, et les catégories de ce groupe. */

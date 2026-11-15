@@ -94,6 +94,43 @@ class XtreamRepositoryStoreTest {
         assertEquals("autres langues réaffichées sans resynchroniser", listOf("1", "2", "3"), repo.ids(ContentType.MOVIE))
     }
 
+    // ---------------------------------------------------------------- Catégories masquées (ticket #85)
+
+    @Test
+    fun `hidden categories leave categories, counts, pages and search, and come back when shown again`() = runBlocking<Unit> {
+        val repo = repository()
+        for (type in listOf(ContentType.LIVE, ContentType.MOVIE)) {
+            val writer = store.beginSync(Fixtures.SOURCE_A, type)
+            writer.putCategories(listOf(Category("1", "Catégorie fictive 1"), Category("2", "Catégorie fictive 2")))
+            writer.putItems(
+                listOf(
+                    CatalogItem("11", "Titre fictif un", null, type, categoryId = "1"),
+                    CatalogItem("12", "Titre fictif deux", null, type, categoryId = "2"),
+                    CatalogItem("13", "Titre fictif trois", null, type, categoryId = null),
+                ),
+            )
+            writer.commit(NOW)
+        }
+        val before = repo.updates(ContentType.LIVE).value
+        val movies = repo.updates(ContentType.MOVIE).value
+
+        repo.setHiddenCategories(mapOf(ContentType.LIVE to setOf("2")))
+
+        assertEquals(listOf("1"), repo.categories(ContentType.LIVE).map { it.id })
+        assertEquals(listOf("1", "2"), repo.allLocalCategories(ContentType.LIVE).map { it.id })
+        assertEquals(mapOf<String?, Int>("1" to 1, null to 1), repo.categoryCounts(ContentType.LIVE))
+        assertEquals("sans catégorie : toujours affiché", listOf("11", "13"), repo.ids(ContentType.LIVE))
+        assertEquals(2, repo.catalogCount(ContentType.LIVE, null))
+        assertEquals(2, repo.queryCount(CatalogQuery(Fixtures.SOURCE_A, ContentType.LIVE)))
+        assertTrue(repo.search("deux").toList().last().live.isEmpty())
+        assertEquals("autre section : rien de masqué", listOf("11", "12", "13"), repo.ids(ContentType.MOVIE))
+        assertTrue("le Direct se recharge", repo.updates(ContentType.LIVE).value > before)
+        assertEquals("les films ne se rechargent pas", movies, repo.updates(ContentType.MOVIE).value)
+
+        repo.setHiddenCategories(emptyMap())
+        assertEquals(listOf("11", "12", "13"), repo.ids(ContentType.LIVE))
+    }
+
     // ---------------------------------------------------------------- Première actualisation et lecture locale
 
     @Test

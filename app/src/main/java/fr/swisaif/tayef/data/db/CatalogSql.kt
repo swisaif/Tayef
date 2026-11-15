@@ -111,6 +111,9 @@ internal object CatalogSql {
                     sql.append(" AND (item.categoryId IS NULL OR item.categoryId NOT IN ").append(idList(scope.ids, args)).append(")")
                 }
         }
+        if (query.excludedCategories.isNotEmpty()) {
+            sql.append(" AND (item.categoryId IS NULL OR item.categoryId NOT IN ").append(idList(query.excludedCategories, args)).append(")")
+        }
         query.ids?.let { ids ->
             if (ids.isEmpty()) sql.append(" AND 0") else sql.append(" AND item.id IN ").append(idList(ids, args))
         }

@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -242,6 +243,9 @@ fun BrowseToolbar(
     filtersModifier: Modifier = Modifier,
     /** Le groupe propose « Ordre de la source » (ticket #93) : le panneau « Filtres » est alors toujours accessible. */
     orderChoice: Boolean = false,
+    /** Catégories masquées de la section (ticket #85) : rappel discret, OK ouvre les réglages. */
+    hiddenCategories: Int = 0,
+    onHiddenCategories: () -> Unit = {},
 ) {
     Row(
         modifier.fillMaxWidth().padding(horizontal = Design.SafeH),
@@ -277,6 +281,13 @@ fun BrowseToolbar(
         }
         if (selection.isFiltered) {
             ToolbarButton(stringResource(R.string.browse_filters_reset), R.drawable.ic_tayef_close, onReset)
+        }
+        if (hiddenCategories > 0) {
+            ToolbarButton(
+                pluralStringResource(R.plurals.hidden_categories_count, hiddenCategories, hiddenCategories),
+                R.drawable.ic_tayef_category,
+                onHiddenCategories,
+            )
         }
         Spacer(Modifier.weight(1f))
         Text(
