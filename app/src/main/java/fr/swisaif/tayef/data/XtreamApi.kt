@@ -128,7 +128,11 @@ class XtreamApi(private val client: OkHttpClient, private val json: Json) {
     }
 
     private companion object {
-        const val STREAM_BATCH = 500
+        /**
+         * Éléments par lot, donc par transaction d'écriture (ticket #128) : 2 000 plutôt que 500, quatre fois moins de
+         * validations sur la box ; un lot reste petit en mémoire et les premiers contenus s'affichent toujours vite.
+         */
+        const val STREAM_BATCH = 2_000
         const val NANOS_PER_MS = 1_000_000L
     }
 

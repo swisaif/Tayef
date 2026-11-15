@@ -104,11 +104,51 @@ class DatabaseMaintenance(private val db: TayefDatabase) {
     companion object {
 
         /**
-         * Réglages posés à chaque ouverture de la base. `journal_size_limit` borne ce que le journal WAL garde sur le
-         * disque une fois vidé ; sans lui, `tayef.db-wal` conserve la taille de la plus grosse synchronisation.
+         * Points de contrôle automatiques du journal WAL (ticket #128) : 4 000 pages (environ 16 Mo) au lieu des 100 pages
+         * d'Android. Un lot de synchronisation salit plus de 100 pages, d'où un point de contrôle (recopie dans la base et
+         * synchronisation disque) presque à chaque lot sur la box.
+         */
+        const val WAL_AUTOCHECKPOINT_PAGES = 4_000
+
+        /**
+         * Réglages posés à chaque ouverture de la base :
+         * - `journal_size_limit` borne ce que le journal WAL garde sur le disque une fois vidé ; sans lui, `tayef.db-wal`
+         *   conserve la taille de la plus grosse synchronisation ;
+         * - ticket #128 : `synchronous = NORMAL` (en WAL, aucune synchronisation disque à chaque validation ; la base reste
+         *   cohérente en cas de coupure, seule la dernière transaction peut manquer : ce catalogue se retélécharge et ne
+         *   contient aucune donnée de l'utilisateur) et [WAL_AUTOCHECKPOINT_PAGES]. Ces deux réglages valent **par
+         *   connexion** : ils sont posés sur toutes (`execPerConnectionSQL`, Android 11 et plus), sinon une simple requête
+         *   pourrait tomber sur une connexion de lecture et laisser la connexion d'écriture inchangée.
          */
         fun applyPragmas(db: SupportSQLiteDatabase) {
             runPragma(db, "PRAGMA journal_size_limit = ${StoragePolicy.JOURNAL_SIZE_LIMIT_BYTES}")
+            onEveryConnection(db, "PRAGMA synchronous = NORMAL", returnsRow = false)
+            onEveryConnection(db, "PRAGMA wal_autocheckpoint = $WAL_AUTOCHECKPOINT_PAGES", returnsRow = true)
+        }
+
+        /**
+         * [sql] sur toutes les connexions (Android 11 et plus). Avant Android 11, au mieux sur la connexion d'écriture : une
+         * transaction la retient le temps d'une requête ; `synchronous` ne se change pas dans une transaction et passe par
+         * `execSQL`. Un échec ne bloque jamais l'ouverture de la base : seule la vitesse d'écriture en dépend.
+         */
+        private fun onEveryConnection(db: SupportSQLiteDatabase, sql: String, returnsRow: Boolean) {
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    db.execPerConnectionSQL(sql, null)
+                } else if (returnsRow) {
+                    db.beginTransaction()
+                    try {
+                        runPragma(db, sql)
+                        db.setTransactionSuccessful()
+                    } finally {
+                        db.endTransaction()
+                    }
+                } else {
+                    db.execSQL(sql)
+                }
+            } catch (e: Exception) {
+                // Réglage de performance seulement.
+            }
         }
 
         private fun truncateWal(db: SupportSQLiteDatabase): CheckpointResult =
