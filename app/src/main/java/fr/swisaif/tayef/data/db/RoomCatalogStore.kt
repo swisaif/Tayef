@@ -10,6 +10,7 @@ import fr.swisaif.tayef.data.CategoryScope
 import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.data.ItemOrder
 import fr.swisaif.tayef.data.SectionWriter
+import fr.swisaif.tayef.domain.catalog.CategoryCover
 import fr.swisaif.tayef.domain.catalog.ChannelVariants
 import fr.swisaif.tayef.domain.catalog.CoverCandidate
 import fr.swisaif.tayef.domain.catalog.SearchTextNormalizer
@@ -191,6 +192,7 @@ class RoomCatalogStore(
                     generation = generation,
                     variantKey = variantKey,
                     isPrimary = primary,
+                    ratingScore = CategoryCover.ratingScore(item.rating),
                 )
             }
             // Une transaction par lot : insertion des nouvelles lignes, puis mise à jour des seules lignes déjà présentes

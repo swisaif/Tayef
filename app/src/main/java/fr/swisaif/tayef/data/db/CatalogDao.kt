@@ -44,7 +44,7 @@ interface CatalogDao {
         SELECT * FROM item
         WHERE sourceId = :sourceId AND type = :type AND categoryId = :categoryId
           AND image IS NOT NULL AND TRIM(image) <> ''
-        ORDER BY MAX(COALESCE(CAST(REPLACE(rating, ',', '.') AS REAL), 0), 0) DESC, addedAt DESC, position ASC
+        ORDER BY ratingScore DESC, addedAt DESC, position ASC
         LIMIT 1
         """,
     )

@@ -60,7 +60,43 @@ object TayefMigrations {
         }
     }
 
+    /**
+     * 2 → 3 (ticket #78) : note numérique `ratingScore` (colonne calculée à l'écriture) et deux index, pour que l'ordre de la
+     * source (Live) et « Les mieux notés » ne trient plus toute la section à chaque page.
+     *
+     * Le remplissage reprend la règle de `CategoryCover.ratingScore` (virgule décimale, premier nombre, 0 si absente ou
+     * négative). Les déclencheurs de mise à jour de l'index plein texte sont retirés le temps du remplissage puis recréés à
+     * l'identique : le titre ne change pas, l'index n'a pas à être réécrit (mise à jour rapide sur la box). Le SQL reproduit
+     * exactement le schéma exporté `3.json` : Room le vérifie à l'ouverture.
+     */
+    val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `item` ADD COLUMN `ratingScore` REAL NOT NULL DEFAULT 0")
+
+            db.execSQL("DROP TRIGGER IF EXISTS room_fts_content_sync_item_fts_BEFORE_UPDATE")
+            db.execSQL("DROP TRIGGER IF EXISTS room_fts_content_sync_item_fts_AFTER_UPDATE")
+            db.execSQL(
+                "UPDATE `item` SET `ratingScore` = MAX(COALESCE(CAST(REPLACE(`rating`, ',', '.') AS REAL), 0), 0) " +
+                    "WHERE `rating` IS NOT NULL",
+            )
+            db.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_item_fts_BEFORE_UPDATE BEFORE UPDATE ON `item` " +
+                    "BEGIN DELETE FROM `item_fts` WHERE `docid`=OLD.`rowid`; END",
+            )
+            db.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_item_fts_AFTER_UPDATE AFTER UPDATE ON `item` " +
+                    "BEGIN INSERT INTO `item_fts`(`docid`, `normTitle`) VALUES (NEW.`rowid`, NEW.`normTitle`); END",
+            )
+
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_item_sourceId_type_position` ON `item` (`sourceId`, `type`, `position`)")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_item_sourceId_type_ratingScore_addedAt_position` ON `item` " +
+                    "(`sourceId` ASC, `type` ASC, `ratingScore` DESC, `addedAt` DESC, `position` ASC)",
+            )
+        }
+    }
+
     /** Toutes les migrations, dans l'ordre ; aucune migration destructive de repli n'est configurée. */
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 }
 

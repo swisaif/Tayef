@@ -33,6 +33,8 @@ data class CategoryEntity(
  *   lignes nouvelles ou changées (ticket #60 : une ligne identique, et donc son index plein texte, n'est jamais
  *   réécrite), puis supprime en une transaction les éléments qu'elle n'a pas vus (retirés de la source) : l'ancien
  *   contenu reste lisible pendant toute l'actualisation, et un échec ne le détruit jamais.
+ * - [ratingScore] : note numérique de [rating] (règle de `CategoryCover.ratingScore` : virgule décimale, premier nombre,
+ *   0 si absente ou non exploitable), calculée à l'écriture pour que « Les mieux notés » soit servi par un index (#78).
  * - [variantKey], [isPrimary], [variantCount] (LIVE) : variantes d'une même chaîne (« X », « X HD », « X FHD ») d'une même
  *   catégorie. Seule l'entrée principale (la première de l'ordre de la source) est [isPrimary] ; les autres restent en
  *   base, accessibles par [CatalogDao.variants]. Aucune chaîne n'est supprimée.
@@ -41,7 +43,8 @@ data class CategoryEntity(
  * - section entière, ajouts récents ;
  * - catégorie, ajouts récents ;
  * - titre normalisé (égalité et préfixe) ;
- * - variantes d'une chaîne.
+ * - variantes d'une chaîne ;
+ * - ordre de la source (Live, option « ordre de la source ») et note décroissante (« Les mieux notés »), ticket #78.
  */
 @Entity(
     tableName = "item",
@@ -57,6 +60,11 @@ data class CategoryEntity(
         ),
         Index(value = ["sourceId", "type", "normTitle"]),
         Index(value = ["sourceId", "type", "variantKey"]),
+        Index(value = ["sourceId", "type", "position"]),
+        Index(
+            value = ["sourceId", "type", "ratingScore", "addedAt", "position"],
+            orders = [Index.Order.ASC, Index.Order.ASC, Index.Order.DESC, Index.Order.DESC, Index.Order.ASC],
+        ),
     ],
 )
 data class ItemEntity(
@@ -76,6 +84,7 @@ data class ItemEntity(
     val variantKey: String? = null,
     @ColumnInfo(defaultValue = "1") val isPrimary: Boolean = true,
     @ColumnInfo(defaultValue = "1") val variantCount: Int = 1,
+    @ColumnInfo(defaultValue = "0") val ratingScore: Double = 0.0,
 )
 
 /**
