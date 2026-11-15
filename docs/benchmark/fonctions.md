@@ -116,7 +116,7 @@ clé de ressource) est marquée **à confirmer**.
 | --- | --- | --- | --- | --- | --- |
 | Plusieurs langues d'interface | oui (huit environ) | oui (FR + AR, `values/`, `values-ar/`) | fort | — | Tayef se limite volontairement aux deux langues du projet. |
 | Page d'informations du compte (statut, échéance, connexions) | oui | oui (`ui/account/AccountScreen.kt`) | moyen | — | Déjà couvert. |
-| Choix de la langue de l'interface dans l'application | oui (fenêtre à l'ouverture : anglais, français, arabe, avec drapeaux) | non (aucun changement de langue dans le code : la langue suit le système) | fort | S à M | Tayef n'a que `values/` (français) et `values-ar/` : sur une box réglée dans une autre langue il s'affiche en français, et un arabophone doit changer la langue du système. |
+| Choix de la langue de l'interface dans l'application | oui (fenêtre à l'ouverture : anglais, français, arabe, avec drapeaux) | **oui** (ticket #3 : sélecteur « FR \| العربية » dans l'en-tête, `data/AppLanguage.kt`, `LanguageSwitch` ; indépendant de la langue du système) | fort | — | Correction après relecture : l'analyse initiale indiquait « non ». |
 | Vider les caches | à confirmer | oui (cache d'images, catalogue) | moyen | — | Déjà couvert. |
 | Thèmes de couleur | non vu | non | faible | M | Identité visuelle unique voulue pour Tayef. |
 | Taille du texte | non vu | non | moyen | M | Utile en 50" ; à voir avec la réduction des animations. |
@@ -137,8 +137,8 @@ relecture ligne à ligne des plus longues classes.
 
 ### 10.1 Démarrage
 - **Fait** : vidéo d'introduction avec bouton « passer » ; choix de la langue de l'interface (anglais, français, arabe).
-- **Chez Tayef** : introduction sonore courte (`SplashPolicy`), aucun choix de langue.
-- **À retenir** : le choix de la langue (voir section 8).
+- **Chez Tayef** : introduction sonore courte (`SplashPolicy`) ; choix de la langue dans l'en-tête (ticket #3).
+- **À retenir** : rien de nouveau.
 
 ### 10.2 Accueil
 - **Fait** : carrousel d'images Films · Séries · Direct · Réglages, avec barres de progression pendant le chargement et un
@@ -237,7 +237,7 @@ Cette section décrit la **forme** des échanges, jamais les adresses, scripts, 
 2. **Rattrapage** : afficher l'archive d'une chaîne seulement si le serveur l'annonce ; proposer le jour puis le programme
    (liste du guide du jour) plutôt que l'heure ; composer l'adresse d'archive du protocole standard (L).
 3. **Badges techniques** depuis les informations de la fiche, quand elles existent (S).
-4. **Langue de l'interface** réglable dans l'application (S à M).
+4. ~~Langue de l'interface réglable dans l'application~~ : déjà présente (ticket #3).
 5. **Enrichissement par une base publique** (casting avec photos, classification d'âge) : décision produit à part. Contraintes :
    clé d'accès à gérer sans la mettre dans le dépôt, mentions de source obligatoires, envoi des titres à un tiers (à
    expliquer à l'utilisateur), risque d'associer le mauvais film (« ne jamais inventer »). Effort L.
@@ -251,7 +251,7 @@ Cette section décrit la **forme** des échanges, jamais les adresses, scripts, 
 1. **Masquer des catégories de chaînes**, par source, avec code PIN facultatif (fort, M).
 2. **Rattrapage (replay)** des chaînes du direct, si le serveur de l'utilisateur annonce une archive, avec choix par programme
    (fort, L) ; **guide des programmes en grille** ensuite (fort, L), après un test de la qualité du guide chez l'utilisateur.
-3. **Langue de l'interface réglable** dans l'application (fort, S à M) : utile à un public arabophone sur une box réglée autrement.
+3. ~~Langue de l'interface réglable~~ : déjà présente dans Tayef (ticket #3, sélecteur « FR | العربية »).
 4. **Bande-annonce** si le serveur fournit le lien, et **badges techniques** (4K, HDR, 5.1) si la fiche les contient (moyen, S à M).
 5. **Changer de catégorie depuis le lecteur du direct** (moyen, M).
 6. **Panneau « infos du flux »** et **test de débit** pour le diagnostic (moyen, S à M).
@@ -274,36 +274,6 @@ Cette section décrit la **forme** des échanges, jamais les adresses, scripts, 
 - Une relecture indépendante par un second agent n'a pas pu être faite (il n'avait pas accès aux fichiers).
 - Aucun essai sur Xiaomi Box.
 
+## Tickets créés (tableau de bord #16, lot 6)
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+#85 catégories masquées · #86 code PIN et catégories verrouillées · #87 rattrapage · #88 guide en grille · #89 bande-annonce et infos techniques · #90 changer de groupe depuis le lecteur du Direct · #91 infos du flux et test de débit · #92 filtres langue / plateforme des films · #93 ordre de la source · #94 sous-titres externes · #95 recherche vocale · #96 rappel d'expiration. Enrichissement par une base publique (casting, classification d'âge) : décision produit, pas de ticket tant qu'elle n'est pas prise.
