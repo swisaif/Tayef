@@ -161,7 +161,8 @@ object BrowseQueries {
             categories = spec.scopeFor(selection.resolved(spec)),
             ids = if (selection.subset == Subset.ALL) null else subsetIds,
             order = order ?: spec.order ?: defaultOrder(type),
-            collapseVariants = type == ContentType.LIVE,
+            // Variantes d'une chaîne et versions d'une même œuvre (#109) : une seule carte, les autres depuis la fiche.
+            collapseVariants = true,
             priorityCategoryIds = if (selection.options.isEmpty()) spec.priorityCategoryIds else emptySet(),
             ratedOnly = spec.ratedOnly,
         )

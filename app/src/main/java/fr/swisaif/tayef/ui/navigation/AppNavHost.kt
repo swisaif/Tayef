@@ -415,10 +415,23 @@ fun AppNavHost(container: AppContainer, startDestination: Any, resetToken: Int, 
             }
         }
         composable<MovieRoute> { entry ->
-            MovieDetailScreen(container = container, route = entry.toRoute<MovieRoute>(), onPlay = play)
+            MovieDetailScreen(
+                container = container,
+                route = entry.toRoute<MovieRoute>(),
+                onPlay = play,
+                // Ticket #109 : une autre version remplace la fiche affichée (Retour revient à la liste, pas à l'autre version).
+                onOpenVersion = { v ->
+                    nav.navigate(MovieRoute(v.id, v.title, v.image, v.extension)) { popUpTo<MovieRoute> { inclusive = true } }
+                },
+            )
         }
         composable<SeriesRoute> { entry ->
-            SeriesDetailScreen(container = container, route = entry.toRoute<SeriesRoute>(), onPlay = play)
+            SeriesDetailScreen(
+                container = container,
+                route = entry.toRoute<SeriesRoute>(),
+                onPlay = play,
+                onOpenVersion = { v -> nav.navigate(SeriesRoute(v.id, v.title, v.image)) { popUpTo<SeriesRoute> { inclusive = true } } },
+            )
         }
         composable<PlayerRoute> {
             PlayerScreen(container = container, onExit = { nav.popBackStack() })

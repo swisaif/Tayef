@@ -6,6 +6,7 @@ import fr.swisaif.tayef.data.paging.CatalogReader
 import fr.swisaif.tayef.domain.Clock
 import fr.swisaif.tayef.domain.SystemWallClock
 import fr.swisaif.tayef.domain.catalog.AddedDate
+import fr.swisaif.tayef.domain.catalog.ContentLanguage
 import fr.swisaif.tayef.domain.catalog.CoverCandidate
 import fr.swisaif.tayef.domain.catalog.FuzzyMatcher
 import fr.swisaif.tayef.domain.catalog.SearchTextNormalizer
@@ -337,14 +338,16 @@ class XtreamRepository(
         offset: Int = 0,
     ): List<CatalogItem> {
         val id = creds().sourceId
-        val languages = languagesOf(type) ?: return store.page(id, type, categoryId, order, limit, offset)
-        return store.query(CatalogQuery(id, type, scopeOf(categoryId), order = order, languages = languages), limit, offset)
+        // Chaînes : toutes les entrées ; films et séries : une carte par œuvre (#109), dans les langues affichées (#108).
+        if (type == ContentType.LIVE) return store.page(id, type, categoryId, order, limit, offset)
+        val query = CatalogQuery(id, type, scopeOf(categoryId), order = order, collapseVariants = true, languages = languagesOf(type))
+        return store.query(query, limit, offset)
     }
 
     suspend fun catalogCount(type: ContentType, categoryId: String?): Int {
         val id = creds().sourceId
-        val languages = languagesOf(type) ?: return store.count(id, type, categoryId)
-        return store.queryCount(CatalogQuery(id, type, scopeOf(categoryId), languages = languages))
+        if (type == ContentType.LIVE) return store.count(id, type, categoryId)
+        return store.queryCount(CatalogQuery(id, type, scopeOf(categoryId), collapseVariants = true, languages = languagesOf(type)))
     }
 
     private fun scopeOf(categoryId: String?): CategoryScope =
@@ -438,7 +441,7 @@ class XtreamRepository(
                 type,
                 categories = categories,
                 text = normalized,
-                collapseVariants = type == ContentType.LIVE,
+                collapseVariants = true,
                 languages = languagesOf(type),
             ),
             MAX_RESULTS,
@@ -465,6 +468,16 @@ class XtreamRepository(
 
     /** Variantes (comprise la chaîne elle-même) d'une chaîne LIVE, dans l'ordre de la source. */
     suspend fun channelVariants(streamId: String): List<CatalogItem> = store.variants(creds().sourceId, streamId)
+
+    /**
+     * Versions (comprise l'œuvre elle-même) d'un film ou d'une série (ticket #109), dans l'ordre de la source, dans les
+     * langues affichées (#108) ; vide sans autre version.
+     */
+    suspend fun titleVersions(type: ContentType, id: String): List<CatalogItem> {
+        val versions = store.variants(creds().sourceId, id, type)
+        val languages = languagesOf(type) ?: return versions
+        return versions.filter { version -> ContentLanguage.of(version.title).let { it == null || it in languages } }
+    }
 
     // ------------------------------------------------------- URLs de lecture
 
