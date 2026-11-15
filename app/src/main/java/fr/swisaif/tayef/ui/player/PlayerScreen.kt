@@ -52,6 +52,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -80,6 +81,7 @@ import fr.swisaif.tayef.domain.player.RemoteAction
 import fr.swisaif.tayef.domain.player.SleepTimer
 import fr.swisaif.tayef.domain.player.SubtitleEdge
 import fr.swisaif.tayef.domain.player.SubtitleMode
+import fr.swisaif.tayef.domain.player.PlaybackBuffer
 import fr.swisaif.tayef.domain.progress.PlaybackPoint
 import fr.swisaif.tayef.domain.progress.ProgressType
 import fr.swisaif.tayef.domain.progress.ResumePolicy
@@ -181,7 +183,13 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(30_000)
+        // Ticket #81 : démarrage plus rapide des films et épisodes ; le direct garde les valeurs de Media3 (voir PlaybackBuffer).
+        val buffer = PlaybackBuffer.forContent(isLive)
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(buffer.minBufferMs, buffer.maxBufferMs, buffer.bufferForPlaybackMs, buffer.bufferForPlaybackAfterRebufferMs)
+            .build()
         ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),

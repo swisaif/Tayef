@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  */
 @Database(
     entities = [CategoryEntity::class, ItemEntity::class, ItemFtsEntity::class, SyncStateEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class TayefDatabase : RoomDatabase() {
