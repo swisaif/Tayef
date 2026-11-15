@@ -59,6 +59,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import androidx.compose.ui.res.painterResource
+import fr.swisaif.tayef.data.watchnext.TvProviderWatchNextGateway
+import fr.swisaif.tayef.domain.watchnext.WatchNextDiagnostics
 
 class AccountViewModel(private val container: AppContainer) : ViewModel() {
 
@@ -129,10 +131,39 @@ class AccountViewModel(private val container: AppContainer) : ViewModel() {
         listOfNotNull(sync.lastSuccessAtMs, cached).maxOrNull()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** Accueil Android TV (ticket #50) : compatibilité, permission et diagnostic des cartes « Continuer à regarder ». */
+    data class HomeScreenStatus(
+        val supported: Boolean,
+        val permission: Boolean,
+        val diagnostics: WatchNextDiagnostics?,
+        val busy: Boolean = false,
+    )
+
+    private val _homeScreen = MutableStateFlow<HomeScreenStatus?>(null)
+    val homeScreen: StateFlow<HomeScreenStatus?> = _homeScreen
+
     init {
         refreshAccount()
         viewModelScope.launch { cachedRefresh.value = repository.lastRefreshMs() }
+        refreshHomeScreen()
     }
+
+    private fun refreshHomeScreen(publishFirst: Boolean = false) {
+        val context = container.appContext
+        _homeScreen.update { (it ?: HomeScreenStatus(false, false, null)).copy(busy = true) }
+        viewModelScope.launch {
+            if (publishFirst) attempt { container.watchNext.reconcileNow() }
+            val diagnostics = attempt { container.watchNext.diagnose() }.getOrNull()
+            _homeScreen.value = HomeScreenStatus(
+                supported = TvProviderWatchNextGateway.isSupportedDevice(context),
+                permission = TvProviderWatchNextGateway.isPermissionGranted(context),
+                diagnostics = diagnostics,
+            )
+        }
+    }
+
+    /** « Publier maintenant » : réconciliation immédiate avec le fournisseur, puis diagnostic à jour. */
+    fun publishHomeScreen() = refreshHomeScreen(publishFirst = true)
 
     /** Bouton « Actualiser » : compte puis catalogues, demande de l'utilisateur donc anti-rebond ignoré (maître 3.17). */
     fun refresh() {
@@ -195,6 +226,7 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
     val navigationSound by vm.navigationSound.collectAsStateWithLifecycle()
     val sync by container.sync.state.collectAsStateWithLifecycle()
     val lastRefresh by vm.lastRefresh.collectAsStateWithLifecycle()
+    val homeScreen by vm.homeScreen.collectAsStateWithLifecycle()
     val refreshFocus = remember { FocusRequester() }
     var confirmClearProgress by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -281,6 +313,8 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
             }
         }
 
+        HomeScreenSection(homeScreen, onPublish = vm::publishHomeScreen)
+
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Button(onClick = { confirmClearProgress = true }, colors = marqueeButtonColors()) {
                 Text(stringResource(R.string.settings_clear_progress))
@@ -329,5 +363,40 @@ private fun InfoRow(label: String, value: String) {
     Row {
         Text(label, style = MaterialTheme.typography.bodyLarge, color = AppColors.TextMuted, modifier = Modifier.width(160.dp))
         Text(value, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * Accueil Android TV (ticket #50) : pourquoi les cartes « Continuer à regarder » de Tayef apparaissent ou non sur l'accueil
+ * du système. Des états et des nombres seulement ; l'affichage final reste décidé par le lanceur.
+ */
+@Composable
+private fun HomeScreenSection(status: AccountViewModel.HomeScreenStatus?, onPublish: () -> Unit) {
+    Text(stringResource(R.string.settings_home_screen), style = MaterialTheme.typography.titleMedium)
+    Column(
+        Modifier
+            .widthIn(max = 640.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(AppColors.Panel)
+            .padding(28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        val yes = stringResource(R.string.common_yes)
+        val no = stringResource(R.string.common_no)
+        val diagnostics = status?.diagnostics
+        InfoRow(stringResource(R.string.settings_home_screen_supported), if (status?.supported == true) yes else no)
+        InfoRow(stringResource(R.string.settings_home_screen_permission), if (status?.permission == true) yes else no)
+        InfoRow(
+            stringResource(R.string.settings_home_screen_cards),
+            stringResource(R.string.settings_home_screen_cards_value, diagnostics?.planned ?: 0, diagnostics?.published ?: 0),
+        )
+        InfoRow(
+            stringResource(R.string.settings_home_screen_error),
+            diagnostics?.lastError ?: stringResource(R.string.settings_home_screen_no_error),
+        )
+        Text(stringResource(R.string.settings_home_screen_note), style = MaterialTheme.typography.bodyMedium, color = AppColors.TextMuted)
+    }
+    Button(onClick = onPublish, enabled = status?.busy != true, colors = marqueeButtonColors()) {
+        Text(stringResource(R.string.settings_home_screen_publish))
     }
 }

@@ -58,6 +58,17 @@ class WatchNextSync(
         mutex.withLock { reconcile() }
     }
 
+    /**
+     * Diagnostic pour les réglages (ticket #50) : cartes voulues, lignes réellement présentes chez le fournisseur,
+     * dernière erreur. Aucune écriture. Ne lève jamais : une lecture impossible compte zéro ligne.
+     */
+    suspend fun diagnose(): WatchNextDiagnostics = mutex.withLock {
+        val state = attempt { inputs.load() }.getOrNull()
+        val planned = state?.let { s -> WatchNextPlanner.plan(s).count { availability.isAvailable(it.ref) != false } } ?: 0
+        val published = if (gateway.available) attempt { gateway.published().size }.getOrDefault(0) else 0
+        WatchNextDiagnostics(gateway.available, planned, published, gateway.lastError)
+    }
+
     /** Suppression de la source ou déconnexion : plus aucune carte, plus aucune correspondance. */
     suspend fun clearAll() {
         mutex.withLock {

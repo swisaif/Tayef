@@ -28,6 +28,9 @@ class FakeWatchNextGateway(override var available: Boolean = true) : WatchNextGa
     var failInserts = false
     var failUpdates = false
 
+    /** Type de la dernière erreur, comme le fournisseur réel (ticket #50). */
+    override var lastError: String? = null
+
     override suspend fun published(): List<PublishedProgram> =
         rows.values.map { PublishedProgram(it.id, it.entry.token, it.browsable) }
 
