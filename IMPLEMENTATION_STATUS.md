@@ -13,7 +13,7 @@ Garder ce fichier sous ~60 lignes : l'état actuel seulement. Le suivi des tâch
 | Sortie / continuité (D15, D16, D19) | « Quitter Tayef ? », `SessionSnapshot`, règle 2 h | Règle 2 h sur appareil |
 | Introduction (D20) | `SplashPolicy`, son, fenêtre ≤ 4 s | Rendu et synchro son sur appareil |
 | Favoris / historique (D21, D23) | Menu d'appui long, favoris des fiches, 6 recherches récentes | Appui long réel sur télécommande Xiaomi |
-| Watch Next (D23) | `tayef://resume/<jeton>`, `WatchNextSync` | Aucun lanceur essayé |
+| Watch Next (D23) | `tayef://resume/<jeton>`, `WatchNextSync` ; diagnostic dans Réglages → « Accueil Android TV » (#50). Xiaomi TV Box S 3ᵉ gén. (Google TV) : 6 prévues · 6 publiées, aucune erreur, aucune retirée, mais l'accueil Google TV ne les affiche pas (Google demande Engage SDK pour Google TV, accès sur liste blanche Google) | Lanceur Android TV classique (ex. Mi Box S 1ʳᵉ gén.) |
 | i18n | FR + AR ; ~45 littéraux français hérités (Login, Compte, fiches, grilles) | Relecture de l'arabe |
 | Sécurité | Identifiants en clair dans DataStore ; `usesCleartextTraffic="true"` | Keystore AES-GCM ; HTTPS par défaut |
 
