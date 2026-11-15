@@ -177,7 +177,13 @@ class AppContainer(context: Context) {
      * Actualisation des catalogues (D17, ticket #54) : Room d'abord ; une section n'est retéléchargée que si elle a plus
      * de 2 h (date lue en base après un redémarrage), sauf « Réessayer » ou rechargement complet. Une seule en vol.
      */
-    val sync = CatalogSync(appScope, repository, clock, RefreshPolicy(), repository::classifyFailure, storedSuccessAt = repository::lastSuccessAt)
+    val sync = CatalogSync(
+        appScope, repository, clock, RefreshPolicy(), repository::classifyFailure,
+        storedSuccessAt = repository::lastSuccessAt,
+        // Ticket #124 : une section en échec réseau est réessayée seule après 30 s puis 2 min, jamais pendant une lecture.
+        retryDelaysMs = listOf(30_000L, 120_000L),
+        canRetry = { !playbackActive.value },
+    )
 
     /** Vrai pendant qu'une vidéo est à l'écran : la mise à jour régulière du catalogue attend la fin de la lecture. */
     val playbackActive = MutableStateFlow(false)
