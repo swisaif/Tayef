@@ -35,6 +35,8 @@ class SessionStateManager(
     private val scope: CoroutineScope,
     private val policy: SessionPolicy = SessionPolicy(clock),
     private val debounceMs: Long = DEBOUNCE_MS,
+    /** Identifiant du démarrage actuel de l'appareil (ticket #56) ; `null` si l'appareil ne le fournit pas. */
+    private val bootId: () -> Long? = { null },
 ) {
     private val lock = Any()
     private val saveMutex = Mutex()
@@ -60,7 +62,7 @@ class SessionStateManager(
         if (activityRecreated && synchronized(lock) { coldStartDone }) return StartDecision.Continue
 
         val stored = store.load()?.takeIf { it.sourceId == null || it.sourceId == sourceId }
-        val decision = policy.decideColdStart(stored)
+        val decision = policy.decideColdStart(stored, bootId())
         synchronized(lock) {
             coldStartDone = true
             exitConfirmed = false
@@ -195,6 +197,7 @@ class SessionStateManager(
         focusKey = context.focusKey,
         selected = context.selected,
         playerOpen = context.playerOpen,
+        bootId = bootId(),
     )
 
     private fun SessionSnapshot.toContext() = SessionContext(

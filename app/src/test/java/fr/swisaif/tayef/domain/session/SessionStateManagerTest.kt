@@ -91,6 +91,30 @@ class SessionStateManagerTest {
     }
 
     @Test
+    fun `after a reboot of the box a recent snapshot starts fresh, is erased and restores nothing`() = runTest {
+        // Ticket #56 : instantané de moins de 2 h, mais écrit avant le redémarrage de la box (démarrage 7, actuel 8).
+        store.current = stored(NOW - 60_000).copy(bootId = 7)
+        val manager = SessionStateManager(store, clock, backgroundScope, bootId = { 8L })
+
+        val decision = manager.startup(SOURCE, activityRecreated = false)
+
+        assertEquals(StartDecision.Fresh(FreshReason.DEVICE_REBOOT), decision)
+        assertNull("instantané effacé", store.current)
+        assertNull(manager.takeSectionRestore())
+        assertNull(manager.takeLevelRestore("MOVIES"))
+        assertNull(manager.takeSelectedRestore())
+    }
+
+    @Test
+    fun `without a reboot a recent snapshot is still restored and new snapshots carry the boot id`() = runTest {
+        store.current = stored(NOW - 60_000).copy(bootId = 8)
+        val manager = SessionStateManager(store, clock, backgroundScope, bootId = { 8L })
+
+        assertTrue(manager.startup(SOURCE, activityRecreated = false) is StartDecision.Restore)
+        assertEquals(8L, manager.currentSnapshot().bootId)
+    }
+
+    @Test
     fun `a two hour old snapshot starts fresh, is erased and restores nothing`() = runTest {
         store.current = stored(NOW - TWO_HOURS)
         val manager = newManager()

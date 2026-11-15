@@ -297,6 +297,35 @@ class XtreamRepositoryStoreTest {
     }
 
     @Test
+    fun `updating a catalog already in base notifies the screens only once, at the end, but versions every write`() = runBlocking<Unit> {
+        // Ticket #54 : pendant une mise à jour, aucune grille n'est rechargée ; la pagination voit quand même chaque écriture.
+        val repo = repository()
+        repo.refresh(ContentType.LIVE)
+        val notified = repo.updates(ContentType.LIVE).value
+        val written = repo.dataVersion(ContentType.LIVE)
+
+        clock.advance(120_000)
+        repo.refresh(ContentType.LIVE)
+
+        assertEquals("une seule notification, à la fin", notified + 1, repo.updates(ContentType.LIVE).value)
+        assertTrue("catégories, lots et validation versionnés", repo.dataVersion(ContentType.LIVE) >= written + 3)
+    }
+
+    @Test
+    fun `the stored success date is the date of the last complete refresh`() = runBlocking<Unit> {
+        val repo = repository()
+        assertNull("aucun cache", repo.lastSuccessAt(ContentType.LIVE))
+
+        repo.refresh(ContentType.LIVE)
+        assertEquals(NOW, repo.lastSuccessAt(ContentType.LIVE))
+        assertNull("autre section jamais actualisée", repo.lastSuccessAt(ContentType.MOVIE))
+
+        clock.advance(120_000)
+        repo.refresh(ContentType.LIVE)
+        assertEquals(NOW + 120_000, repo.lastSuccessAt(ContentType.LIVE))
+    }
+
+    @Test
     fun `refreshing one section leaves the others untouched`() = runBlocking<Unit> {
         val repo = repository()
         repo.refresh(ContentType.MOVIE)

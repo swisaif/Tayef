@@ -90,6 +90,9 @@ class XtreamRepository(
         val refreshMutex = Mutex()
         val version = MutableStateFlow(0L)
 
+        /** Écritures en base (chaque lot, catégories, validation) : cohérence de la pagination, sans prévenir les écrans. */
+        val dataVersion = java.util.concurrent.atomic.AtomicLong(0L)
+
         @Volatile
         var lastNotifyMs = 0L
 
@@ -166,14 +169,20 @@ class XtreamRepository(
             cancelFirstLoads()
             store.clear(id)
         }
-        ContentType.entries.forEach { notifyChanged(section(it), force = true) }
+        ContentType.entries.forEach {
+            section(it).dataVersion.incrementAndGet()
+            notifyChanged(section(it), force = true)
+        }
     }
 
     /** Efface le catalogue de toutes les sources (suppression de la source, après [logout]). */
     suspend fun purgeCatalog() {
         cancelFirstLoads()
         store.clearAll()
-        ContentType.entries.forEach { notifyChanged(section(it), force = true) }
+        ContentType.entries.forEach {
+            section(it).dataVersion.incrementAndGet()
+            notifyChanged(section(it), force = true)
+        }
     }
 
     /** Date de la dernière actualisation réussie connue, disponible dès l'ouverture, même hors ligne. */
@@ -224,6 +233,12 @@ class XtreamRepository(
      * [NOTIFY_INTERVAL_MS].
      */
     fun updates(type: ContentType): StateFlow<Long> = section(type).version.asStateFlow()
+
+    /** Date de la dernière actualisation complète réussie de la section, enregistrée en base ; `null` sans cache (ticket #54). */
+    suspend fun lastSuccessAt(type: ContentType): Long? {
+        val id = sourceId ?: return null
+        return store.meta(id, type)?.fetchedAtMs
+    }
 
     /** Vrai quand une actualisation complète de la section a déjà abouti (le catalogue n'est plus partiel). */
     suspend fun isComplete(type: ContentType): Boolean {
@@ -400,6 +415,8 @@ class XtreamRepository(
     /** Une page de [query] ; la source de la requête doit être la source courante. */
     override suspend fun queryPage(query: CatalogQuery, limit: Int, offset: Int): List<CatalogItem> = store.query(query, limit, offset)
 
+    override fun dataVersion(type: ContentType): Long = section(type).dataVersion.get()
+
     override suspend fun queryCount(query: CatalogQuery): Int = store.queryCount(query)
 
     /** Variantes (comprise la chaîne elle-même) d'une chaîne LIVE, dans l'ordre de la source. */
@@ -534,17 +551,24 @@ class XtreamRepository(
                     .map { if (it.name.isBlank()) it.copy(name = "Sans nom") else it }
                     .distinctBy { it.id }
                 if (categories.isEmpty() && (previous?.itemCount ?: 0) > 0) throw IOException(EMPTY_CATALOG)
+                // Ticket #54 : seule une **première** actualisation (aucun catalogue complet en base) prévient les écrans au fil
+                // des lots, pour que les contenus apparaissent dès leur arrivée. Une mise à jour d'un catalogue déjà en base
+                // reste invisible jusqu'à sa fin : aucune grille rechargée ni groupe recalculé pendant la navigation.
+                val progressive = previous == null
                 ensureSameSource(c)
                 writer.putCategories(categories)
-                notifyChanged(section, force = true)
+                section.dataVersion.incrementAndGet()
+                if (progressive) notifyChanged(section, force = true)
                 section.items(c).collect { batch ->
                     ensureSameSource(c)
                     writer.putItems(batch)
-                    notifyChanged(section, force = false)
+                    section.dataVersion.incrementAndGet()
+                    if (progressive) notifyChanged(section, force = false)
                 }
                 if (writer.itemCount == 0 && (previous?.itemCount ?: 0) > 0) throw IOException(EMPTY_CATALOG)
                 ensureSameSource(c)
                 writer.commit(clock.nowMs())
+                section.dataVersion.incrementAndGet()
             } catch (e: CancellationException) {
                 writer.abort()
                 throw e

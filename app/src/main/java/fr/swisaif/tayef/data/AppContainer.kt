@@ -20,6 +20,7 @@ import fr.swisaif.tayef.domain.progress.ProgressType
 import fr.swisaif.tayef.domain.progress.WatchedPolicy
 import fr.swisaif.tayef.domain.refresh.CatalogSync
 import fr.swisaif.tayef.domain.refresh.RefreshPolicy
+import fr.swisaif.tayef.domain.refresh.PeriodicRefresh
 import fr.swisaif.tayef.domain.search.SearchHistoryRepository
 import fr.swisaif.tayef.domain.session.SessionStateManager
 import fr.swisaif.tayef.domain.splash.FullReload
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -104,12 +106,24 @@ class AppContainer(context: Context) {
 
     /** Chaînes LIVE regardées récemment (raccourci « Récentes ») : donnée utilisateur, hors catalogue. */
     val recentChannels = RecentChannelsStore(appContext.settingsDataStore)
-    val sessionState = SessionStateManager(DataStoreSnapshotStore(appContext.snapshotDataStore), clock, appScope)
+    /** Démarrage actuel de l'appareil, lu une fois par processus (il ne change qu'au redémarrage de la box). */
+    private val bootId: Long? by lazy { DeviceBoot.id(appContext) }
+
+    val sessionState = SessionStateManager(DataStoreSnapshotStore(appContext.snapshotDataStore), clock, appScope, bootId = { bootId })
 
     private val progressWriter = ProgressWriter(progress, appScope)
 
-    /** Actualisation des catalogues à chaque ouverture (D17) : une seule en vol, anti-rebond de 60 s. */
-    val sync = CatalogSync(appScope, repository, clock, RefreshPolicy(), repository::classifyFailure)
+    /**
+     * Actualisation des catalogues (D17, ticket #54) : Room d'abord ; une section n'est retéléchargée que si elle a plus
+     * de 2 h (date lue en base après un redémarrage), sauf « Réessayer » ou rechargement complet. Une seule en vol.
+     */
+    val sync = CatalogSync(appScope, repository, clock, RefreshPolicy(), repository::classifyFailure, storedSuccessAt = repository::lastSuccessAt)
+
+    /** Vrai pendant qu'une vidéo est à l'écran : la mise à jour régulière du catalogue attend la fin de la lecture. */
+    val playbackActive = MutableStateFlow(false)
+
+    /** Vérification régulière (15 min) de l'âge du catalogue tant que Tayef est visible ; voir [PeriodicRefresh]. */
+    val periodicRefresh = PeriodicRefresh(sync, playbackActive, canRefresh = { repository.sourceId != null })
 
     /** Introduction de démarrage et rechargement complet : jouée une seule fois, son libéré dès l'interruption. */
     val startup = StartupCoordinator(clock) { AndroidStartupSound(appContext) }

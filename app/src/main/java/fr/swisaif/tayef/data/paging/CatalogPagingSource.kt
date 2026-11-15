@@ -5,13 +5,22 @@ import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import fr.swisaif.tayef.data.CatalogItem
 import fr.swisaif.tayef.data.CatalogQuery
+import fr.swisaif.tayef.data.ContentType
 import kotlinx.coroutines.CancellationException
+import java.util.concurrent.atomic.AtomicLong
 
 /** Lecture paginée du catalogue local : l'implémentation réseau n'existe pas ici, tout vient de l'index Room. */
 interface CatalogReader {
     suspend fun queryPage(query: CatalogQuery, limit: Int, offset: Int): List<CatalogItem>
 
     suspend fun queryCount(query: CatalogQuery): Int
+
+    /**
+     * Compteur d'écritures de la section [type], incrémenté à chaque lot écrit en base (ticket #54). Une page lue après
+     * une écriture pourrait dupliquer ou sauter des éléments : la source se déclare alors invalide et la liste se recharge
+     * autour de la position affichée. Par défaut constant (lecteur sans écriture concurrente).
+     */
+    fun dataVersion(type: ContentType): Long = 0L
 }
 
 /**
@@ -45,7 +54,11 @@ object BrowsePaging {
  *   faux pour une recherche texte (taille inconnue, pas de `COUNT` plein texte à chaque saisie) ;
  * - clé = décalage ; une actualisation du catalogue invalide la source ([invalidate]) et la liste se recharge **autour de
  *   la position affichée** ([getRefreshKey]) : les éléments gardent leur identifiant comme clé, le focus ne saute pas ;
- * - annulation : une recherche obsolète annule son chargement, rien n'est écrit.
+ * - annulation : une recherche obsolète annule son chargement, rien n'est écrit ;
+ * - cohérence (ticket #54) : une mise à jour en arrière-plan ne prévient plus les écrans au fil des lots ; si la base a
+ *   été écrite depuis la première page ([CatalogReader.dataVersion]), la page suivante n'est pas lue (elle pourrait
+ *   répéter un élément déjà affiché, clé en double dans la grille) : [LoadResult.Invalid] recharge la liste autour de la
+ *   position affichée, seulement quand l'utilisateur fait défiler.
  */
 class CatalogPagingSource(
     private val reader: CatalogReader,
@@ -59,7 +72,16 @@ class CatalogPagingSource(
     override fun getRefreshKey(state: PagingState<Int, CatalogItem>): Int? =
         state.anchorPosition?.let { anchor -> (anchor - state.config.initialLoadSize / 2).coerceAtLeast(0) }
 
-    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, CatalogItem> = try {
+    /** Version des données lue au premier chargement ; [UNSET] tant qu'aucune page n'a été lue. */
+    private val readVersion = AtomicLong(UNSET)
+
+    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, CatalogItem> {
+        val version = reader.dataVersion(query.type)
+        if (!readVersion.compareAndSet(UNSET, version) && readVersion.get() != version) return LoadResult.Invalid()
+        return read(params)
+    }
+
+    private suspend fun read(params: LoadParams<Int>): LoadResult<Int, CatalogItem> = try {
         val key = params.key ?: 0
         val count = if (placeholders && params is LoadParams.Refresh) reader.queryCount(query).also(onCount) else UNKNOWN
         val offset = when (params) {
@@ -86,6 +108,7 @@ class CatalogPagingSource(
 
     private companion object {
         const val UNKNOWN = -1
+        const val UNSET = Long.MIN_VALUE
     }
 }
 
