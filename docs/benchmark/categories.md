@@ -10,7 +10,9 @@ Ce qui n'est établi que par un indice est marqué **à confirmer**.
 
 1. **Entrées principales** (carrousel d'images) : Films · Séries · Direct · Réglages. Une section Radio existe à part (écran
    dédié, hors du carrousel d'accueil lu).
-2. **Grille de catégories** (six colonnes, une image par catégorie) pour Films, Séries et Direct.
+2. **Grille de catégories** (six colonnes, une image par catégorie) pour Films, Séries et Direct. Le Direct a en plus un
+   **tiroir de catégories et de chaînes dans le lecteur lui-même**, qui permet de changer de catégorie sans quitter la lecture ;
+   la Radio reprend la même mise en page.
 3. **Liste des contenus** de la catégorie choisie, puis fiche (films, séries) ou lecture (chaînes).
 
 Il n'y a donc que deux niveaux avant les contenus : univers → catégorie. Aucun sous-niveau de catégorie n'a été vu.
@@ -21,12 +23,12 @@ Il n'y a donc que deux niveaux avant les contenus : univers → catégorie. Aucu
 | --- | --- | --- |
 | Type de média (Films, Séries, Direct, Radio) | oui | Films, Séries, Direct, Réglages dans le carrousel d'accueil |
 | Catégorie du serveur (nom + image + numéro d'ordre) | oui | Croissant selon un champ d'ordre fourni par le serveur |
-| Langue | partiel : un paramètre de langue semble accompagner les demandes de films et de séries (à confirmer) | Sans objet (filtre, pas un ordre) |
+| Langue | oui : une liste de langues avec drapeau est fournie par le service de la référence ; les catégories de films et de séries sont demandées pour la langue choisie | Sans objet (filtre, pas un ordre) |
 | Genre | à confirmer : seulement si le serveur le met dans le nom de catégorie | Même ordre que les catégories |
 | Pays | non vu | — |
 | Plateforme | non vu | — |
-| Année | non vu | — |
-| Qualité | non vu | — |
+| Année | non vu comme regroupement ; affichée dans la fiche | — |
+| Qualité | non vu comme regroupement ; étiquette par contenu (SD, HDR…) dans la fiche | — |
 | Saison | non vu au niveau catalogue ; les saisons n'existent que dans la fiche d'une série | Numérique croissant dans la fiche |
 | Masquage et verrouillage | masquage par l'utilisateur pour le Direct seulement (page « bouquets » des réglages, derrière un code) ; en plus, une catégorie précise du direct, fixée dans l'application, ne s'ouvre qu'après saisie du code | Les catégories masquées disparaissent de la grille |
 | Retouche locale de la liste reçue | oui : une entrée est ajoutée côté Films et la dernière est retirée côté Séries (à confirmer, but non établi) | — |
@@ -75,6 +77,7 @@ Règle générique de rattachement chez Tayef (`NameMatcher`) :
 | Filtres de langue et de plateforme sur les films | Ils n'existent que pour les séries et le direct ; « Derniers films » n'a aucun filtre | S à M | Les règles (`LANGUAGES`, `PLATFORMS`) sont déjà prêtes à servir. |
 | Ordre du serveur proposé en option | Tayef impose l'ordre des groupes du produit ; l'ordre du serveur n'est pas offert | S | Peut aider un utilisateur qui connaît sa liste ; jamais en défaut. |
 | Section Radio | Absente | M | Hors périmètre tant qu'aucun besoin n'est exprimé. |
+| Changer de catégorie depuis le lecteur du direct | `ChannelListPanel` ne montre que la file ouverte depuis le catalogue ; pour parcourir un autre groupe il faut quitter la lecture | M | Les groupes et filtres existent déjà (`CatalogLayoutBuilder`) : il s'agirait de les exposer dans le panneau. |
 | Regroupement par genre | Seul le nom de catégorie du serveur sert de genre | — | Volontaire : pas de genre inventé. |
 | Regroupement par année | Absent | — | Volontaire : le serveur ne donne que la date d'ajout, pas l'année de sortie. |
 | Regroupement par qualité (4K, HD) | Absent | M | Des badges existent déjà sur les titres (`DisplayTitle`) ; un filtre exigerait une règle sur les noms de catégories. |
@@ -95,6 +98,7 @@ Règle générique de rattachement chez Tayef (`NameMatcher`) :
 1. Masquage de catégories de direct par source, avec code facultatif.
 2. Filtres de langue et de plateforme pour les films (réemploi des règles existantes).
 3. Option « ordre du serveur » dans le panneau de filtres.
+4. Exposer les groupes du Direct dans le panneau de chaînes du lecteur.
 
 ## Non vérifié et limites de l'analyse
 
@@ -103,6 +107,12 @@ Règle générique de rattachement chez Tayef (`NameMatcher`) :
   été lue.
 - Les retouches locales de listes (ajout, retrait) sont décrites telles que lues, sans certitude sur leur but.
 - Aucun essai sur Xiaomi Box.
+
+
+
+
+
+
 
 
 
