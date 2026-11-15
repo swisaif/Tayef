@@ -173,15 +173,22 @@ class ContextMenuUiTest {
         val favorites = mutableListOf<Pair<FavoriteItem, Boolean>>()
         val removedFromHistory = mutableListOf<ContentMenuTarget>()
         val closed = mutableListOf<MenuOutcome>()
+        val openedDetail = mutableListOf<ContentMenuTarget>()
     }
 
-    private fun startMenu(host: MenuHost, favoriteKeys: Set<FavoriteKey> = emptySet(), history: Boolean = true) {
+    private fun startMenu(
+        host: MenuHost,
+        favoriteKeys: Set<FavoriteKey> = emptySet(),
+        history: Boolean = true,
+        detail: Boolean = false,
+    ) {
         rule.setContent {
             ContentContextMenu(
                 state = host.state,
                 favoriteKeys = favoriteKeys,
                 onSetFavorite = { item, favorite -> host.favorites += item to favorite },
                 onRemoveFromHistory = if (history) ({ target -> host.removedFromHistory += target }) else null,
+                onOpenDetail = if (detail) ({ target -> host.openedDetail += target }) else null,
                 onClosed = { _, outcome -> host.closed += outcome },
             )
         }
@@ -198,6 +205,29 @@ class ContextMenuUiTest {
         rule.onNodeWithText("Annuler").assertExists()
         rule.onNodeWithText("Retirer des favoris").assertDoesNotExist()
         rule.onNodeWithText("Retirer de l’historique").assertIsFocused()
+    }
+
+    @Test
+    fun continue_watching_offers_the_detail_first_and_opening_it_closes_the_menu() {
+        // Ticket #57 : OK sur la carte lance la lecture ; la fiche reste à un appui long.
+        val host = MenuHost()
+        startMenu(host, detail = true)
+
+        rule.onNodeWithText("Voir la fiche").assertIsFocused()
+        rule.onNodeWithText("Voir la fiche").activate()
+        rule.waitForIdle()
+
+        assertEquals(listOf(historyKey), host.openedDetail.map { it.history })
+        assertTrue("rien d'autre de modifié", host.favorites.isEmpty() && host.removedFromHistory.isEmpty())
+        assertEquals(listOf(MenuOutcome.CANCELLED), host.closed)
+        assertNull(host.state.target)
+    }
+
+    @Test
+    fun a_catalog_card_never_offers_the_detail_entry() {
+        startMenu(MenuHost(), history = false, detail = true)
+
+        rule.onNodeWithText("Voir la fiche").assertDoesNotExist()
     }
 
     @Test

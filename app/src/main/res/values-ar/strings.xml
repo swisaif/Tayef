@@ -220,6 +220,7 @@
     <string name="search_no_result">لا توجد نتائج لـ «%1$s».</string>
     <!-- المفضلة والسجل: قائمة الضغط المطوّل على موافق (ترجمة عربية تحتاج إلى مراجعة). -->
     <string name="action_favorite_remove">إزالة من المفضلة</string>
+    <string name="menu_open_detail">عرض التفاصيل</string>
     <string name="menu_history_remove">إزالة من السجل</string>
     <string name="history_removed_message">تمت الإزالة من السجل</string>
     <string name="history_empty">السجل فارغ. تظهر هنا المحتويات التي تبدأ بمشاهدتها.</string>

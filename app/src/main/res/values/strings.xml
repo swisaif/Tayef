@@ -221,6 +221,7 @@
     <string name="search_no_result">Aucun résultat pour « %1$s ».</string>
     <!-- Favoris et historique : menu contextuel d'appui long sur OK. -->
     <string name="action_favorite_remove">Retirer des favoris</string>
+    <string name="menu_open_detail">Voir la fiche</string>
     <string name="menu_history_remove">Retirer de l’historique</string>
     <string name="history_removed_message">Retiré de l’historique</string>
     <string name="history_empty">Votre historique est vide. Les contenus que vous commencez à regarder apparaissent ici.</string>

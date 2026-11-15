@@ -39,7 +39,8 @@ class ContentMenuState {
 }
 
 /**
- * Menu contextuel d'un film, d'une série ou d'une chaîne : « Retirer de l'historique » (listes d'historique seulement),
+ * Menu contextuel d'un film, d'une série ou d'une chaîne : « Voir la fiche » et « Retirer de l'historique » (listes
+ * d'historique seulement),
  * « Ajouter aux favoris » ou « Retirer des favoris » selon l'état réel, et « Annuler ». Retour ferme le menu sans rien
  * modifier. Aucune donnée ni réseau ici : les effets passent par [onSetFavorite] et [onRemoveFromHistory].
  *
@@ -52,12 +53,14 @@ fun ContentContextMenu(
     favoriteKeys: Set<FavoriteKey>,
     onSetFavorite: (FavoriteItem, Boolean) -> Unit,
     onRemoveFromHistory: ((ContentMenuTarget) -> Unit)? = null,
+    onOpenDetail: ((ContentMenuTarget) -> Unit)? = null,
     onClosed: (ContentMenuTarget, MenuOutcome) -> Unit = { _, _ -> },
 ) {
     val target = state.target ?: return
     val favorite = target.favorite
     val isFavorite = favorite.favoriteKey in favoriteKeys
     val removeFromHistoryLabel = stringResource(R.string.menu_history_remove)
+    val openDetailLabel = stringResource(R.string.menu_open_detail)
     val favoriteLabel = stringResource(if (isFavorite) R.string.action_favorite_remove else R.string.action_favorite)
     val cancelLabel = stringResource(R.string.action_cancel)
 
@@ -70,6 +73,16 @@ fun ContentContextMenu(
     }
 
     val actions = buildList {
+        // « Continuer à regarder » lance la lecture (ticket #57) : la fiche (autre épisode, saisons) reste à un appui long.
+        if (target.history != null && onOpenDetail != null) {
+            add(
+                ContextMenuAction(
+                    label = openDetailLabel,
+                    onSelect = { finish(MenuOutcome.CANCELLED) { onOpenDetail(target) } },
+                    icon = R.drawable.ic_tayef_info,
+                ),
+            )
+        }
         if (target.history != null && onRemoveFromHistory != null) {
             add(
                 ContextMenuAction(

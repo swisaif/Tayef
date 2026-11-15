@@ -10,6 +10,7 @@ import fr.swisaif.tayef.data.XtreamRepository
 import fr.swisaif.tayef.data.attempt
 import fr.swisaif.tayef.domain.catalog.HomeTileArtMemory
 import fr.swisaif.tayef.domain.history.HistoryEntry
+import fr.swisaif.tayef.domain.history.HistoryResume
 import fr.swisaif.tayef.domain.history.HistoryKey
 import fr.swisaif.tayef.domain.history.WatchHistory
 import fr.swisaif.tayef.domain.progress.ProgressKey
@@ -18,6 +19,7 @@ import fr.swisaif.tayef.domain.progress.WatchedPolicy
 import fr.swisaif.tayef.ui.common.WatchIndicator
 import fr.swisaif.tayef.ui.common.indicatorFor
 import java.util.concurrent.ConcurrentHashMap
+import fr.swisaif.tayef.domain.watchnext.ResumeOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -46,6 +48,8 @@ data class HomeCard(
     val indicator: WatchIndicator? = null,
     /** Série : l'épisode à reprendre ou l'épisode suivant ; `null` pour un film ou un favori. */
     val episodeLabel: EpisodeLabel? = null,
+    /** « Continuer à regarder » : ce que OK lance directement (ticket #57) ; `null` pour un favori (OK ouvre la fiche). */
+    val resume: ResumeOutcome.Play? = null,
 ) {
     fun toCatalogItem() = CatalogItem(id = id, title = title, image = image, type = type, extension = extension)
 
@@ -163,6 +167,7 @@ class HomeViewModel(
         extension = if (type == ContentType.MOVIE) meta.extension else null,
         indicator = resumeRecord?.let { indicatorFor(it, policy) },
         episodeLabel = if (type == ContentType.SERIES) EpisodeLabel(season, episode, isNextEpisode) else null,
+        resume = HistoryResume.of(this, meta.title, policy),
     )
 
     private fun FavoriteItem.toCard() = HomeCard(type, id, title, image, extension)

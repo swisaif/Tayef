@@ -317,6 +317,28 @@ fun AppNavHost(container: AppContainer, startDestination: Any, resetToken: Int, 
     }
 
 
+    // Ticket #57 : OK sur une carte « Continuer à regarder » lance directement la lecture (film à sa position, épisode à
+    // reprendre ou épisode suivant), avec la même file que la reprise depuis l'accueil système. Une seule à la fois : un
+    // second OK pendant la préparation (liste des épisodes) ne lance rien de plus.
+    val resumeInFlight = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val resumeFromHistory: (ResumeOutcome.Play) -> Unit = { outcome ->
+        if (resumeInFlight.compareAndSet(false, true)) {
+            linkScope.launch {
+                try {
+                    val queue = attempt { buildResumeQueue(container.repository, outcome) }.getOrNull()
+                    when {
+                        queue == null -> Toast.makeText(context, unavailableMessage, Toast.LENGTH_LONG).show()
+                        // L'utilisateur a quitté l'Accueil pendant la préparation : rien ne se lance derrière son dos.
+                        nav.currentDestination?.hasRoute<HomeRoute>() == true ->
+                            play(queue.items, queue.index, false, outcome.startPositionMs)
+                    }
+                } finally {
+                    resumeInFlight.set(false)
+                }
+            }
+        }
+    }
+
     NavHost(
         navController = nav,
         startDestination = startDestination,
@@ -353,6 +375,7 @@ fun AppNavHost(container: AppContainer, startDestination: Any, resetToken: Int, 
                 onSettings = goSettings,
                 onOpen = open,
                 onPlay = play,
+                onResume = resumeFromHistory,
                 onEditSource = backToLogin,
             )
         }
