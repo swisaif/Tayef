@@ -133,6 +133,16 @@ object BrowseQueries {
     fun defaultOrder(type: ContentType): ItemOrder = if (type == ContentType.LIVE) ItemOrder.SOURCE else ItemOrder.RECENT
 
     /**
+     * Ticket #93 : films et séries proposent « Ordre de la source » en plus des ajouts récents (le défaut), sauf un groupe à
+     * ordre imposé (« Les mieux notés »). Le Direct suit déjà l'ordre de la source.
+     */
+    fun offersOrderChoice(spec: GroupSpec?): Boolean = spec != null && spec.id.type != ContentType.LIVE && spec.order == null
+
+    /** Ordre choisi pour [spec] : l'ordre de la source si [sourceOrder] et si le groupe le permet, sinon `null` (défaut). */
+    fun chosenOrder(spec: GroupSpec?, sourceOrder: Boolean): ItemOrder? =
+        if (sourceOrder && offersOrderChoice(spec)) ItemOrder.SOURCE else null
+
+    /**
      * Requête du groupe sélectionné, avec ses filtres et son sous-ensemble ; `null` si le groupe n'existe pas (encore).
      * [subsetIds] : identifiants serveur des favoris (ou des récentes) du type du groupe ; vide = aucun résultat.
      */

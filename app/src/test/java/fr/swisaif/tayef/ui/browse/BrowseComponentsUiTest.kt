@@ -162,6 +162,27 @@ class BrowseComponentsUiTest {
     }
 
     @Test
+    fun `the order section comes after the filters and chooses the source order`() {
+        val chosen = mutableListOf<Boolean>()
+        compose.setContent {
+            TayefTheme {
+                FilterPanelContent(
+                    seriesGroup, BrowseSelection(GroupId.SERIES), onToggle = {}, onClear = {}, onReset = {}, onDismiss = {},
+                    sourceOrder = false, onSourceOrder = { chosen += it },
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onAllNodesWithText("Tous")[0].assertIsFocused()
+        compose.onNodeWithText("Ordre").assertExists()
+        compose.onNodeWithText("Ordre de la source").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Ajouts récents").performSemanticsAction(SemanticsActions.OnClick)
+
+        assertEquals(listOf(true, false), chosen)
+    }
+
+    @Test
     fun `done closes the panel and reset is offered only when a filter is active`() {
         var dismissed = 0
         var selection by mutableStateOf(BrowseSelection(GroupId.SERIES))

@@ -2,6 +2,7 @@ package fr.swisaif.tayef.ui.browse
 
 import androidx.paging.testing.asSnapshot
 import fr.swisaif.tayef.data.ContentType
+import fr.swisaif.tayef.data.ItemOrder
 import fr.swisaif.tayef.data.FavoriteItem
 import fr.swisaif.tayef.data.XtreamApi
 import fr.swisaif.tayef.data.XtreamRepository
@@ -137,6 +138,8 @@ class BrowseViewModelTest {
         group: String? = null,
         favorites: MutableStateFlow<List<FavoriteItem>> = MutableStateFlow(emptyList()),
         sync: MutableStateFlow<SyncState> = MutableStateFlow(SyncState()),
+        sourceOrder: MutableStateFlow<Set<ContentType>> = MutableStateFlow(emptySet()),
+        saved: MutableList<Pair<ContentType, Boolean>> = mutableListOf(),
     ) = viewModels.track(BrowseViewModel(
         repository = repository,
         sessionState = SessionStateManager(InMemorySnapshotStore(), clock, scope),
@@ -147,6 +150,8 @@ class BrowseViewModelTest {
         family = family,
         initialType = type,
         initialGroupKey = group,
+        sourceOrderTypes = sourceOrder,
+        saveSourceOrder = { t, enabled -> saved += t to enabled },
     )).loaded()
 
     private suspend fun BrowseViewModel.ids() = items.asSnapshot().map { it.id }
@@ -170,6 +175,30 @@ class BrowseViewModelTest {
         vm.select(GroupId.ARABIC_MOVIES)
         assertEquals("films arabes, ajouts récents en premier", listOf("202", "201"), vm.ids())
         assertEquals(2, vm.total.value)
+    }
+
+    @Test
+    fun `the source order is offered for films, applied at once, saved for the section and restored`() = runBlocking<Unit> {
+        val repo = synced()
+        val saved = mutableListOf<Pair<ContentType, Boolean>>()
+        val vm = viewModel(repo, BrowseFamily.MOVIES, ContentType.MOVIE, saved = saved)
+        val sourceIds = repo.catalogPage(ContentType.MOVIE, null, ItemOrder.SOURCE).map { it.id }
+
+        assertTrue(vm.state.value.orderChoice)
+        assertEquals("par défaut : ajouts récents", listOf("205", "204", "202", "203", "201"), vm.ids())
+
+        vm.setSourceOrder(true)
+        assertTrue(vm.state.value.sourceOrder)
+        assertEquals(sourceIds, vm.ids())
+        withTimeout(5_000) { while (saved.isEmpty()) kotlinx.coroutines.delay(10) }
+        assertEquals(listOf(ContentType.MOVIE to true), saved)
+
+        vm.select(GroupId.MOVIES_TOP_RATED)
+        assertEquals("« Les mieux notés » n'offre pas ce choix", false, vm.state.value.orderChoice)
+
+        val restored = viewModel(repo, BrowseFamily.MOVIES, ContentType.MOVIE, sourceOrder = MutableStateFlow(setOf(ContentType.MOVIE)))
+        assertTrue(restored.state.value.sourceOrder)
+        assertEquals("choix mémorisé par section", sourceIds, restored.ids())
     }
 
     @Test

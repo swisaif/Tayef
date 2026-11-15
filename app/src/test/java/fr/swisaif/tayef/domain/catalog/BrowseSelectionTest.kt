@@ -192,6 +192,30 @@ class BrowseSelectionTest {
         assertEquals(BrowseFamily.MOVIES, BrowseFamily.of(ContentType.MOVIE))
         assertEquals(BrowseFamily.SERIES, BrowseFamily.of(ContentType.SERIES))
     }
+
+    // ------------------------------------------------------- Ordre de la source (ticket #93)
+
+    @Test
+    fun `films and series offer the source order, never live nor the top rated group`() {
+        val rated = CatalogLayoutBuilder.build(
+            ContentType.MOVIE, cats("1" to "AR | Action", "2" to "Comédie"), mapOf("1" to 4, "2" to 5), ratedCount = 3,
+        )
+        assertTrue(BrowseQueries.offersOrderChoice(movieLayout.group(GroupId.MOVIES_LATEST)))
+        assertTrue(BrowseQueries.offersOrderChoice(seriesLayout.group(GroupId.SERIES)))
+        assertEquals(false, BrowseQueries.offersOrderChoice(rated.group(GroupId.MOVIES_TOP_RATED)))
+        assertEquals(false, BrowseQueries.offersOrderChoice(liveLayout.groups.first()))
+        assertEquals(false, BrowseQueries.offersOrderChoice(null))
+    }
+
+    @Test
+    fun `the chosen source order reaches the query, recent stays the default`() {
+        val latest = movieLayout.group(GroupId.MOVIES_LATEST)
+        val selection = BrowseSelection(group = GroupId.MOVIES_LATEST)
+
+        assertNull(BrowseQueries.chosenOrder(latest, sourceOrder = false))
+        assertEquals(ItemOrder.RECENT, BrowseQueries.query("src", selection, latest, emptySet(), BrowseQueries.chosenOrder(latest, false))!!.order)
+        assertEquals(ItemOrder.SOURCE, BrowseQueries.query("src", selection, latest, emptySet(), BrowseQueries.chosenOrder(latest, true))!!.order)
+        val rated = CatalogLayoutBuilder.build(ContentType.MOVIE, cats("1" to "Comédie"), mapOf("1" to 4), ratedCount = 2).group(GroupId.MOVIES_TOP_RATED)
+        assertNull("« Les mieux notés » garde son ordre", BrowseQueries.chosenOrder(rated, sourceOrder = true))
+    }
 }
-
-
