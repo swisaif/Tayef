@@ -101,8 +101,14 @@ class AppContainer(context: Context) {
     val databaseMaintenance = DatabaseMaintenance(database)
     private val catalogStore: CatalogStore = RoomCatalogStore(database, afterCommit = { databaseMaintenance.checkpoint() })
     // Films et séries : autres langues masquées dès le départ (défaut du réglage, ticket #108), avant la lecture du réglage.
+    /** Mesures de la dernière synchronisation de chaque section (ticket #123, Réglages → diagnostic), en mémoire. */
+    val syncDiagnostics = SyncDiagnostics(clock)
+
     // Ticket #86 : les verrous arrivent du réglage ; les lectures par identifiant les attendent au démarrage.
-    val repository = XtreamRepository(XtreamApi(httpClient, json), json, catalogStore, clock, languages = ContentLanguage.MAIN, locksKnown = false)
+    val repository = XtreamRepository(
+        XtreamApi(httpClient, json), json, catalogStore, clock,
+        languages = ContentLanguage.MAIN, locksKnown = false, diagnostics = syncDiagnostics,
+    )
     val playback = PlaybackQueue()
 
     /** Données utilisateur, séparées du catalogue : progression, préférences, instantané de session. */
@@ -187,7 +193,10 @@ class AppContainer(context: Context) {
      * pages libres le justifient ; jamais pendant une lecture ni une actualisation (voir [StorageUpkeep]).
      */
     val storageUpkeep = StorageUpkeep(appScope, sync.state.map { it.inProgress }, playbackActive) {
-        databaseMaintenance.compactIfNeeded(syncInProgress = sync.state.value.inProgress, playbackActive = playbackActive.value)
+        val start = clock.elapsedMs()
+        val compacted = databaseMaintenance.compactIfNeeded(syncInProgress = sync.state.value.inProgress, playbackActive = playbackActive.value)
+        // Ticket #123 : un compactage bloque les écritures ; sa durée est montrée dans le diagnostic.
+        if (compacted) syncDiagnostics.recordCompact(clock.elapsedMs() - start)
     }
 
     /** Place occupée (cache d'images, catalogue) et vidage du cache d'images, pour l'écran Compte (ticket #61). */

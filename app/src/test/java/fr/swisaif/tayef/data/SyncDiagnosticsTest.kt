@@ -1,0 +1,84 @@
+package fr.swisaif.tayef.data
+
+import fr.swisaif.tayef.testutil.FakeClock
+import fr.swisaif.tayef.testutil.FakeXtreamServer
+import fr.swisaif.tayef.testutil.Fixtures
+import fr.swisaif.tayef.testutil.InMemoryCatalogStore
+import fr.swisaif.tayef.testutil.XtreamFixtures
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+
+/**
+ * Diagnostic de synchronisation (ticket #123) : chaque étape mesurée, octets et éléments comptés, essais numérotés, seul
+ * le type d'une erreur retenu ; jamais d'adresse ni d'identifiant. Serveur et données fictifs.
+ */
+class SyncDiagnosticsTest {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+    }
+    private val clock = FakeClock()
+    private val server = FakeXtreamServer()
+    private val diagnostics = SyncDiagnostics(clock)
+
+    private fun repository(): XtreamRepository =
+        XtreamRepository(XtreamApi(server.client, json), json, InMemoryCatalogStore(), clock, diagnostics = diagnostics).also {
+            it.restore(Fixtures.credentials())
+        }
+
+    @Test
+    fun `a successful sync records every step, the bytes and the items`() = runBlocking<Unit> {
+        repository().refresh(ContentType.MOVIE)
+
+        val d = diagnostics.sections.value.getValue(ContentType.MOVIE)
+        assertFalse(d.running)
+        assertNull(d.error)
+        assertEquals(1, d.attempt)
+        assertNotNull(d.categoriesMs)
+        assertNotNull("attente du serveur mesurée", d.waitMs)
+        assertNotNull("téléchargement mesuré", d.downloadMs)
+        assertNotNull(d.commitMs)
+        assertEquals(XtreamFixtures.contentA().getValue(XtreamFixtures.VOD_STREAMS).toByteArray().size.toLong(), d.bytes)
+        assertTrue(d.items > 0)
+        assertTrue("première synchro : les écrans sont prévenus", d.screenUpdates > 0)
+        assertNull("section non synchronisée : rien", diagnostics.sections.value[ContentType.LIVE])
+    }
+
+    @Test
+    fun `failures keep only the error type, number the attempts, and a success starts again at one`() = runBlocking<Unit> {
+        val repo = repository()
+        server.failure = IOException("réseau coupé https://example.invalid fixture_user fixture_password_not_real")
+
+        repeat(2) { runCatching { repo.refresh(ContentType.LIVE) } }
+        val failed = diagnostics.sections.value.getValue(ContentType.LIVE)
+        assertEquals(2, failed.attempt)
+        assertEquals("IOException", failed.error)
+        assertFalse("jamais de message ni d'identifiant", failed.toString().contains("fixture") || failed.toString().contains("example.invalid"))
+
+        server.failure = null
+        repo.refresh(ContentType.LIVE)
+        val ok = diagnostics.sections.value.getValue(ContentType.LIVE)
+        assertEquals(3, ok.attempt)
+        assertNull(ok.error)
+
+        clock.advance(1_000L)
+        repo.refresh(ContentType.LIVE)
+        assertEquals("après une réussite, on repart à 1", 1, diagnostics.sections.value.getValue(ContentType.LIVE).attempt)
+    }
+
+    @Test
+    fun `the compaction time is kept`() {
+        assertNull(diagnostics.lastCompactMs.value)
+        diagnostics.recordCompact(1_234L)
+        assertEquals(1_234L, diagnostics.lastCompactMs.value)
+    }
+}

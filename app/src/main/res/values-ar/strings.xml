@@ -402,6 +402,16 @@
     <string name="settings_section_storage">التخزين</string>
     <string name="settings_section_data">البيانات والجلسة</string>
     <string name="settings_threshold_hint">يسار / يمين للتعديل</string>
+    <string name="settings_section_sync_diagnostic">تشخيص المزامنة</string>
+    <string name="sync_diag_never">لم تتم المزامنة بعد منذ التشغيل</string>
+    <string name="sync_diag_running">جارية · %1$s · المحاولة %2$d</string>
+    <string name="sync_diag_ok">ناجحة · %1$s · المحاولة %2$d</string>
+    <string name="sync_diag_failed">فشل (%1$s) · %2$s · المحاولة %3$d</string>
+    <string name="sync_diag_details">الفئات %1$s · انتظار الخادم %2$s · التنزيل %3$s (%4$s) · الكتابة في القاعدة %5$s (%6$d عنصر) · التثبيت %7$s · %8$d تحديث للشاشة</string>
+    <string name="sync_diag_compact">آخر ضغط لقاعدة البيانات</string>
+    <string name="sync_diag_compact_none">لا شيء منذ التشغيل</string>
+    <string name="sync_diag_note">قياسات على هذا الجهاز منذ تشغيل Tayef. مدد وأحجام فقط: لا عنوان ولا معرّفات.</string>
+    <string name="sync_diag_seconds">%1$s ث</string>
     <string name="settings_section_parental">الرقابة الأبوية</string>
     <string name="parental_create">إنشاء رمز PIN</string>
     <string name="parental_note">يحمي الرمز الفئات المقفلة وإعداد الفئات المخفية. يُطلب مرة واحدة في كل جلسة.</string>

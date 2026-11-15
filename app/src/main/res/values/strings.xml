@@ -400,6 +400,17 @@
     <string name="settings_section_storage">Stockage</string>
     <string name="settings_section_data">Données et session</string>
     <string name="settings_threshold_hint">Gauche / Droite pour modifier</string>
+    <string name="settings_section_sync_diagnostic">Diagnostic de synchronisation</string>
+    <string name="sync_diag_never">Pas encore synchronisée depuis le démarrage</string>
+    <string name="sync_diag_running">En cours · %1$s · essai %2$d</string>
+    <string name="sync_diag_ok">Réussie · %1$s · essai %2$d</string>
+    <string name="sync_diag_failed">Échec (%1$s) · %2$s · essai %3$d</string>
+    <string name="sync_diag_details">Catégories %1$s · attente du serveur %2$s · téléchargement %3$s (%4$s) · écriture en base %5$s (%6$d éléments) · validation %7$s · %8$d mises à jour d’écran</string>
+    <string name="sync_diag_compact">Dernier compactage de la base</string>
+    <string name="sync_diag_compact_none">Aucun depuis le démarrage</string>
+    <string name="sync_diag_note">Mesures sur cet appareil depuis le démarrage de Tayef. Seulement des durées et des tailles : aucune adresse ni identifiant.</string>
+    <string name="sync_diag_seconds">%1$s s</string>
+    <string name="sync_diag_unknown" translatable="false">—</string>
     <string name="settings_section_parental">Contrôle parental</string>
     <string name="parental_create">Créer un code PIN</string>
     <string name="parental_note">Le code protège les catégories verrouillées et le réglage des catégories masquées. Il est demandé une fois par session.</string>

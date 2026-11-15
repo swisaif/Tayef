@@ -69,6 +69,8 @@ class XtreamRepository(
      * l'application, où ils arrivent du réglage : les lectures par identifiant attendent alors leur première valeur.
      */
     locksKnown: Boolean = true,
+    /** Ticket #123 : mesures de chaque synchronisation de section (Réglages → diagnostic) ; `null` = aucune. */
+    private val diagnostics: SyncDiagnostics? = null,
 ) : SectionRefresher, CatalogReader {
 
     /** Langues affichées dans les Films et les Séries (ticket #108) ; langue inconnue toujours affichée ; `null` = toutes. */
@@ -124,7 +126,7 @@ class XtreamRepository(
     private inner class Section(
         val type: ContentType,
         val categoriesAction: String,
-        val items: (Credentials) -> Flow<List<CatalogItem>>,
+        val items: (Credentials, StreamStats?) -> Flow<List<CatalogItem>>,
     ) {
         /** Une seule récupération réseau à la fois par section. */
         val refreshMutex = Mutex()
@@ -140,16 +142,16 @@ class XtreamRepository(
         var firstLoad: Deferred<Unit>? = null
     }
 
-    private val live = Section(ContentType.LIVE, "get_live_categories") { c ->
-        api.streamList(c, "get_live_streams", LiveStream.serializer()).map { batch ->
+    private val live = Section(ContentType.LIVE, "get_live_categories") { c, stats ->
+        api.streamList(c, "get_live_streams", LiveStream.serializer(), stats = stats).map { batch ->
             batch.filter { it.streamId.isNotBlank() }.map { s ->
                 CatalogItem(s.streamId, s.name, s.icon, ContentType.LIVE, categoryId = s.categoryId, num = s.num)
             }
         }
     }
 
-    private val vod = Section(ContentType.MOVIE, "get_vod_categories") { c ->
-        api.streamList(c, "get_vod_streams", VodStream.serializer()).map { batch ->
+    private val vod = Section(ContentType.MOVIE, "get_vod_categories") { c, stats ->
+        api.streamList(c, "get_vod_streams", VodStream.serializer(), stats = stats).map { batch ->
             val now = clock.nowMs()
             batch.filter { it.streamId.isNotBlank() }.map { v ->
                 CatalogItem(
@@ -166,8 +168,8 @@ class XtreamRepository(
         }
     }
 
-    private val series = Section(ContentType.SERIES, "get_series_categories") { c ->
-        api.streamList(c, "get_series", SeriesStream.serializer()).map { batch ->
+    private val series = Section(ContentType.SERIES, "get_series_categories") { c, stats ->
+        api.streamList(c, "get_series", SeriesStream.serializer(), stats = stats).map { batch ->
             val now = clock.nowMs()
             batch.filter { it.seriesId.isNotBlank() }.map { s ->
                 CatalogItem(
@@ -735,11 +737,15 @@ class XtreamRepository(
             if (previous != null && previous.fetchedAtMs in requestedAt..clock.nowMs()) return@withLock
             val writer = store.beginSync(c.sourceId, type)
             _loadedItems.value = 0
+            // Ticket #123 : chaque étape est chronométrée (durées et tailles seulement, rien de la source).
+            val recorder = diagnostics?.begin(type)
             try {
+                val categoriesStart = clock.elapsedMs()
                 val categories = api.list(c, section.categoriesAction, Category.serializer())
                     .filter { it.id.isNotBlank() }
                     .map { if (it.name.isBlank()) it.copy(name = "Sans nom") else it }
                     .distinctBy { it.id }
+                recorder?.categories(clock.elapsedMs() - categoriesStart)
                 if (categories.isEmpty() && (previous?.itemCount ?: 0) > 0) throw IOException(EMPTY_CATALOG)
                 // Ticket #54 : seule une **première** actualisation (aucun catalogue complet en base) prévient les écrans au fil
                 // des lots, pour que les contenus apparaissent dès leur arrivée. Une mise à jour d'un catalogue déjà en base
@@ -748,36 +754,47 @@ class XtreamRepository(
                 ensureSameSource(c)
                 writer.putCategories(categories)
                 section.dataVersion.incrementAndGet()
-                if (progressive) notifyChanged(section, force = true)
-                section.items(c).collect { batch ->
+                if (progressive && notifyChanged(section, force = true)) recorder?.screenUpdate()
+                section.items(c, recorder).collect { batch ->
                     ensureSameSource(c)
+                    val writeStart = clock.elapsedMs()
                     writer.putItems(batch)
+                    recorder?.wrote(clock.elapsedMs() - writeStart, writer.itemCount)
                     _loadedItems.value = writer.itemCount
                     section.dataVersion.incrementAndGet()
-                    if (progressive) notifyChanged(section, force = false)
+                    if (progressive && notifyChanged(section, force = false)) recorder?.screenUpdate()
                 }
                 if (writer.itemCount == 0 && (previous?.itemCount ?: 0) > 0) throw IOException(EMPTY_CATALOG)
                 ensureSameSource(c)
+                val commitStart = clock.elapsedMs()
                 writer.commit(clock.nowMs())
+                recorder?.committed(clock.elapsedMs() - commitStart)
                 section.dataVersion.incrementAndGet()
             } catch (e: CancellationException) {
                 writer.abort()
+                recorder?.finish(e)
                 throw e
             } catch (e: Throwable) {
                 writer.abort()
-                throw refineFailure(c, e)
+                val refined = refineFailure(c, e)
+                recorder?.finish(refined)
+                throw refined
             }
             invalidateDetails(type)
-            notifyChanged(section, force = true)
+            if (notifyChanged(section, force = true)) recorder?.screenUpdate()
+            recorder?.finish(null)
         }
     }
 
-    private fun notifyChanged(section: Section, force: Boolean) {
+    /** Prévient les écrans de [section] (au plus une fois par [NOTIFY_INTERVAL_MS] sauf [force]) ; vrai si c'est fait. */
+    private fun notifyChanged(section: Section, force: Boolean): Boolean {
         val now = clock.elapsedMs()
         if (force || now - section.lastNotifyMs >= NOTIFY_INTERVAL_MS) {
             section.lastNotifyMs = now
             section.version.update { it + 1 }
+            return true
         }
+        return false
     }
 
     /**
