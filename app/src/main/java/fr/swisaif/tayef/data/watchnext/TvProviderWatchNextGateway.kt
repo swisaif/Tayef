@@ -65,16 +65,22 @@ class TvProviderWatchNextGateway(
             ContextCompat.checkSelfPermission(context, WRITE_EPG_DATA_PERMISSION) == PackageManager.PERMISSION_GRANTED
     }
 
-    override suspend fun published(): List<PublishedProgram> = guarded(emptyList()) {
-        val result = ArrayList<PublishedProgram>()
-        context.contentResolver
+    override suspend fun published(): List<PublishedProgram>? = guarded(null) {
+        // Ticket #50 : fournisseur introuvable (curseur nul) = lecture impossible, jamais « aucune carte ».
+        val cursor = context.contentResolver
             .query(TvContractCompat.WatchNextPrograms.CONTENT_URI, WatchNextProgram.PROJECTION, null, null, null)
-            ?.use { cursor ->
-                while (cursor.moveToNext()) {
-                    val program = WatchNextProgram.fromCursor(cursor)
-                    result += PublishedProgram(program.id, program.internalProviderId, browsable = true)
-                }
+        if (cursor == null) {
+            lastError = "ProviderUnavailable"
+            return@guarded null
+        }
+        val result = ArrayList<PublishedProgram>()
+        cursor.use {
+            while (it.moveToNext()) {
+                val program = WatchNextProgram.fromCursor(it)
+                // L'état réel de la ligne : le lanceur la rend non affichable quand l'utilisateur retire la carte.
+                result += PublishedProgram(program.id, program.internalProviderId, browsable = program.isBrowsable)
             }
+        }
         result
     }
 

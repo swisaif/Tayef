@@ -95,6 +95,8 @@
     <string name="settings_home_screen_permission">الإذن</string>
     <string name="settings_home_screen_cards">البطاقات</string>
     <string name="settings_home_screen_cards_value">%1$d مخططة · %2$d منشورة</string>
+    <string name="settings_home_screen_hidden">أُزيلت من الشاشة الرئيسية</string>
+    <string name="settings_home_screen_unreadable">تعذّرت قراءة الشاشة الرئيسية حاليًا</string>
     <string name="settings_home_screen_error">آخر خطأ</string>
     <string name="settings_home_screen_no_error">لا شيء</string>
     <string name="settings_home_screen_note">«متابعة المشاهدة» على الشاشة الرئيسية: العرض النهائي يعتمد على واجهة الجهاز.</string>

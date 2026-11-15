@@ -483,4 +483,66 @@ class WatchNextSyncTest {
 
         assertEquals(0, sync().diagnose().planned)
     }
+
+    // ---------------------------------------------------------------------------------- Lecture du fournisseur (ticket #50)
+
+    @Test
+    fun `an unreadable provider never makes the cards look removed by the user`() = runTest {
+        records = listOf(movie("m1", at = 5_000))
+        val sync = sync()
+        sync.reconcileNow()
+        assertEquals(1, gateway.rows.size)
+
+        gateway.failReads = true
+        sync.reconcileNow()
+        sync.reconcileNow()
+
+        gateway.failReads = false
+        records = listOf(movie("m1", at = 5_000, position = 2_400_000))
+        sync.reconcileNow()
+
+        assertEquals("la carte est toujours là, une seule fois", 1, gateway.rows.size)
+        assertNull("jamais marquée retirée", store.mappings[tokenOf(ProgressType.MOVIE, "m1")]?.dismissedAtMs)
+        assertEquals("et elle suit la progression", 2_400_000L, gateway.entries().single().positionMs)
+    }
+
+    @Test
+    fun `an unreadable provider at the first publication publishes nothing and deletes nothing`() = runTest {
+        records = listOf(movie("m1", at = 5_000))
+        gateway.failReads = true
+
+        sync().reconcileNow()
+
+        assertEquals(0, gateway.inserts)
+        assertEquals(0, gateway.deletes)
+    }
+
+    @Test
+    fun `a card hidden by the launcher counts as removed by the user and is not republished`() = runTest {
+        records = listOf(movie("m1", at = 5_000))
+        val sync = sync()
+        sync.reconcileNow()
+
+        gateway.rows.values.single().browsable = false
+        sync.reconcileNow()
+
+        assertTrue("ligne masquée par le lanceur retirée", gateway.rows.isEmpty())
+        assertEquals("non republiée", 1, gateway.inserts)
+    }
+
+    @Test
+    fun `the diagnostic counts the cards hidden by the launcher and an unreadable provider`() = runTest {
+        records = listOf(movie("m1", at = 5_000), movie("m2", at = 6_000))
+        val sync = sync()
+        sync.reconcileNow()
+        gateway.rows.values.first().browsable = false
+
+        val diagnostics = sync.diagnose()
+        assertEquals(1, diagnostics.published)
+        assertEquals(1, diagnostics.hiddenByLauncher)
+        assertTrue(diagnostics.readable)
+
+        gateway.failReads = true
+        assertEquals(false, sync.diagnose().readable)
+    }
 }

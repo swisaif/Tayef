@@ -95,6 +95,8 @@
     <string name="settings_home_screen_permission">Permission</string>
     <string name="settings_home_screen_cards">Cartes</string>
     <string name="settings_home_screen_cards_value">%1$d prévues · %2$d publiées</string>
+    <string name="settings_home_screen_hidden">Retirées depuis l’accueil</string>
+    <string name="settings_home_screen_unreadable">Accueil illisible pour le moment</string>
     <string name="settings_home_screen_error">Dernière erreur</string>
     <string name="settings_home_screen_no_error">Aucune</string>
     <string name="settings_home_screen_note">« Continuer à regarder » sur l’accueil : l’affichage final dépend du lanceur de la box.</string>

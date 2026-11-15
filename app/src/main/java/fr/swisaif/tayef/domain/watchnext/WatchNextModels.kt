@@ -93,7 +93,12 @@ interface WatchNextGateway {
      */
     val lastError: String? get() = null
 
-    suspend fun published(): List<PublishedProgram>
+    /**
+     * Lignes de Tayef chez le fournisseur, ou `null` si le fournisseur n'a pas pu être lu (ticket #50) : une lecture ratée
+     * n'est **jamais** une liste vide, sinon toutes les cartes passeraient pour retirées par l'utilisateur et ne seraient
+     * plus republiées.
+     */
+    suspend fun published(): List<PublishedProgram>?
 
     /** @return l'identifiant de la ligne créée, `null` en cas d'échec. */
     suspend fun insert(entry: WatchNextEntry): Long?
@@ -177,4 +182,8 @@ data class WatchNextDiagnostics(
     val planned: Int,
     val published: Int,
     val lastError: String?,
+    /** Lignes que le lanceur a rendues non affichables (carte retirée depuis l'accueil du système). */
+    val hiddenByLauncher: Int = 0,
+    /** Faux si le fournisseur n'a pas pu être lu au moment du diagnostic. */
+    val readable: Boolean = true,
 )
