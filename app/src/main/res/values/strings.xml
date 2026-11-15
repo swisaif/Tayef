@@ -347,6 +347,10 @@
     <string name="account_refreshing">Actualisation…</string>
     <string name="account_clear_cache">Vider le cache</string>
     <string name="account_cache_cleared">Cache vidé. Les listes seront rechargées depuis le serveur.</string>
+    <string name="storage_usage">Place occupée : images %1$s · catalogue %2$s</string>
+    <string name="storage_usage_measuring">Place occupée : calcul en cours…</string>
+    <string name="storage_clear_images">Vider le cache d’images</string>
+    <string name="storage_images_cleared">Cache d’images vidé. Les images seront retéléchargées au besoin.</string>
     <string name="account_logout">Se déconnecter</string>
     <string name="live_badge">Direct</string>
     <string name="detail_director">Réalisation</string>

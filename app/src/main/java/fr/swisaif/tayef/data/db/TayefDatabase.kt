@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * Base locale Tayef (Room / SQLite, journal WAL) : catalogue (catégories, éléments, index plein texte FTS4) et état des
@@ -30,6 +31,12 @@ abstract class TayefDatabase : RoomDatabase() {
             Room.databaseBuilder(context.applicationContext, TayefDatabase::class.java, FILE_NAME)
                 .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                 .addMigrations(*TayefMigrations.ALL)
+                // Ticket #61 : le journal WAL ne garde plus sur le disque la taille de la plus grosse synchronisation.
+                .addCallback(object : RoomDatabase.Callback() {
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        runCatching { DatabaseMaintenance.applyPragmas(db) }
+                    }
+                })
                 .build()
     }
 }

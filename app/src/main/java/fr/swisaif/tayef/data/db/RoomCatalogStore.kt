@@ -13,9 +13,18 @@ import fr.swisaif.tayef.data.SectionWriter
 import fr.swisaif.tayef.domain.catalog.ChannelVariants
 import fr.swisaif.tayef.domain.catalog.CoverCandidate
 import fr.swisaif.tayef.domain.catalog.SearchTextNormalizer
+import kotlinx.coroutines.CancellationException
 
-/** [CatalogStore] adossé à Room : lectures indexées (B-tree et plein texte FTS4) et paginées, écritures par lots. */
-class RoomCatalogStore(private val db: TayefDatabase) : CatalogStore {
+/**
+ * [CatalogStore] adossé à Room : lectures indexées (B-tree et plein texte FTS4) et paginées, écritures par lots.
+ *
+ * [afterCommit] est appelé une fois par actualisation **validée** (jamais après une annulation ni un échec) : c'est là que
+ * le journal WAL est vidé (ticket #61). Il ne lève pas et ne bloque jamais la validation.
+ */
+class RoomCatalogStore(
+    private val db: TayefDatabase,
+    private val afterCommit: suspend () -> Unit = {},
+) : CatalogStore {
 
     private val dao get() = db.catalogDao()
 
@@ -207,6 +216,14 @@ class RoomCatalogStore(private val db: TayefDatabase) : CatalogStore {
                 variantGroups.values.filter { it.count > 1 }.forEach { dao.setVariantCount(sourceId, type.name, it.primaryId, it.count) }
                 val kept = dao.countAll(sourceId, type.name)
                 dao.putSyncState(SyncStateEntity(sourceId, type.name, generation, fetchedAtMs, kept))
+            }
+            // Génération validée : le journal WAL est vidé. Une erreur ici n'annule rien (la validation est déjà faite).
+            try {
+                afterCommit()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Entretien facultatif.
             }
         }
 

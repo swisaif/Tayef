@@ -1,5 +1,6 @@
 package fr.swisaif.tayef.ui.account
 
+import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,6 +38,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import fr.swisaif.tayef.R
 import fr.swisaif.tayef.data.AppContainer
+import fr.swisaif.tayef.data.StorageSnapshot
 import fr.swisaif.tayef.data.UserInfo
 import fr.swisaif.tayef.data.attempt
 import fr.swisaif.tayef.data.toUserMessage
@@ -142,10 +145,28 @@ class AccountViewModel(private val container: AppContainer) : ViewModel() {
     private val _homeScreen = MutableStateFlow<HomeScreenStatus?>(null)
     val homeScreen: StateFlow<HomeScreenStatus?> = _homeScreen
 
+    /** Place occupée (ticket #61) : `null` tant que la mesure n'est pas faite ou si elle est impossible. */
+    private val _storage = MutableStateFlow<StorageSnapshot?>(null)
+    val storage: StateFlow<StorageSnapshot?> = _storage.asStateFlow()
+
     init {
         refreshAccount()
         viewModelScope.launch { cachedRefresh.value = repository.lastRefreshMs() }
         refreshHomeScreen()
+        measureStorage()
+    }
+
+    private fun measureStorage() {
+        viewModelScope.launch { _storage.value = attempt { container.storageUsage.measure() }.getOrNull() }
+    }
+
+    /** Vide le cache d'images (les images sont retéléchargées au besoin) ; ni le catalogue ni les données utilisateur ne sont touchés. */
+    fun clearImageCache() {
+        viewModelScope.launch {
+            attempt { container.storageUsage.clearImageCache() }
+            _state.update { it.copy(message = null, messageRes = R.string.storage_images_cleared) }
+            measureStorage()
+        }
     }
 
     private fun refreshHomeScreen(publishFirst: Boolean = false) {
@@ -227,6 +248,8 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
     val sync by container.sync.state.collectAsStateWithLifecycle()
     val lastRefresh by vm.lastRefresh.collectAsStateWithLifecycle()
     val homeScreen by vm.homeScreen.collectAsStateWithLifecycle()
+    val storage by vm.storage.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val refreshFocus = remember { FocusRequester() }
     var confirmClearProgress by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -277,6 +300,27 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
             }
             Button(onClick = vm::fullReload, colors = marqueeButtonColors()) {
                 Text(stringResource(R.string.settings_full_reload))
+            }
+        }
+
+        // Place occupée et vidage du cache d'images (ticket #61).
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            val usage = storage
+            Text(
+                if (usage == null) {
+                    stringResource(R.string.storage_usage_measuring)
+                } else {
+                    stringResource(
+                        R.string.storage_usage,
+                        Formatter.formatShortFileSize(context, usage.imageCacheBytes),
+                        Formatter.formatShortFileSize(context, usage.catalogBytes),
+                    )
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                color = AppColors.TextMuted,
+            )
+            Button(onClick = vm::clearImageCache, colors = marqueeButtonColors()) {
+                Text(stringResource(R.string.storage_clear_images))
             }
         }
 

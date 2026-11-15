@@ -1,0 +1,159 @@
+package fr.swisaif.tayef.data.db
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import fr.swisaif.tayef.data.CatalogItem
+import fr.swisaif.tayef.data.Category
+import fr.swisaif.tayef.data.ContentType
+import fr.swisaif.tayef.domain.storage.StoragePolicy
+import java.io.File
+import java.io.RandomAccessFile
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Entretien de la base locale (ticket #61) sur un vrai SQLite en fichier (Robolectric, JVM) : limite du journal WAL,
+ * journal vidé après une actualisation validée (et seulement alors), compactage conditionnel. Données fictives uniquement.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class DatabaseMaintenanceTest {
+
+    private lateinit var context: Context
+    private lateinit var db: TayefDatabase
+    private lateinit var maintenance: DatabaseMaintenance
+    private var commits = 0
+    private lateinit var store: RoomCatalogStore
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        context.deleteDatabase(TayefDatabase.FILE_NAME)
+        db = TayefDatabase.open(context)
+        maintenance = DatabaseMaintenance(db)
+        commits = 0
+        store = RoomCatalogStore(db, afterCommit = { commits++ })
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+        context.deleteDatabase(TayefDatabase.FILE_NAME)
+    }
+
+    private fun movie(id: String, image: String = "$id.png") =
+        CatalogItem(id = id, title = "Film $id", image = image, type = ContentType.MOVIE, rating = "7", extension = "mp4", addedAt = null, categoryId = "10")
+
+    private suspend fun write(sourceId: String, items: List<CatalogItem>, batch: Int = 1_000) {
+        val writer = store.beginSync(sourceId, ContentType.MOVIE)
+        writer.putCategories(listOf(Category("10", "Catégorie")))
+        items.chunked(batch).forEach { writer.putItems(it) }
+        writer.commit(1_000L)
+    }
+
+    private fun walFile() = File(db.openHelper.writableDatabase.path + "-wal")
+
+    /** Taille lue sur un descripteur ouvert : `File.length()` peut être périmé sous Windows pour un fichier que SQLite garde ouvert. */
+    private fun walBytes(): Long = walFile().let { if (it.exists()) RandomAccessFile(it, "r").use { f -> f.length() } else 0L }
+
+    private fun pragma(name: String): Long =
+        db.openHelper.writableDatabase.query("PRAGMA $name").use { if (it.moveToFirst()) it.getLong(0) else -1L }
+
+    @Test
+    fun `the pragmas bound the journal, whatever value the system had set`() {
+        val sqlite = db.openHelper.writableDatabase
+        sqlite.query("PRAGMA journal_size_limit = 100").use { it.moveToFirst() }
+        assertEquals(100L, pragma("journal_size_limit"))
+
+        DatabaseMaintenance.applyPragmas(sqlite)
+
+        assertEquals(StoragePolicy.JOURNAL_SIZE_LIMIT_BYTES, pragma("journal_size_limit"))
+    }
+
+    @Test
+    fun `a checkpoint moves every page of the journal into the database without conflict`() = runBlocking<Unit> {
+        write("a", List(300) { movie("$it") })
+        assertTrue("le journal contient les écritures avant le checkpoint", walBytes() > 0L)
+
+        val result = checkNotNull(maintenance.checkpoint())
+
+        assertFalse("aucun lecteur n'a empêché le checkpoint d'aboutir", result.busy)
+        assertTrue("le journal avait des pages à recopier", result.logFrames > 0)
+        assertEquals("toutes les pages du journal sont dans la base", result.logFrames, result.checkpointedFrames)
+        assertEquals("aucune donnée perdue", 300, store.count("a", ContentType.MOVIE, null))
+    }
+
+    @Test
+    fun `the store runs the after-commit hook once per validated refresh, never after an abort`() = runBlocking<Unit> {
+        write("a", listOf(movie("1")))
+        assertEquals(1, commits)
+
+        val aborted = store.beginSync("a", ContentType.MOVIE)
+        aborted.putItems(listOf(movie("2")))
+        aborted.abort()
+        assertEquals("aucun checkpoint après une actualisation abandonnée", 1, commits)
+        assertNull("l'actualisation abandonnée n'a rien validé", store.meta("a", ContentType.MOVIE)?.takeIf { it.itemCount != 1 })
+
+        write("a", listOf(movie("1"), movie("3")))
+        assertEquals(2, commits)
+    }
+
+    @Test
+    fun `a failing after-commit hook never undoes nor fails the validated refresh`() = runBlocking<Unit> {
+        val failing = RoomCatalogStore(db, afterCommit = { error("échec d'entretien simulé") })
+        val writer = failing.beginSync("a", ContentType.MOVIE)
+        writer.putItems(listOf(movie("1")))
+        writer.commit(1_000L)
+
+        assertNotNull("le contenu validé est conservé", failing.item("a", ContentType.MOVIE, "1"))
+        assertEquals(1, failing.meta("a", ContentType.MOVIE)?.itemCount)
+    }
+
+    @Test
+    fun `a small database is never compacted`() = runBlocking<Unit> {
+        write("a", List(50) { movie("$it") })
+        assertFalse(maintenance.compactIfNeeded(syncInProgress = false, playbackActive = false, diskFreeBytes = Long.MAX_VALUE))
+        assertEquals(50, store.count("a", ContentType.MOVIE, null))
+    }
+
+    @Test
+    fun `a database emptied by a purge is compacted, outside synchronisation and playback only, and keeps the other data`() = runBlocking<Unit> {
+        write("b", listOf(movie("keep")))
+        // ~21 Mo de lignes, puis suppression : de nombreuses pages libres que SQLite ne rend pas au système.
+        val heavy = "x".repeat(3_000)
+        write("a", List(7_000) { movie("$it", image = heavy) })
+        store.clear("a")
+        maintenance.checkpoint()
+        val before = maintenance.fileBytes()
+        assertTrue("la base garde l'espace des lignes supprimées ($before octets)", before > StoragePolicy.COMPACT_MIN_FREE_BYTES)
+
+        assertFalse("jamais pendant une synchronisation", maintenance.compactIfNeeded(syncInProgress = true, playbackActive = false, diskFreeBytes = Long.MAX_VALUE))
+        assertFalse("jamais pendant une lecture", maintenance.compactIfNeeded(syncInProgress = false, playbackActive = true, diskFreeBytes = Long.MAX_VALUE))
+        assertFalse("jamais sans place sur le disque", maintenance.compactIfNeeded(syncInProgress = false, playbackActive = false, diskFreeBytes = 1L))
+        assertEquals("rien n'a été compacté", before, maintenance.fileBytes())
+
+        assertTrue(maintenance.compactIfNeeded(syncInProgress = false, playbackActive = false, diskFreeBytes = Long.MAX_VALUE))
+
+        val after = maintenance.fileBytes()
+        assertTrue("la base a rendu l'espace libre : $before -> $after octets", after < before / 2)
+        assertEquals("les données conservées sont intactes", "Film keep", store.item("b", ContentType.MOVIE, "keep")?.title)
+        assertEquals(0, store.count("a", ContentType.MOVIE, null))
+    }
+}
+
+
+
+
+
+
+
