@@ -305,6 +305,7 @@ fun SeriesDetailScreen(container: AppContainer, route: SeriesRoute, onPlay: Play
         onRetry = vm::load,
         versions = versions,
         onOpenVersion = onOpenVersion,
+        onTrailer = rememberTrailerAction(series.trailer),
     )
 
     resumeRequest?.let { request ->
@@ -352,6 +353,8 @@ internal fun SeriesContent(
     onRetry: () -> Unit,
     versions: List<VersionChoice> = emptyList(),
     onOpenVersion: (CatalogItem) -> Unit = {},
+    /** Ticket #89 : bande-annonce du serveur ouvrable sur la box, sinon `null` (pas de bouton). */
+    onTrailer: (() -> Unit)? = null,
 ) {
     val seasons = series.seasons.keys.toList()
     val episodes = series.seasons[season].orEmpty()
@@ -382,8 +385,18 @@ internal fun SeriesContent(
                         series.year,
                         series.rating.ratingLabel()?.let { "★ $it" },
                         if (seasons.size > 1) pluralStringResource(R.plurals.detail_seasons, seasons.size, seasons.size) else null,
+                        series.episodeMinutes?.let { stringResource(R.string.detail_episode_minutes, it) },
                     ),
                 )
+                series.director?.let {
+                    Text(
+                        stringResource(R.string.detail_credit, stringResource(R.string.detail_director), it),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AppColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 series.plot?.let {
                     Text(
                         it,
@@ -406,6 +419,7 @@ internal fun SeriesContent(
                     }
                 }
                 FavoriteButton(isFavorite = isFavorite, onClick = onFavorite, modifier = Modifier.focusRequester(favoriteFocus))
+                onTrailer?.let { TrailerButton(it) }
                 VersionsRow(versions, currentId = series.id, onOpen = onOpenVersion)
             }
 

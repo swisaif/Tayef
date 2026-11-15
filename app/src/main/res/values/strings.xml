@@ -363,6 +363,9 @@
     <string name="live_badge">Direct</string>
     <string name="detail_director">Réalisation</string>
     <string name="detail_versions">Versions</string>
+    <string name="detail_trailer">Bande-annonce</string>
+    <string name="detail_episode_minutes">%1$d min / épisode</string>
+    <string name="detail_credit">%1$s : %2$s</string>
     <string name="detail_cast">Avec</string>
     <string name="detail_play_movie">Lire le film</string>
     <string name="detail_no_episodes">Aucun épisode disponible pour cette série.</string>

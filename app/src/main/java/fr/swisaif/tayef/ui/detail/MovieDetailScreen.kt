@@ -200,6 +200,7 @@ fun MovieDetailScreen(container: AppContainer, route: MovieRoute, onPlay: PlayAc
         onToggleFavorite = vm::toggleFavorite,
         versions = versions,
         onOpenVersion = onOpenVersion,
+        onTrailer = rememberTrailerAction(movie.trailer),
     )
 }
 
@@ -220,6 +221,8 @@ fun MovieDetailContent(
     onToggleFavorite: () -> Unit,
     versions: List<VersionChoice> = emptyList(),
     onOpenVersion: (CatalogItem) -> Unit = {},
+    /** Ticket #89 : bande-annonce du serveur ouvrable sur la box, sinon `null` (pas de bouton). */
+    onTrailer: (() -> Unit)? = null,
 ) {
     val playFocus = remember { FocusRequester() }
     val favoriteFocus = remember { FocusRequester() }
@@ -255,7 +258,7 @@ fun MovieDetailContent(
                         m.duration,
                         m.rating.ratingLabel()?.let { "★ $it" },
                         m.genre?.substringBefore(',')?.trim(),
-                    ),
+                    ) + m.badges,
                 )
                 m.plot?.let {
                     Text(
@@ -305,6 +308,7 @@ fun MovieDetailContent(
                         }
                     }
                     FavoriteButton(isFavorite = isFavorite, onClick = onToggleFavorite, modifier = Modifier.focusRequester(favoriteFocus))
+                    onTrailer?.let { TrailerButton(it) }
                 }
                 VersionsRow(versions, currentId = m.id, onOpen = onOpenVersion)
             }

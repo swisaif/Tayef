@@ -362,6 +362,9 @@
     <string name="live_badge">مباشر</string>
     <string name="detail_director">إخراج</string>
     <string name="detail_versions">النسخ</string>
+    <string name="detail_trailer">الإعلان</string>
+    <string name="detail_episode_minutes">%1$d دقيقة / حلقة</string>
+    <string name="detail_credit">%1$s: %2$s</string>
     <string name="detail_cast">بطولة</string>
     <string name="detail_play_movie">تشغيل الفيلم</string>
     <string name="detail_no_episodes">لا توجد حلقات متاحة لهذا المسلسل.</string>
