@@ -48,6 +48,10 @@ import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import fr.swisaif.tayef.R
+import fr.swisaif.tayef.ui.browse.groupLabelRes
+import fr.swisaif.tayef.domain.catalog.GroupId
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
 import fr.swisaif.tayef.data.EpgEntry
 import fr.swisaif.tayef.data.FavoriteItem
 import fr.swisaif.tayef.data.FavoriteKey
@@ -150,6 +154,12 @@ private fun OptionRow(
             }
         },
     )
+}
+
+/** Puce d'un groupe du Direct dans la liste des chaînes du lecteur (ticket #90). */
+@Composable
+private fun GroupChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    fr.swisaif.tayef.ui.design.FilterChip(label, selected = selected, onClick = onClick)
 }
 
 /** Nom de langue localisé (« Arabe ») d'un code ISO 639 ; `null` s'il est inconnu. */
@@ -680,11 +690,25 @@ fun ChannelListPanel(
     lastIndex: Int?,
     favoriteKeys: Set<FavoriteKey> = emptySet(),
     onSetFavorite: (FavoriteItem, Boolean) -> Unit = { _, _ -> },
+    /**
+     * Ticket #90 : groupes du Direct proposés au-dessus de la liste (vide = pas de choix de groupe). [browsedGroup] `null` =
+     * la liste en cours ([items]) ; sinon [groupItems] (`null` pendant la lecture locale) et [onSelectInGroup].
+     */
+    groups: List<GroupId> = emptyList(),
+    browsedGroup: GroupId? = null,
+    groupItems: List<PlayItem>? = null,
+    onBrowseGroup: (GroupId?) -> Unit = {},
+    onSelectInGroup: (Int) -> Unit = {},
     onSelect: (Int) -> Unit,
 ) {
     val currentFocus = remember { FocusRequester() }
-    RequestFocusOnce(currentFocus)
+    RequestFocusOnce(currentFocus, browsedGroup to (groupItems != null))
+    val playingId = items.getOrNull(currentIndex)?.liveStreamId
+    // Liste affichée : celle en cours, ou les chaînes du groupe parcouru ; la chaîne en cours y garde le focus si elle y est.
+    val shown = if (browsedGroup == null) items else groupItems.orEmpty()
+    val shownCurrent = if (browsedGroup == null) currentIndex else shown.indexOfFirst { it.liveStreamId == playingId }.takeIf { it >= 0 } ?: 0
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex - 3).coerceAtLeast(0))
+    LaunchedEffect(browsedGroup, groupItems != null) { listState.scrollToItem((shownCurrent - 3).coerceAtLeast(0)) }
     val menu = remember { ContentMenuState() }
     val originFocus = remember { FocusRequester() }
     var originIndex by remember { mutableIntStateOf(-1) }
@@ -694,12 +718,23 @@ fun ChannelListPanel(
     }
     fun isFavorite(item: PlayItem): Boolean = item.favorite?.favoriteKey?.let { it in favoriteKeys } == true
     fun openMenu(index: Int) {
-        val favorite = items.getOrNull(index)?.favorite ?: return
+        val favorite = shown.getOrNull(index)?.favorite ?: return
         if (menu.open(ContentMenuTarget(favorite = favorite))) originIndex = index
     }
 
     PanelFrame(stringResource(R.string.player_live_channels)) {
-        if (lastIndex != null && lastIndex in items.indices && lastIndex != currentIndex) {
+        if (groups.isNotEmpty()) {
+            // Groupes du Direct (mêmes groupes que le catalogue) : ◀ ▶ pour choisir, la lecture continue derrière.
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                item(key = "current") {
+                    GroupChip(stringResource(R.string.player_channels_current_list), browsedGroup == null) { onBrowseGroup(null) }
+                }
+                items(groups, key = { it.key }) { group ->
+                    GroupChip(stringResource(groupLabelRes(group)), browsedGroup == group) { onBrowseGroup(group) }
+                }
+            }
+        }
+        if (browsedGroup == null && lastIndex != null && lastIndex in items.indices && lastIndex != currentIndex) {
             OptionRow(
                 label = stringResource(R.string.player_channel_last),
                 selected = false,
@@ -707,16 +742,19 @@ fun ChannelListPanel(
                 trailing = items[lastIndex].title,
             )
         }
+        if (browsedGroup != null && groupItems == null) {
+            Text(stringResource(R.string.loading), style = MaterialTheme.typography.bodyMedium, color = AppColors.TextMuted)
+        }
         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            itemsIndexed(items, key = { index, _ -> index }) { index, item ->
+            itemsIndexed(shown, key = { index, _ -> "${browsedGroup?.key}:$index" }) { index, item ->
                 OptionRow(
                     label = stringResource(R.string.player_live_title, item.number ?: (index + 1), item.title),
-                    selected = index == currentIndex,
-                    onClick = { onSelect(index) },
+                    selected = if (browsedGroup == null) index == currentIndex else item.liveStreamId == playingId,
+                    onClick = { if (browsedGroup == null) onSelect(index) else onSelectInGroup(index) },
                     onLongClick = if (item.favorite != null) ({ openMenu(index) }) else null,
                     favorite = isFavorite(item),
                     modifier = Modifier
-                        .then(if (index == currentIndex) Modifier.focusRequester(currentFocus) else Modifier)
+                        .then(if (index == shownCurrent) Modifier.focusRequester(currentFocus) else Modifier)
                         .then(if (index == originIndex) Modifier.focusRequester(originFocus) else Modifier),
                 )
             }

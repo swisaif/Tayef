@@ -186,6 +186,7 @@
     <string name="player_sleep_stopped">Minuteur de sommeil : lecture arrêtée</string>
     <string name="player_live_channels">Chaînes</string>
     <string name="player_channel_last">Dernière chaîne</string>
+    <string name="player_channels_current_list">Liste en cours</string>
     <string name="player_channel_entry">Chaîne %1$s</string>
     <string name="player_channel_not_found">Chaîne introuvable : %1$d</string>
     <string name="player_live_hint">OK : liste des chaînes · Droite : audio et sous-titres</string>

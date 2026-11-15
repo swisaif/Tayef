@@ -185,6 +185,7 @@
     <string name="player_sleep_stopped">مؤقّت النوم: توقّف التشغيل</string>
     <string name="player_live_channels">القنوات</string>
     <string name="player_channel_last">القناة السابقة</string>
+    <string name="player_channels_current_list">القائمة الحالية</string>
     <string name="player_channel_entry">القناة %1$s</string>
     <string name="player_channel_not_found">القناة غير موجودة: %1$d</string>
     <string name="player_live_hint">موافق: قائمة القنوات · يمين: الصوت والترجمة</string>

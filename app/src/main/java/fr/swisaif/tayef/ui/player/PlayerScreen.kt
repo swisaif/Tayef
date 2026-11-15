@@ -60,6 +60,9 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import fr.swisaif.tayef.R
+import fr.swisaif.tayef.data.PlayItem
+import fr.swisaif.tayef.domain.catalog.GroupSpec
+import fr.swisaif.tayef.domain.catalog.GroupId
 import fr.swisaif.tayef.data.AppContainer
 import fr.swisaif.tayef.data.EpgEntry
 import fr.swisaif.tayef.data.USER_AGENT
@@ -220,6 +223,12 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
     var epg by remember { mutableStateOf<List<EpgEntry>?>(null) }
     var channelEntry by remember { mutableStateOf(ChannelEntryState()) }
     var lastLiveIndex by remember { mutableStateOf<Int?>(null) }
+    // Ticket #90 : groupes du Direct parcourus depuis la liste des chaînes, sans quitter la lecture.
+    val liveGroups = remember { LiveGroups(container.repository) }
+    var groupSpecs by remember { mutableStateOf<List<GroupSpec>>(emptyList()) }
+    var browsedGroup by remember { mutableStateOf<GroupId?>(null) }
+    var groupItems by remember { mutableStateOf<List<PlayItem>?>(null) }
+    var queueVersion by remember { mutableIntStateOf(0) }
     var sleep by remember { mutableStateOf(SleepTimer.OFF) }
     var nextCard by remember { mutableStateOf<NextCardState?>(null) }
     var scrubToken by remember { mutableIntStateOf(0) }
@@ -288,6 +297,24 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
         }
         goTo(selected)
         val item = queue.items.getOrNull(selected) ?: return
+        showToast(context.getString(R.string.player_live_title, item.number ?: (selected + 1), item.title))
+    }
+
+    /**
+     * Ticket #90 : choix d'une chaîne d'un autre groupe. La file de lecture devient ce groupe : le zapping ▲▼ le suit, la
+     * « dernière chaîne » repart de zéro (elle désignait une place dans l'ancienne liste).
+     */
+    fun selectInGroup(selected: Int) {
+        val list = groupItems ?: return
+        val item = list.getOrNull(selected) ?: return
+        closePanel()
+        tracker.flush(snapshot())
+        queue.set(list, selected, isLive = true)
+        lastLiveIndex = null
+        nextCard = null
+        error = null
+        index = selected
+        queueVersion++
         showToast(context.getString(R.string.player_live_title, item.number ?: (selected + 1), item.title))
     }
 
@@ -406,7 +433,7 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
     // ------------------------------------------------------------- Chargement
 
     // Charge le flux. En zapping, petit délai pour ne pas ouvrir chaque chaîne traversée.
-    LaunchedEffect(index) {
+    LaunchedEffect(index, queueVersion) {
         val item = queue.items[safeIndex]
         tracker.begin(item.progress)
         error = null
@@ -964,14 +991,32 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
                 },
                 infoContent = { InfoPage(current.info, epg, isLive) },
             )
-            PlayerPanel.Channels -> ChannelListPanel(
-                items = queue.items,
-                currentIndex = safeIndex,
-                lastIndex = lastLiveIndex,
-                favoriteKeys = favorites,
-                onSelect = ::selectChannel,
-                onSetFavorite = { item, favorite -> container.library.setFavorite(item, favorite) },
-            )
+            PlayerPanel.Channels -> {
+                // Groupes lus à chaque ouverture de la liste (base locale) ; la liste s'ouvre toujours sur la file en cours.
+                LaunchedEffect(Unit) {
+                    browsedGroup = null
+                    groupItems = null
+                    groupSpecs = liveGroups.groups()
+                }
+                LaunchedEffect(browsedGroup) {
+                    groupItems = null
+                    val spec = groupSpecs.firstOrNull { it.id == browsedGroup } ?: return@LaunchedEffect
+                    groupItems = liveGroups.channels(spec)
+                }
+                ChannelListPanel(
+                    items = queue.items,
+                    currentIndex = safeIndex,
+                    lastIndex = lastLiveIndex,
+                    favoriteKeys = favorites,
+                    onSelect = ::selectChannel,
+                    onSetFavorite = { item, favorite -> container.library.setFavorite(item, favorite) },
+                    groups = groupSpecs.map { it.id },
+                    browsedGroup = browsedGroup,
+                    groupItems = groupItems,
+                    onBrowseGroup = { browsedGroup = it },
+                    onSelectInGroup = ::selectInGroup,
+                )
+            }
             null -> Unit
         }
     }
