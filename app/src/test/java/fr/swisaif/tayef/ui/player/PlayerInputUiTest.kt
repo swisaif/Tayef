@@ -700,6 +700,49 @@ abstract class PlayerInputUiTestBase {
         previousEpisodeButton().assertExists()
     }
 
+    // ---------------------------------------------------------------- Ticket #102 : ◀ ▶ mènent à la progression
+
+    @Test
+    fun movie_right_skips_then_keeps_moving_the_playback_from_the_progress_bar() {
+        start(live = false)
+
+        tap(Key.DirectionRight)
+        assertEquals("1er ▶ : saut avant", 1, state.count("action:SKIP_FORWARD"))
+        assertTrue("barre affichée", chrome.controls.visible)
+        assertEquals("focus sur la progression", BarControl.SEEK_BAR, chrome.lastControl)
+
+        tap(Key.DirectionRight)
+        tap(Key.DirectionRight)
+        assertEquals("▶ suivants : la lecture avance sur la barre", 2, state.count("seek:1"))
+        assertEquals("jamais dans les boutons", BarControl.SEEK_BAR, chrome.lastControl)
+    }
+
+    @Test
+    fun movie_left_skips_back_then_rewinds_from_the_progress_bar() {
+        start(live = false)
+
+        tap(Key.DirectionLeft)
+        assertEquals(1, state.count("action:SKIP_BACK"))
+        assertEquals(BarControl.SEEK_BAR, chrome.lastControl)
+
+        tap(Key.DirectionLeft)
+        assertEquals(1, state.count("seek:-1"))
+        assertEquals(BarControl.SEEK_BAR, chrome.lastControl)
+    }
+
+    @Test
+    fun movie_ok_still_opens_the_bar_on_play_pause_where_the_arrows_move_between_buttons() {
+        // OK reste le chemin vers les boutons (lecture/pause, sauts, audio) ; ◀ ▶ y passent d'un bouton à l'autre.
+        start(live = false)
+        ok()
+        playPause().assertIsFocused()
+
+        tap(Key.DirectionRight)
+
+        skipForwardButton().assertIsFocused()
+        assertEquals("aucun déplacement de la lecture depuis les boutons", 0, state.count("seek:1"))
+    }
+
     @Test
     fun movie_ok_on_visible_controls_activates_the_focused_button() {
         start(live = false)

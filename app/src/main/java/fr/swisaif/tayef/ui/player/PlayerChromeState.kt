@@ -178,6 +178,13 @@ class PlayerChromeState(val isLive: Boolean, private val nowMs: () -> Long) {
             controls = ControlsReducer.hide(controls)
             true
         }
+        RemoteAction.SKIP_BACK, RemoteAction.SKIP_FORWARD -> {
+            // Ticket #102 : ◀ ▶ (barre cachée) sautent et affichent la barre avec le focus sur la progression, d'où les
+            // appuis suivants déplacent la lecture au lieu de passer d'un bouton à l'autre. Le saut est fait par le lecteur.
+            lastControl = BarControl.SEEK_BAR
+            showBar()
+            false
+        }
         RemoteAction.OPEN_CHANNELS -> {
             openPanel(PlayerPanel.Channels)
             true

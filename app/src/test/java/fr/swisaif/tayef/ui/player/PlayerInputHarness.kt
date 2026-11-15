@@ -119,7 +119,7 @@ fun PlayerInputHarness(state: PlayerHarnessState, qualityLevels: List<QualityLev
                         state.log += "open_audio_button"
                         chrome.openPanel(PlayerPanel.AudioSubtitles)
                     },
-                    onSeekKey = { _, _ -> },
+                    onSeekKey = { direction, _ -> state.log += "seek:$direction" },
                     focus = chrome.controlsFocus,
                     onControlFocused = { chrome.lastControl = it },
                     modifier = Modifier.align(Alignment.BottomCenter),
