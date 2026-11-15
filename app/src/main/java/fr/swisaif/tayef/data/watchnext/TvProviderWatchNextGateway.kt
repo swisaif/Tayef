@@ -43,8 +43,17 @@ class TvProviderWatchNextGateway(
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : WatchNextGateway {
 
+    /**
+     * Ticket #50 : seul l'appareil décide. La permission d'écriture est normalement accordée à l'installation ; si un
+     * appareil la refuse quand même, le fournisseur refuse l'écriture, l'échec reste silencieux et apparaît dans le
+     * diagnostic des réglages ([lastError]) au lieu de couper la publication sans aucun signe.
+     */
     override val available: Boolean
-        get() = isSupportedDevice(context) && isPermissionGranted(context)
+        get() = isSupportedDevice(context)
+
+    @Volatile
+    override var lastError: String? = null
+        private set
 
     companion object {
         /** Android TV (Leanback) sous Android 8.0 ou plus : Watch Next n'existe pas ailleurs. */
@@ -74,7 +83,7 @@ class TvProviderWatchNextGateway(
             TvContractCompat.WatchNextPrograms.CONTENT_URI,
             WatchNextProgramFactory.build(context, entry).toContentValues(),
         )
-        uri?.let { ContentUris.parseId(it) }?.takeIf { it >= 0 }
+        uri?.let { ContentUris.parseId(it) }?.takeIf { it >= 0 }.also { if (it != null) lastError = null }
     }
 
     override suspend fun update(programId: Long, entry: WatchNextEntry): Boolean = guarded(false) {
@@ -84,7 +93,7 @@ class TvProviderWatchNextGateway(
             null,
             null,
         ) > 0
-    }
+    }.also { if (it) lastError = null }
 
     override suspend fun delete(programId: Long): Boolean = guarded(false) {
         context.contentResolver.delete(TvContractCompat.buildWatchNextProgramUri(programId), null, null) > 0
@@ -97,6 +106,8 @@ class TvProviderWatchNextGateway(
             throw e
         } catch (e: Exception) {
             // Lanceur sans prise en charge, permission refusée, valeur refusée : jamais fatal, jamais journalisé avec des données.
+            // Seul le type de l'erreur est retenu, pour le diagnostic des réglages (ticket #50).
+            lastError = e.javaClass.simpleName
             fallback
         }
     }

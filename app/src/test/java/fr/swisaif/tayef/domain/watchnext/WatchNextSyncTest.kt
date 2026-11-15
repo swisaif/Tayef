@@ -435,9 +435,52 @@ class WatchNextSyncTest {
         assertEquals(3_600_000L, gateway.entries().single().positionMs)
         assertEquals(1, gateway.rows.size)
     }
+
+    // ---------------------------------------------------------------------------------- Diagnostic (ticket #50)
+
+    @Test
+    fun `the diagnostic counts the planned and published cards`() = runTest {
+        records = listOf(movie("m1", at = 5_000), movie("m2", at = 6_000), episode("e1", at = 7_000))
+        val sync = sync()
+
+        val before = sync.diagnose()
+        assertEquals(WatchNextDiagnostics(available = true, planned = 3, published = 0, lastError = null), before)
+
+        sync.reconcileNow()
+
+        assertEquals(WatchNextDiagnostics(available = true, planned = 3, published = 3, lastError = null), sync.diagnose())
+    }
+
+    @Test
+    fun `the diagnostic shows a provider refusal without any data`() = runTest {
+        records = listOf(movie("m1", at = 5_000))
+        gateway.failInserts = true
+        gateway.lastError = "SecurityException"
+        val sync = sync()
+
+        sync.reconcileNow()
+        val diagnostics = sync.diagnose()
+
+        assertEquals(1, diagnostics.planned)
+        assertEquals(0, diagnostics.published)
+        assertEquals("SecurityException", diagnostics.lastError)
+    }
+
+    @Test
+    fun `the diagnostic of an unsupported device publishes nothing`() = runTest {
+        records = listOf(movie("m1", at = 5_000))
+        gateway.available = false
+
+        val diagnostics = sync().diagnose()
+
+        assertEquals(false, diagnostics.available)
+        assertEquals(0, diagnostics.published)
+    }
+
+    @Test
+    fun `the diagnostic without a source plans nothing`() = runTest {
+        connected = false
+
+        assertEquals(0, sync().diagnose().planned)
+    }
 }
-
-
-
-
-

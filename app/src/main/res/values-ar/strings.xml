@@ -84,10 +84,21 @@
     <string name="action_resume_episode">متابعة م%1$d ح%2$d</string>
     <string name="series_completed_description">انتهى المسلسل</string>
     <string name="added_on_date">أضيف في %1$s</string>
+    <string name="common_yes">نعم</string>
+    <string name="common_no">لا</string>
     <string name="common_on">مفعّل</string>
     <string name="common_off">معطّل</string>
 
     <string name="settings_playback">التشغيل</string>
+    <string name="settings_home_screen">الشاشة الرئيسية لـ Android TV</string>
+    <string name="settings_home_screen_supported">الجهاز متوافق</string>
+    <string name="settings_home_screen_permission">الإذن</string>
+    <string name="settings_home_screen_cards">البطاقات</string>
+    <string name="settings_home_screen_cards_value">%1$d مخططة · %2$d منشورة</string>
+    <string name="settings_home_screen_error">آخر خطأ</string>
+    <string name="settings_home_screen_no_error">لا شيء</string>
+    <string name="settings_home_screen_note">«متابعة المشاهدة» على الشاشة الرئيسية: العرض النهائي يعتمد على واجهة الجهاز.</string>
+    <string name="settings_home_screen_publish">النشر الآن</string>
     <string name="settings_watched_threshold">حدّ «تمت المشاهدة»</string>
     <string name="settings_watched_threshold_value">%1$d%%</string>
     <string name="settings_clear_progress">مسح التقدّم</string>

@@ -63,7 +63,7 @@ private val Context.watchNextDataStore by preferencesDataStore(name = "watch_nex
 /** Injection de dépendances manuelle : une seule instance pour toute l'app. */
 class AppContainer(context: Context) {
 
-    private val appContext = context.applicationContext
+    val appContext: android.content.Context = context.applicationContext
 
     // Les panels Xtream renvoient souvent des nombres en texte (et inversement) : on reste tolérant.
     val json = Json {

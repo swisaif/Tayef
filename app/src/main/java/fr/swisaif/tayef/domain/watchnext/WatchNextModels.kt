@@ -87,6 +87,12 @@ interface WatchNextGateway {
     /** Faux si l'appareil ou le lanceur ne permet pas la publication (pas d'Android TV, permission absente…). */
     val available: Boolean
 
+    /**
+     * Type de la dernière erreur du fournisseur (nom de classe seulement, jamais un message ni une donnée), `null` si la
+     * dernière écriture a réussi. Sert au diagnostic des réglages (ticket #50).
+     */
+    val lastError: String? get() = null
+
     suspend fun published(): List<PublishedProgram>
 
     /** @return l'identifiant de la ligne créée, `null` en cas d'échec. */
@@ -161,3 +167,14 @@ object ResumeLink {
     }
 }
 
+/**
+ * Diagnostic de l'accueil système (ticket #50), affiché dans les réglages : uniquement des états et des nombres, aucune
+ * donnée de contenu ni de compte. [planned] : cartes que Tayef veut publier ; [published] : lignes présentes chez le
+ * fournisseur pour Tayef ; [lastError] : type de la dernière erreur du fournisseur.
+ */
+data class WatchNextDiagnostics(
+    val available: Boolean,
+    val planned: Int,
+    val published: Int,
+    val lastError: String?,
+)

@@ -83,11 +83,22 @@
     <string name="action_resume_episode">Reprendre S%1$d É%2$d</string>
     <string name="series_completed_description">Série terminée</string>
     <string name="added_on_date">Ajouté le %1$s</string>
+    <string name="common_yes">Oui</string>
+    <string name="common_no">Non</string>
     <string name="common_on">Activé</string>
     <string name="common_off">Désactivé</string>
 
     <!-- Phase 13 : réglages (compte) -->
     <string name="settings_playback">Lecture</string>
+    <string name="settings_home_screen">Accueil Android TV</string>
+    <string name="settings_home_screen_supported">Appareil compatible</string>
+    <string name="settings_home_screen_permission">Permission</string>
+    <string name="settings_home_screen_cards">Cartes</string>
+    <string name="settings_home_screen_cards_value">%1$d prévues · %2$d publiées</string>
+    <string name="settings_home_screen_error">Dernière erreur</string>
+    <string name="settings_home_screen_no_error">Aucune</string>
+    <string name="settings_home_screen_note">« Continuer à regarder » sur l’accueil : l’affichage final dépend du lanceur de la box.</string>
+    <string name="settings_home_screen_publish">Publier maintenant</string>
     <string name="settings_watched_threshold">Seuil « regardé »</string>
     <string name="settings_watched_threshold_value">%1$d %%</string>
     <string name="settings_clear_progress">Effacer la progression</string>
