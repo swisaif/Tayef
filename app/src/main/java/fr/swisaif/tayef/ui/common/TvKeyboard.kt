@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,7 +36,6 @@ import fr.swisaif.tayef.domain.input.KeyboardMode
 import fr.swisaif.tayef.domain.input.TvKey
 import fr.swisaif.tayef.domain.input.TvKeyboardLayout
 import fr.swisaif.tayef.ui.theme.AppColors
-import fr.swisaif.tayef.ui.theme.TayefType
 
 /**
  * Clavier TV intégré (ticket #21, D6) : la ligne `1 2 3 4 5 6 7 8 9 0` est **toujours affichée en haut**, sur toutes les
@@ -54,12 +56,12 @@ fun TvKeyboard(
 ) {
     var mode by remember { mutableStateOf(KeyboardMode.FRENCH) }
     val rows = TvKeyboardLayout.rows(mode)
-    Column(modifier.testTag(TV_KEYBOARD_TAG), verticalArrangement = Arrangement.spacedBy(KeyGap)) {
+    Column(modifier.fillMaxWidth().testTag(TV_KEYBOARD_TAG), verticalArrangement = Arrangement.spacedBy(KeyGap)) {
         rows.forEachIndexed { rowIndex, row ->
             val letters = rowIndex in 1 until rows.lastIndex
             val direction = if (letters && mode == KeyboardMode.ARABIC) LayoutDirection.Rtl else LayoutDirection.Ltr
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                Row(horizontalArrangement = Arrangement.spacedBy(KeyGap)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(KeyGap)) {
                     row.forEachIndexed { keyIndex, key ->
                         KeyButton(
                             key = key,
@@ -81,7 +83,7 @@ fun TvKeyboard(
 }
 
 @Composable
-private fun KeyButton(key: TvKey, onClick: () -> Unit, onLongClick: (() -> Unit)?, modifier: Modifier) {
+private fun RowScope.KeyButton(key: TvKey, onClick: () -> Unit, onLongClick: (() -> Unit)?, modifier: Modifier) {
     val label = when (key) {
         is TvKey.Char -> key.value
         TvKey.Space -> stringResource(R.string.keyboard_space)
@@ -105,18 +107,18 @@ private fun KeyButton(key: TvKey, onClick: () -> Unit, onLongClick: (() -> Unit)
         )
         else -> label
     }
-    val width: Dp = when (key) {
-        TvKey.Space -> 200.dp
-        TvKey.Search, TvKey.Clear -> 150.dp
-        is TvKey.Mode, TvKey.Backspace -> 84.dp
-        else -> KeySize
+    val weight: Float = when (key) {
+        TvKey.Space -> 3f
+        TvKey.Search -> 2.5f
+        TvKey.Clear -> 1.5f
+        else -> 1f
     }
     val primary = key == TvKey.Search
     val shape = RoundedCornerShape(10.dp)
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = modifier.width(width).height(KeySize).semantics { contentDescription = description },
+        modifier = modifier.weight(weight).height(KeySize).semantics { contentDescription = description },
         shape = ClickableSurfaceDefaults.shape(shape),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (primary) AppColors.Marquee else AppColors.Panel,
@@ -132,12 +134,12 @@ private fun KeyButton(key: TvKey, onClick: () -> Unit, onLongClick: (() -> Unit)
             ),
         ),
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.width(width).height(KeySize)) {
-            Text(label, style = TayefType.Title, maxLines = 1)
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            Text(label, style = androidx.tv.material3.MaterialTheme.typography.titleMedium, maxLines = 1)
         }
     }
 }
 
 const val TV_KEYBOARD_TAG = "tv_keyboard"
-private val KeySize: Dp = 56.dp
-private val KeyGap: Dp = 8.dp
+private val KeySize: Dp = 28.dp
+private val KeyGap: Dp = 5.dp
