@@ -98,6 +98,62 @@ class QueryPlanTest {
         assertIndexed("recherche", details)
     }
 
+    /** `EXPLAIN QUERY PLAN` avec les **vrais** paramètres liés : un `NULL` littéral peut changer les choix du planificateur. */
+    private fun boundPlan(query: androidx.sqlite.db.SimpleSQLiteQuery): List<String> {
+        val explain = object : androidx.sqlite.db.SupportSQLiteQuery {
+            override val sql: String = "EXPLAIN QUERY PLAN " + query.sql
+            override val argCount: Int = query.argCount
+            override fun bindTo(statement: androidx.sqlite.db.SupportSQLiteProgram) = query.bindTo(statement)
+        }
+        return db.openHelper.readableDatabase.query(explain).use { c -> buildList { while (c.moveToNext()) add(c.getString(c.columnCount - 1)) } }
+    }
+
+    /**
+     * L'index plein texte est la **première** étape de toute requête avec texte : la requête `MATCH` est évaluée une fois,
+     * puis chaque correspondance est lue par son `rowid`. Mesuré sur un catalogue synthétique de 28 000 éléments : avec un
+     * simple `JOIN`, le planificateur lisait `item` en boucle externe (pour servir `ORDER BY addedAt … LIMIT` sans tri, ou
+     * pour un filtre de catégories) et relançait la requête plein texte à chaque ligne : une recherche « faute de frappe »
+     * prenait ~10 s, les candidats seuls 4,6 s pour 12 000 films, un comptage 5 à 15 s. Un test « un index est utilisé »
+     * ne le voit pas : `item` était lu par un index, c'est la boucle qui était fausse. Le plan ne dépend pas du volume de
+     * données (aucune statistique) : une base vide suffit.
+     */
+    @Test
+    fun `the full text index is read first, never once per catalogue row`() {
+        val scoped = CatalogQuery(
+            "fixture_source", ContentType.MOVIE, categories = CategoryScope.Only(setOf("1", "2")), text = "dune",
+            collapseVariants = true, languages = setOf("fr", "en", "ar"),
+        )
+        val queries = mapOf(
+            "page" to CatalogSql.select(scoped, 60, 0),
+            "page, ordre de la source" to CatalogSql.select(scoped.copy(order = ItemOrder.SOURCE), 60, 0),
+            "page, tout sauf" to CatalogSql.select(scoped.copy(categories = CategoryScope.AllExcept(setOf("3"))), 60, 0),
+            "page, sans catégorie" to CatalogSql.select(scoped.copy(categories = CategoryScope.All), 60, 0),
+            "comptage" to CatalogSql.count(scoped),
+            "comptage, sans catégorie" to CatalogSql.count(scoped.copy(categories = CategoryScope.All)),
+            "candidats" to CatalogSql.candidates("fixture_source", "MOVIE", "du", 300, setOf("fr", "en", "ar"))!!,
+            "candidats, sans filtre de langue" to CatalogSql.candidates("fixture_source", "MOVIE", "du", 300)!!,
+        )
+        queries.forEach { (name, query) ->
+            val steps = boundPlan(query)
+            assertTrue("$name : l'index plein texte est lu en premier → $steps", steps.first().contains("item_fts"))
+        }
+    }
+
+    /**
+     * La validation d'une actualisation recompte les variantes en une requête ([CatalogSql.RECOUNT_VARIANTS]) : la sous-requête
+     * corrélée lit l'index des variantes. Sans lui (expérience de la sonde de performance), la validation de 12 000 films
+     * passait de 0,05 s à 75 s : un parcours de la section par groupe de variantes.
+     */
+    @Test
+    fun `the variant recount reads the variant index, never the whole table once per group`() {
+        val sql = CatalogSql.RECOUNT_VARIANTS.replace(":sourceId", "'fixture_source'").replace(":type", "'LIVE'")
+        val details = plan(sql)
+
+        assertTrue("l'index des variantes est lu → $details", details.any { it.contains("index_item_sourceId_type_variantKey") })
+        val fullScanOfGroup = details.filter { Regex("""\bSCAN (TABLE )?(item AS )?v\b""").containsMatchIn(it) }
+        assertTrue("aucun parcours complet par groupe → $details", fullScanOfGroup.isEmpty())
+    }
+
     @Test
     fun `the other orders never scan the whole table`() {
         for (order in listOf(ItemOrder.SOURCE, ItemOrder.TITLE, ItemOrder.RATING)) {

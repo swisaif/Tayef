@@ -22,6 +22,25 @@ internal object CatalogSql {
     const val MAX_BOUND_IDS = 800
 
     /**
+     * Nombre d'entrées de chaque groupe de variantes (même source, même type, même catégorie, même clé), écrit sur l'entrée
+     * principale du groupe, **en une seule requête** (la base fait la jointure sur l'index des variantes
+     * `(sourceId, type, variantKey)` : sans lui, un parcours de la section par groupe, quadratique ; garde-fou : `QueryPlanTest`).
+     * Avant, une requête par groupe : des dizaines de milliers d'allers-retours à chaque validation d'une actualisation des
+     * chaînes. Une ligne dont le nombre est déjà bon n'est pas réécrite. Paramètres nommés de Room : `:sourceId`, `:type`.
+     */
+    const val RECOUNT_VARIANTS = """
+        UPDATE item SET variantCount = (
+            SELECT COUNT(*) FROM item v
+            WHERE v.sourceId = item.sourceId AND v.type = item.type AND v.variantKey = item.variantKey
+              AND v.categoryId IS item.categoryId)
+        WHERE sourceId = :sourceId AND type = :type AND isPrimary = 1 AND variantKey IS NOT NULL
+          AND variantCount <> (
+            SELECT COUNT(*) FROM item v
+            WHERE v.sourceId = item.sourceId AND v.type = item.type AND v.variantKey = item.variantKey
+              AND v.categoryId IS item.categoryId)
+        """
+
+    /**
      * Mots de la requête, sans autre caractère que lettres et chiffres, en minuscules (les opérateurs FTS `OR`, `AND`,
      * `NOT`, `NEAR` ne sont reconnus qu'en majuscules : un mot saisi n'en est jamais un) ; au plus [MAX_TOKENS].
      */
@@ -72,7 +91,7 @@ internal object CatalogSql {
         val word = prefix.filter { it.isLetterOrDigit() }.lowercase(Locale.ROOT)
         if (word.length < 2) return null
         val args = arrayListOf<Any>("$word*", sourceId, type)
-        val sql = "SELECT item.* FROM item JOIN item_fts ON item_fts.docid = item.rowid " +
+        val sql = "SELECT item.* ${from(true)} " +
             "WHERE item_fts MATCH ? AND item.sourceId = ? AND item.type = ? AND item.isPrimary = 1" +
             languageFilter(languages, args) +
             " ORDER BY item.addedAt DESC, item.position ASC LIMIT ?"
@@ -91,8 +110,15 @@ internal object CatalogSql {
         return " AND (item.language IS NULL OR item.language IN " + languages.joinToString(prefix = "(", postfix = ")") { "?" } + ")"
     }
 
+    /**
+     * Avec du texte, l'index plein texte est **toujours** la boucle externe (`CROSS JOIN` : SQLite ne réordonne pas la
+     * jointure) : la requête `MATCH` est évaluée une seule fois, puis chaque correspondance est lue par son `rowid`. Avec un
+     * simple `JOIN`, quand le filtre de catégories est sélectif (recherche dans un groupe) ou sans `ORDER BY` (comptage),
+     * le planificateur peut choisir `item` comme boucle externe et relancer la requête `MATCH` à chaque ligne : mesuré à
+     * 5 à 15 s pour un comptage sur 12 000 éléments, contre quelques millisecondes en ordre forcé.
+     */
     private fun from(withText: Boolean) =
-        if (withText) "FROM item JOIN item_fts ON item_fts.docid = item.rowid" else "FROM item"
+        if (withText) "FROM item_fts CROSS JOIN item ON item_fts.docid = item.rowid" else "FROM item"
 
     private fun where(query: CatalogQuery, tokens: List<String>, args: MutableList<Any>): String {
         val sql = StringBuilder(" WHERE item.sourceId = ? AND item.type = ?")
