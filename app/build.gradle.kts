@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.androidx.baselineprofile)
 }
 
 // Room : le schéma est exporté dans le dépôt (app/schemas) pour écrire et tester les migrations.
@@ -94,6 +95,9 @@ androidComponents {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    // Ticket #52 : installe le Baseline Profile (code précompilé des parcours principaux) sur la box.
+    implementation(libs.androidx.profileinstaller)
+    baselineProfile(project(":baselineprofile"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -137,4 +141,12 @@ dependencies {
     // Versions : celles de la BOM Compose. ui-test-manifest déclare l'activité de test dans le manifeste de debug.
     testImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
+}
+
+// Ticket #52 : le profil généré (app/src/main/generated/baselineProfiles) est inclus dans les versions release et
+// optimized. Génération : voir docs/BASELINE_PROFILE.md (émulateur Android TV 13+ ; la box sous Android 9 non rootée ne
+// peut pas générer, mais profite du profil et sert aux mesures).
+baselineProfile {
+    saveInSrc = true
+    automaticGenerationDuringBuild = false
 }

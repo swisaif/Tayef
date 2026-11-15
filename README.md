@@ -115,3 +115,6 @@ Si Gradle échoue en `PKIX path building failed` (certificat d'entreprise), lanc
 - Hilt et découpage multi-module si le projet grossit.
 - Contrôle parental par code PIN sur certaines catégories.
 
+## Performances
+
+Baseline Profile et mesures du démarrage et du défilement : voir [`docs/BASELINE_PROFILE.md`](docs/BASELINE_PROFILE.md).
