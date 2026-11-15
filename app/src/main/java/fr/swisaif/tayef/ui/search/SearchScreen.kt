@@ -6,6 +6,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -423,6 +427,7 @@ fun SearchContent(
         onResultOpened()
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
@@ -454,22 +459,6 @@ fun SearchContent(
                         true
                     }
                     .testTag(SEARCH_FIELD_TAG),
-            )
-        }
-        if (keyboardOpen) {
-            Spacer(Modifier.height(16.dp))
-            TvKeyboard(
-                text = query,
-                onTextChange = onQueryChange,
-                onSearch = {
-                    onQueryValidated()
-                    keyboardOpen = false
-                    scope.launch {
-                        fieldFocus.requestFocusWhenReady()
-                        focusManager.moveFocus(FocusDirection.Down)
-                    }
-                },
-                firstKeyFocus = firstKeyFocus,
             )
         }
         // Périmètre clairement affiché : le groupe d'où l'on vient, ou tout le catalogue (Recherche locale, sans réseau).
@@ -589,6 +578,33 @@ fun SearchContent(
                         }
                     }
                 }
+            }
+        }
+    }
+        // Clavier flottant : panneau centré en bas, par-dessus les résultats (la ligne des chiffres reste en haut du clavier).
+        if (keyboardOpen) {
+            Box(
+                Modifier
+                    .align(androidx.compose.ui.Alignment.BottomCenter)
+                    .padding(bottom = 24.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                    .background(AppColors.Night.copy(alpha = 0.82f))
+                    .border(1.dp, AppColors.Outline, androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                    .padding(horizontal = 24.dp, vertical = 18.dp),
+            ) {
+                TvKeyboard(
+                    text = query,
+                    onTextChange = onQueryChange,
+                    onSearch = {
+                        onQueryValidated()
+                        keyboardOpen = false
+                        scope.launch {
+                            fieldFocus.requestFocusWhenReady()
+                            focusManager.moveFocus(FocusDirection.Down)
+                        }
+                    },
+                    firstKeyFocus = firstKeyFocus,
+                )
             }
         }
     }

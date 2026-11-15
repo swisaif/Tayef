@@ -138,5 +138,5 @@ private fun KeyButton(key: TvKey, onClick: () -> Unit, onLongClick: (() -> Unit)
 }
 
 const val TV_KEYBOARD_TAG = "tv_keyboard"
-private val KeySize: Dp = 42.dp
+private val KeySize: Dp = 40.dp
 private val KeyGap: Dp = 6.dp
