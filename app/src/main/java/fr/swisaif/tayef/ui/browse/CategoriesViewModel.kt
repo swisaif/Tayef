@@ -19,6 +19,7 @@ import fr.swisaif.tayef.domain.progress.ProgressKey
 import fr.swisaif.tayef.domain.progress.ProgressRecord
 import fr.swisaif.tayef.domain.progress.WatchedPolicy
 import fr.swisaif.tayef.domain.session.SessionStateManager
+import fr.swisaif.tayef.ui.common.reloadOnEachUpdate
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -84,13 +85,8 @@ class CategoriesViewModel(
     init {
         load(initial = true)
         viewModelScope.launch {
-            var seen = repository.updates(type).value
-            repository.updates(type).collect { version ->
-                if (version != seen) {
-                    seen = version
-                    load(initial = false)
-                }
-            }
+            // Ticket #66 : un chargement en cours n'est jamais annulé par la mise à jour suivante (voir reloadOnEachUpdate).
+            reloadOnEachUpdate(repository.updates(type), current = { loadJob }) { load(initial = false) }
         }
         // La carte « Reprendre » suit l'historique : retrait ou annulation d'un retrait, nouvelle lecture. Seul son nombre
         // compte (la progression change toutes les 10 s pendant une lecture), donc rien ne recharge tant qu'il est identique.
