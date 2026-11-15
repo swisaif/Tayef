@@ -100,6 +100,8 @@ class BrowseViewModel(
         val orderChoice: Boolean = false,
         /** « Ordre de la source » choisi pour la section du groupe affiché. */
         val sourceOrder: Boolean = false,
+        /** Catégories masquées par l'utilisateur dans la section affichée (ticket #85). */
+        val hiddenCategories: Int = 0,
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -315,6 +317,7 @@ class BrowseViewModel(
                 syncing = syncing,
                 orderChoice = BrowseQueries.offersOrderChoice(spec),
                 sourceOrder = BrowseQueries.chosenOrder(spec, shown in sourceOrderState.value) != null,
+                hiddenCategories = repository.hiddenCategories(shown).size,
                 // Section connue et complète, mais sans aucun contenu : message plutôt qu'un écran vide.
                 empty = !loading && error == null && spec == null && layouts[shown]?.groups?.isEmpty() == true,
             )

@@ -252,6 +252,8 @@ fun BrowseScreen(
                 onReset = vm::resetFilters,
                 filtersModifier = Modifier.focusRequester(filtersFocus).openingTarget(opening, OPENING_SLOT_FILTERS),
                 orderChoice = state.orderChoice,
+                hiddenCategories = state.hiddenCategories,
+                onHiddenCategories = onSettings,
             )
             if (group?.id == GroupId.MOVIES_TOP_RATED) {
                 // Ticket #6 : périmètre explicite, jamais présenté comme un classement universel.

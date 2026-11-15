@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 
@@ -121,6 +122,19 @@ class AppContainer(context: Context) {
 
     /** Chaînes LIVE regardées récemment (raccourci « Récentes ») : donnée utilisateur, hors catalogue. */
     val recentChannels = RecentChannelsStore(appContext.settingsDataStore)
+
+    /** Catégories masquées par l'utilisateur, par source (ticket #85) : donnée utilisateur, hors catalogue. */
+    val hiddenCategories = HiddenCategoriesStore(appContext.settingsDataStore)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val hiddenOfSource = repository.sourceIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(emptyMap()) else hiddenCategories.observe(id)
+    }
+
+    init {
+        // Ticket #85 : les écrans se rechargent depuis la base quand un masque change, sans réseau.
+        appScope.launch { hiddenOfSource.collect { repository.setHiddenCategories(it) } }
+    }
     /** Démarrage actuel de l'appareil, lu une fois par processus (il ne change qu'au redémarrage de la box). */
     private val bootId: Long? by lazy { DeviceBoot.id(appContext) }
 
@@ -293,6 +307,7 @@ class AppContainer(context: Context) {
         progress.clearAll()
         history.clearAll()
         recentChannels.clearAll()
+        hiddenCategories.clearAll()
         searchHistory.clearAll()
         // Plus aucune carte à l'accueil système, plus aucune correspondance : un lien déjà publié se résout en « indisponible ».
         attempt { watchNext.clearAll() }
