@@ -65,14 +65,21 @@ class WatchNextSync(
     suspend fun diagnose(): WatchNextDiagnostics = mutex.withLock {
         val state = attempt { inputs.load() }.getOrNull()
         val planned = state?.let { s -> WatchNextPlanner.plan(s).count { availability.isAvailable(it.ref) != false } } ?: 0
-        val published = if (gateway.available) attempt { gateway.published().size }.getOrDefault(0) else 0
-        WatchNextDiagnostics(gateway.available, planned, published, gateway.lastError)
+        val rows = if (gateway.available) attempt { gateway.published() }.getOrNull() else emptyList()
+        WatchNextDiagnostics(
+            available = gateway.available,
+            planned = planned,
+            published = rows?.count { it.browsable } ?: 0,
+            lastError = gateway.lastError,
+            hiddenByLauncher = rows?.count { !it.browsable } ?: 0,
+            readable = rows != null,
+        )
     }
 
     /** Suppression de la source ou déconnexion : plus aucune carte, plus aucune correspondance. */
     suspend fun clearAll() {
         mutex.withLock {
-            if (gateway.available) gateway.published().forEach { gateway.delete(it.programId) }
+            if (gateway.available) gateway.published()?.forEach { gateway.delete(it.programId) }
             store.clear()
         }
     }
@@ -80,7 +87,9 @@ class WatchNextSync(
     private suspend fun reconcile() {
         if (!gateway.available) return
         val state = inputs.load()
-        val published = gateway.published()
+        // Ticket #50 : fournisseur illisible → on ne touche à rien (ni retrait supposé, ni suppression) ; nouvel essai à la
+        // prochaine demande. Une lecture ratée ne doit jamais passer pour « toutes les cartes retirées par l'utilisateur ».
+        val published = gateway.published() ?: return
         if (state == null) {
             published.forEach { gateway.delete(it.programId) }
             store.clear()

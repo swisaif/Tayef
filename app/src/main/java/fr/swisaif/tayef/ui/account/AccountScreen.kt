@@ -434,6 +434,12 @@ private fun HomeScreenSection(status: AccountViewModel.HomeScreenStatus?, onPubl
             stringResource(R.string.settings_home_screen_cards),
             stringResource(R.string.settings_home_screen_cards_value, diagnostics?.planned ?: 0, diagnostics?.published ?: 0),
         )
+        if ((diagnostics?.hiddenByLauncher ?: 0) > 0) {
+            InfoRow(stringResource(R.string.settings_home_screen_hidden), (diagnostics?.hiddenByLauncher ?: 0).toString())
+        }
+        if (diagnostics?.readable == false) {
+            InfoRow(stringResource(R.string.settings_home_screen_cards), stringResource(R.string.settings_home_screen_unreadable))
+        }
         InfoRow(
             stringResource(R.string.settings_home_screen_error),
             diagnostics?.lastError ?: stringResource(R.string.settings_home_screen_no_error),
