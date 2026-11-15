@@ -85,3 +85,14 @@ data class PinAttempts(val failures: Int = 0, val blockedUntilMs: Long = 0L) {
         }
     }
 }
+
+/** Fin de session du contrôle parental (ticket #86). */
+object ParentalSession {
+
+    /**
+     * Au retour au premier plan, l'écran affiché peut être un contenu verrouillé ouvert pendant la session (lecteur, fiche,
+     * liste de chaînes construite déverrouillée) : retour forcé à l'Accueil si la session **était** déverrouillée et que la
+     * source a des catégories verrouillées. Sinon rien ne change (aucun retour imposé sans raison).
+     */
+    fun mustReturnHome(wasUnlocked: Boolean, sourceHasLocks: Boolean): Boolean = wasUnlocked && sourceHasLocks
+}

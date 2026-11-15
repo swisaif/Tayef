@@ -66,6 +66,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var container: AppContainer
     private var resetToken by mutableIntStateOf(0)
 
+    /** Ticket #86 : retour à l'Accueil demandé à la fin d'une session déverrouillée (voir [onStop]). */
+    private var parentalReturnHome = false
+
     /** Résultat de la demande de permission Watch Next : accordée, la publication part aussitôt (jamais de lecture touchée). */
     private val watchNextPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) container.watchNext.request()
@@ -191,6 +194,10 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         if (container.repository.sourceId == null) return
+        if (parentalReturnHome) {
+            parentalReturnHome = false
+            resetToken++
+        }
         // Accueil système : réconciliation au retour au premier plan (retraits depuis le lanceur, contenus supprimés…).
         askWatchNextPermissionOnce()
         container.watchNext.request()
@@ -209,8 +216,9 @@ class MainActivity : ComponentActivity() {
         // Home, autre application ou recréation : son libéré tout de suite, introduction jamais rejouée au retour.
         container.startup.interrupt()
         container.sessionState.onStop()
-        // Ticket #86 : fin de session du contrôle parental ; au retour, les catégories verrouillées redemandent le code.
-        container.parental.lock()
+        // Ticket #86 : fin de session du contrôle parental ; au retour, les catégories verrouillées redemandent le code et un
+        // contenu verrouillé resté ouvert (lecteur, fiche) est fermé par un retour à l'Accueil.
+        if (container.endParentalSession()) parentalReturnHome = true
         // Passage en arrière-plan : la carte de l'accueil système reflète la dernière progression écrite.
         container.watchNext.request()
     }

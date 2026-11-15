@@ -51,4 +51,12 @@ class PinCodeTest {
         assertEquals(10_000L, attempts.remainingMs(21_000L))
         assertEquals(0L, attempts.remainingMs(31_000L))
     }
+
+    @Test
+    fun `back from the background goes home only after an unlocked session with locks`() {
+        assertTrue(ParentalSession.mustReturnHome(wasUnlocked = true, sourceHasLocks = true))
+        assertFalse(ParentalSession.mustReturnHome(wasUnlocked = true, sourceHasLocks = false))
+        assertFalse(ParentalSession.mustReturnHome(wasUnlocked = false, sourceHasLocks = true))
+        assertFalse(ParentalSession.mustReturnHome(wasUnlocked = false, sourceHasLocks = false))
+    }
 }

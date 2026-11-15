@@ -164,6 +164,25 @@ class XtreamRepositoryStoreTest {
         assertTrue(repo.lockedAmong(ContentType.MOVIE, listOf("12")).isEmpty())
     }
 
+    @Test
+    fun `at start, reads by id wait for the locks before answering`() = runBlocking<Unit> {
+        val repo = XtreamRepository(XtreamApi(server.client, json), json, store, clock, locksKnown = false)
+        repo.restore(Fixtures.credentials(Fixtures.SOURCE_A))
+        val writer = store.beginSync(Fixtures.SOURCE_A, ContentType.MOVIE)
+        writer.putCategories(listOf(Category("2", "Catégorie fictive 2")))
+        writer.putItems(listOf(CatalogItem("12", "Titre fictif deux", null, ContentType.MOVIE, categoryId = "2")))
+        writer.commit(NOW)
+        assertNull("verrous encore inconnus", repo.activeLocks.value)
+
+        val pending = async { repo.findItem(ContentType.MOVIE, "12") }
+        kotlinx.coroutines.yield()
+        assertFalse("la lecture attend les verrous", pending.isCompleted)
+
+        repo.setLockedCategories(mapOf(ContentType.MOVIE to setOf("2")))
+        assertNull("contenu verrouillé : jamais servi au démarrage", pending.await())
+        assertEquals(mapOf(ContentType.MOVIE to setOf("2")), repo.activeLocks.value)
+    }
+
     // ---------------------------------------------------------------- Première actualisation et lecture locale
 
     @Test

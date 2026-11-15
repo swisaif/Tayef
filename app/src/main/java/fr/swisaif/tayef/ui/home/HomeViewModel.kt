@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -93,7 +94,7 @@ class HomeViewModel(
         entriesOf(map, policy, hiddenMarks) to policy
     }
         .flatMapLatest { (entries, policy) -> cardsFlow(entries, policy) }
-        .combine(repository.activeLocks) { cards, locks -> cards to locks }
+        .combine(repository.activeLocks.filterNotNull()) { cards, locks -> cards to locks }
         .mapLatest { (cards, locks) -> withoutLocked(cards, locks) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -127,7 +128,7 @@ class HomeViewModel(
 
     val favoriteCards: StateFlow<List<HomeCard>> = favoriteItems
         .map { list -> list.map { it.toCard() } }
-        .combine(repository.activeLocks) { cards, locks -> cards to locks }
+        .combine(repository.activeLocks.filterNotNull()) { cards, locks -> cards to locks }
         .mapLatest { (cards, locks) -> withoutLocked(cards, locks) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
