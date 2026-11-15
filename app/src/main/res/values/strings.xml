@@ -155,6 +155,7 @@
     <string name="subtitle_position_medium">Milieu</string>
     <string name="subtitle_position_high">Haut</string>
     <string name="player_episodes_season">Saison %1$d</string>
+    <string name="player_previous_episode">Épisode précédent</string>
     <string name="player_next_episode">Épisode suivant</string>
     <string name="player_next_episode_countdown">Lecture dans %1$d s</string>
     <string name="player_next_episode_play">Lire maintenant</string>

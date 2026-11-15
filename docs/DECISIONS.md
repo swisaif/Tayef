@@ -16,7 +16,7 @@ Une ligne par décision. Détail historique : `docs/archive/COPILOT_MASTER_ANDRO
 | D10 | Source de test en `http://` tolérée avec avertissement ; politique de production à valider. |
 | D11 | Bascule **FR \| العربية** dans la barre supérieure, sans redémarrage, RTL réel. |
 | D12 | Ressources graphiques Tayef (pack v2/v3) dans `docs/design/` et `res/`. |
-| D13 | Lecteur minimaliste : image seule, barre à 4 contrôles masquée après 5 s. |
+| D13 | Lecteur minimaliste : image seule, barre masquée après 5 s (ou par ▲, #62) : progression, −10 s, lecture/pause, +30 s, audio et sous-titres ; série : épisode précédent / suivant s'ils existent (#65). |
 | D14 | Progression par film/épisode, « Reprendre à … », coche / barre, seuil `WatchedPolicy` 92 %. |
 | D15 | Sortie confirmée « Quitter Tayef ? » (Annuler par défaut), Home jamais intercepté. |
 | D16 | Continuité de session (section, catégorie, défilement, focus), jamais de lecture auto avec son. |

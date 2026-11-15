@@ -154,6 +154,7 @@
     <string name="subtitle_position_medium">وسط</string>
     <string name="subtitle_position_high">أعلى</string>
     <string name="player_episodes_season">الموسم %1$d</string>
+    <string name="player_previous_episode">الحلقة السابقة</string>
     <string name="player_next_episode">الحلقة التالية</string>
     <string name="player_next_episode_countdown">التشغيل بعد %1$d ث</string>
     <string name="player_next_episode_play">تشغيل الآن</string>
