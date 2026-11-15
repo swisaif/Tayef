@@ -9,6 +9,7 @@ Kotlin, Jetpack Compose for TV, Media3 ExoPlayer, MVVM.
 2. Sur la TV : Paramètres > Préférences de l’appareil > À propos > clique 7 fois sur « Build » pour activer les options développeur, puis active le débogage USB / réseau.
 3. Depuis ton PC : `adb connect <IP_DE_LA_TV>:5555`, puis Run dans Android Studio.
 4. Pour un APK à installer : `./gradlew assembleRelease` puis `adb install app/build/outputs/apk/release/app-release.apk` (signé avec la clé debug, donc installable directement).
+   Pour juger la **fluidité** (défilement, démarrage), installer plutôt la version optimisée (R8, non débogable, profil de compilation appliqué) : `./gradlew assembleOptimized` puis `adb install -r app/build/outputs/apk/optimized/app-optimized.apk`. L'APK debug est bien plus lent et ne doit pas servir à mesurer. Cette version n'est pas encore validée sur la box (ticket #51).
 
 Au premier lancement, saisis l’adresse du serveur, le nom d’utilisateur et le mot de passe. Ils restent enregistrés sur la TV ; l’écran de connexion n’apparaît ensuite plus. « Réglages > Se déconnecter » supprime la source après confirmation (identifiants, catalogue en cache, progression, favoris et contexte de session).
 
