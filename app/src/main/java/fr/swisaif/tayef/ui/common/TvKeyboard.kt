@@ -33,7 +33,6 @@ import fr.swisaif.tayef.domain.input.KeyboardMode
 import fr.swisaif.tayef.domain.input.TvKey
 import fr.swisaif.tayef.domain.input.TvKeyboardLayout
 import fr.swisaif.tayef.ui.theme.AppColors
-import fr.swisaif.tayef.ui.theme.TayefType
 
 /**
  * Clavier TV intégré (ticket #21, D6) : la ligne `1 2 3 4 5 6 7 8 9 0` est **toujours affichée en haut**, sur toutes les
@@ -106,9 +105,9 @@ private fun KeyButton(key: TvKey, onClick: () -> Unit, onLongClick: (() -> Unit)
         else -> label
     }
     val width: Dp = when (key) {
-        TvKey.Space -> 200.dp
-        TvKey.Search, TvKey.Clear -> 150.dp
-        is TvKey.Mode, TvKey.Backspace -> 84.dp
+        TvKey.Space -> 160.dp
+        TvKey.Search, TvKey.Clear -> 124.dp
+        is TvKey.Mode, TvKey.Backspace -> 68.dp
         else -> KeySize
     }
     val primary = key == TvKey.Search
@@ -133,11 +132,11 @@ private fun KeyButton(key: TvKey, onClick: () -> Unit, onLongClick: (() -> Unit)
         ),
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.width(width).height(KeySize)) {
-            Text(label, style = TayefType.Title, maxLines = 1)
+            Text(label, style = androidx.tv.material3.MaterialTheme.typography.titleMedium, maxLines = 1)
         }
     }
 }
 
 const val TV_KEYBOARD_TAG = "tv_keyboard"
-private val KeySize: Dp = 56.dp
-private val KeyGap: Dp = 8.dp
+private val KeySize: Dp = 42.dp
+private val KeyGap: Dp = 6.dp
