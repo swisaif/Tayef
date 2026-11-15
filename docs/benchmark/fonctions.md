@@ -50,7 +50,7 @@ clé de ressource) est marquée **à confirmer**.
 | Liste de chaînes avec numéros | oui | oui (`ui/browse/BrowseScreen.kt`, `LiveList`) | fort | — | Numéro du serveur, sinon rang. |
 | Zapping ▲▼ / CH+ CH−, saisie d'un numéro, dernière chaîne | partiel (zapping vu, saisie numérique à confirmer) | oui (`ui/player/PlayerScreen.kt`, `domain/player/ChannelEntry.kt`) | fort | — | Déjà couvert. |
 | Programme en cours et suivant | partiel (un bandeau « programmes de la chaîne » glisse en bas pendant 4 s ; son contenu exact est à confirmer) | oui (`ui/live/ChannelPreview.kt`, `InfoPage` du lecteur) | fort | — | Tayef charge le court programme à la demande. |
-| Guide des programmes en grille horaire | non vu | non | fort | L | Gros chantier : volume de données, fuseaux horaires, navigation D-pad en 2D. Dépend de la qualité du guide du serveur. |
+| Guide des programmes en grille horaire | non vu (l'entrée « guide » du menu racine ouvre simplement la liste du direct avec son bandeau de programmes) | non | fort | L | Gros chantier : volume de données, fuseaux horaires, navigation D-pad en 2D. Dépend de la qualité du guide du serveur. |
 | Rattrapage / replay (`tv_archive`) | oui (lecteur dédié : choix d'un jour parmi ceux annoncés, puis d'une heure parmi 24 créneaux, puis « Regarder » ; l'adresse d'archive est composée à partir du jour et de l'heure) | non | fort | L | Seulement si le serveur de l'utilisateur annonce une archive pour la chaîne (champ `tv_archive`, à vérifier sur une réponse réelle sans la consigner) ; jamais de simulation. Chez la référence les plages viennent d'un service propre, pas du standard Xtream. |
 | Chaînes récentes | non vu (l'« historique du direct » de la référence est en réalité l'écran de rattrapage, pas une liste de chaînes regardées) | partiel (`recentChannels` alimente le sous-ensemble « récentes » de `BrowseViewModel`) | moyen | S | À vérifier côté interface : visibilité du filtre. |
 | Masquer des catégories de chaînes (« bouquets ») | oui (réglage protégé par un code, Live seulement) | non | fort | M | Voir aussi `categories.md`. À stocker localement par source. |
@@ -273,6 +273,7 @@ Cette section décrit la **forme** des échanges, jamais les adresses, scripts, 
   l'utilisateur et doit être vérifiée sur une réponse réelle, sans la consigner dans le dépôt.
 - Une relecture indépendante par un second agent n'a pas pu être faite (il n'avait pas accès aux fichiers).
 - Aucun essai sur Xiaomi Box.
+
 
 
 
