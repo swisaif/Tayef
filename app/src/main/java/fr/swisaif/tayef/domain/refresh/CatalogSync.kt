@@ -62,6 +62,10 @@ data class SyncState(
      * section garde son dernier catalogue valide) et chaque écran propose son propre « Réessayer ».
      */
     val sectionFailures: Map<ContentType, SyncFailure> = emptyMap(),
+    /** Avancement de la passe en cours, par section (le serveur ne donne pas de taille : pas de faux pourcentage plus fin). */
+    val totalSections: Int = 0,
+    val doneSections: Int = 0,
+    val currentSection: ContentType? = null,
 )
 
 enum class RequestOutcome { STARTED, ATTACHED, SKIPPED }
@@ -162,6 +166,10 @@ class CatalogSync(
         return true
     }
 
+    private fun publish(token: Int, change: (SyncState) -> SyncState) {
+        synchronized(lock) { if (token == generation) _state.update(change) }
+    }
+
     private suspend fun run(initial: List<ContentType>, order: List<ContentType>, token: Int) {
         var finished = false
         try {
@@ -169,7 +177,9 @@ class CatalogSync(
             while (true) {
                 var failure: SyncFailure? = null
                 val forcedPass = synchronized(lock) { runningForced }
+                publish(token) { it.copy(totalSections = todo.size, doneSections = 0, currentSection = null) }
                 for (type in todo) {
+                    publish(token) { it.copy(currentSection = type) }
                     try {
                         if (!forcedPass && isFreshInStore(type, token)) continue
                         refresher.refresh(type)
@@ -191,7 +201,8 @@ class CatalogSync(
                             if (token == generation) _state.update { it.copy(sectionFailures = it.sectionFailures + (type to kind)) }
                         }
                     }
-                }
+                                                publish(token) { it.copy(doneSections = it.doneSections + 1) }
+                                            }
                 val again = synchronized(lock) {
                     if (token != generation) {
                         false
@@ -203,7 +214,7 @@ class CatalogSync(
                             true
                         } else {
                             running = false
-                            _state.update { it.copy(inProgress = false) }
+                            _state.update { it.copy(inProgress = false, currentSection = null) }
                             false
                         }
                     }

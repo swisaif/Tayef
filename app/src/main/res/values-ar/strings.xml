@@ -200,6 +200,10 @@
     <!-- Introduction de démarrage : traduction proposée, à faire relire (signature et nom propre compris). -->
     <string name="splash_credit">من إنشاء سيف سويلمي</string>
     <string name="splash_reload_in_progress">جارٍ إعادة تحميل الكتالوج…</string>
+    <string name="reload_progress_step">%1$s · المرحلة %2$d من %3$d</string>
+    <string name="reload_progress_percent">%1$d %%</string>
+    <string name="reload_items_loaded">%1$s عنصر تم استلامه</string>
+    <string name="reload_waiting_server">في انتظار رد الخادم…</string>
     <string name="splash_error_title">تعذّر التحميل</string>
     <string name="splash_error_body">مصدرك وبياناتك المحلية محفوظة.</string>
     <string name="splash_continue_local">المتابعة بالبيانات المحلية</string>
