@@ -45,7 +45,8 @@ class PeriodicRefreshTest {
         runCurrent()
         calls.clear()
         val periodic = PeriodicRefresh(sync, playing, canRefresh = { hasSource })
-        scope().launch { periodic.run() }
+        // backgroundScope : la boucle infinie est annulée à la fin du test (sinon runTest l'avancerait sans fin).
+        backgroundScope.launch { periodic.run() }
         return periodic
     }
 

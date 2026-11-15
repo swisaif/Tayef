@@ -82,13 +82,14 @@ class CatalogSyncTest {
         val refresher = FakeRefresher()
         val sync = newSync(refresher)
 
-        assertEquals(RequestOutcome.STARTED, sync.request(RefreshReason.COLD_START))
+        assertEquals(RequestOutcome.STARTED, sync.request(RefreshReason.USER_RETRY))
         assertEquals("avant même le démarrage de la coroutine", RequestOutcome.ATTACHED, sync.request(RefreshReason.FOREGROUND))
 
         runCurrent() // la section LIVE est en cours (suspendue dans delay)
         assertEquals(listOf(ContentType.LIVE), refresher.calls)
         assertEquals("en cours d'exécution", RequestOutcome.ATTACHED, sync.request(RefreshReason.FOREGROUND))
-        assertEquals("forcée pendant une forcée", RequestOutcome.ATTACHED, sync.request(RefreshReason.COLD_START))
+        assertEquals("forcée pendant une forcée", RequestOutcome.ATTACHED, sync.request(RefreshReason.FULL_RELOAD))
+        assertEquals("démarrage pendant une forcée", RequestOutcome.ATTACHED, sync.request(RefreshReason.COLD_START))
         assertEquals(RequestOutcome.ATTACHED, sync.request(RefreshReason.USER_RETRY))
 
         advanceUntilIdle()
@@ -696,7 +697,7 @@ class CatalogSyncTest {
         assertEquals(listOf(ContentType.SERIES, ContentType.LIVE, ContentType.MOVIE), refresher.calls)
 
         refresher.calls.clear()
-        sync.request(RefreshReason.COLD_START, priority = ContentType.MOVIE)
+        sync.request(RefreshReason.USER_RETRY, priority = ContentType.MOVIE)
         advanceUntilIdle()
         assertEquals(listOf(ContentType.MOVIE, ContentType.LIVE, ContentType.SERIES), refresher.calls)
     }
@@ -738,7 +739,7 @@ class CatalogSyncTest {
         val refresher = FakeRefresher()
         val sync = newSync(refresher)
 
-        assertEquals(RequestOutcome.STARTED, sync.request(RefreshReason.COLD_START, priority = ContentType.MOVIE))
+        assertEquals(RequestOutcome.STARTED, sync.request(RefreshReason.FULL_RELOAD, priority = ContentType.MOVIE))
         assertEquals(RequestOutcome.ATTACHED, sync.request(RefreshReason.USER_RETRY, priority = ContentType.SERIES))
         advanceUntilIdle()
 

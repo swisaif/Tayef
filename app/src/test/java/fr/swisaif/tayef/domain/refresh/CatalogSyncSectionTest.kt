@@ -96,7 +96,7 @@ class CatalogSyncSectionTest {
     fun `a retry while a refresh is running attaches to it, never a second download`() = runTest {
         val refresher = Refresher()
         val sync = newSync(refresher)
-        sync.request(RefreshReason.COLD_START)
+        sync.request(RefreshReason.FULL_RELOAD)
         runCurrent()
 
         assertEquals(RequestOutcome.ATTACHED, sync.request(RefreshReason.USER_RETRY, only = ContentType.MOVIE))
