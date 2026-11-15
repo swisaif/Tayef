@@ -141,5 +141,5 @@ private fun RowScope.KeyButton(key: TvKey, onClick: () -> Unit, onLongClick: (()
 }
 
 const val TV_KEYBOARD_TAG = "tv_keyboard"
-private val KeySize: Dp = 24.dp
+private val KeySize: Dp = 28.dp
 private val KeyGap: Dp = 5.dp

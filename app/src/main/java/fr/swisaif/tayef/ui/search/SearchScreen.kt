@@ -587,11 +587,11 @@ fun SearchContent(
                 Modifier
                     .align(androidx.compose.ui.Alignment.BottomCenter)
                     .padding(bottom = 24.dp)
-                    .width(480.dp)
+                    .width(552.dp)
                     .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
                     .background(AppColors.Night.copy(alpha = 0.82f))
                     .border(1.dp, AppColors.Outline, androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
-                    .padding(horizontal = 19.dp, vertical = 14.dp),
+                    .padding(horizontal = 22.dp, vertical = 16.dp),
             ) {
                 TvKeyboard(
                     text = query,
