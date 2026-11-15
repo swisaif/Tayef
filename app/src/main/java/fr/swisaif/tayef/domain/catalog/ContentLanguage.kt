@@ -81,6 +81,23 @@ object ContentLanguage {
         return null
     }
 
+    /**
+     * [title] sans ses étiquettes techniques de tête (langue, qualité, pays…, au plus [MAX_TAGS], mêmes règles que [of]) ;
+     * le titre tel quel s'il ne resterait rien (ticket #109 : comparer les versions d'une même œuvre).
+     */
+    fun withoutLeadingTags(title: String): String {
+        var rest = title
+        repeat(MAX_TAGS) {
+            val match = LEADING_TAG.find(rest) ?: return rest.trim()
+            val written = match.groupValues[1]
+            if (written != written.uppercase()) return rest.trim()
+            val after = rest.substring(match.range.last + 1)
+            if (after.isBlank()) return rest.trim()
+            rest = after
+        }
+        return rest.trim()
+    }
+
     /** Vrai quand le contenu doit rester visible avec les seules [MAIN] langues : langue principale ou inconnue. */
     fun isMainOrUnknown(language: String?): Boolean = language == null || language in MAIN
 }

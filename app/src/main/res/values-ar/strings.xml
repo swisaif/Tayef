@@ -355,6 +355,7 @@
     <string name="account_logout">تسجيل الخروج</string>
     <string name="live_badge">مباشر</string>
     <string name="detail_director">إخراج</string>
+    <string name="detail_versions">النسخ</string>
     <string name="detail_cast">بطولة</string>
     <string name="detail_play_movie">تشغيل الفيلم</string>
     <string name="detail_no_episodes">لا توجد حلقات متاحة لهذا المسلسل.</string>

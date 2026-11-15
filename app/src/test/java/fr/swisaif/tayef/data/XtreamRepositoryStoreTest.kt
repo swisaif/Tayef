@@ -63,9 +63,10 @@ class XtreamRepositoryStoreTest {
             writer.putCategories(listOf(Category("1", "Catégorie fictive")))
             writer.putItems(
                 listOf(
-                    CatalogItem("1", "DE - Titre fictif", null, type, categoryId = "1"),
-                    CatalogItem("2", "FR - Titre fictif", null, type, categoryId = "1"),
-                    CatalogItem("3", "Titre fictif", null, type, categoryId = "1"),
+                    // Titres distincts : ce test porte sur la langue, pas sur les versions d'une œuvre (#109).
+                    CatalogItem("1", "DE - Titre fictif un", null, type, categoryId = "1"),
+                    CatalogItem("2", "FR - Titre fictif deux", null, type, categoryId = "1"),
+                    CatalogItem("3", "Titre fictif trois", null, type, categoryId = "1"),
                 ),
             )
             writer.commit(NOW)

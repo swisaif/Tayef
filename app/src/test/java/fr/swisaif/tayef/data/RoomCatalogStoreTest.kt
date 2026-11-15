@@ -510,11 +510,12 @@ class RoomCatalogStoreTest {
 
     private val main = setOf("fr", "en", "ar")
 
+    // Titres distincts : ces tests portent sur la langue, pas sur les versions d'une œuvre (#109).
     private suspend fun writeVersions() = write(
         "a", ContentType.MOVIE,
-        movie("1", "DE - Avatar", added = 60L), movie("2", "IT - Avatar", added = 50L), movie("3", "FR - Avatar", added = 40L),
-        movie("4", "Avatar", added = 30L), movie("5", "KH - Saiko", category = "20", added = 20L),
-        movie("6", "ES | Avatar", category = "20", added = 10L),
+        movie("1", "DE - Titre un", added = 60L), movie("2", "IT - Titre deux", added = 50L), movie("3", "FR - Titre trois", added = 40L),
+        movie("4", "Titre quatre", added = 30L), movie("5", "KH - Saiko", category = "20", added = 20L),
+        movie("6", "ES | Titre six", category = "20", added = 10L),
     )
 
     @Test
@@ -538,8 +539,8 @@ class RoomCatalogStoreTest {
         assertEquals(mapOf<String?, Int>("10" to 2, "20" to 1), store.categoryCounts("a", ContentType.MOVIE, main))
         assertEquals(mapOf<String?, Int>("10" to 4, "20" to 2), store.categoryCounts("a", ContentType.MOVIE))
         assertEquals("3.png", store.categoryCovers("a", ContentType.MOVIE, listOf("10"), main)["10"]?.image)
-        assertEquals(listOf("3", "4"), found(CatalogQuery("a", ContentType.MOVIE, text = "avatar", languages = main)).sorted())
-        assertEquals(listOf("3", "4"), store.candidates("a", ContentType.MOVIE, "avat", 10, main).map { it.id }.sorted())
+        assertEquals(listOf("3", "4"), found(CatalogQuery("a", ContentType.MOVIE, text = "titre", languages = main)).sorted())
+        assertEquals(listOf("3", "4"), store.candidates("a", ContentType.MOVIE, "titr", 10, main).map { it.id }.sorted())
         assertEquals("aucune langue gardée : seulement les inconnues", listOf("4", "5"), found(CatalogQuery("a", ContentType.MOVIE, languages = emptySet())))
     }
 
@@ -549,5 +550,39 @@ class RoomCatalogStoreTest {
         write("a", ContentType.MOVIE, movie("1", "FR - Avatar"), at = 20L)
 
         assertEquals("fr", db.catalogDao().item("a", "MOVIE", "1")?.language)
+    }
+
+    // ------------------------------------------------------- Versions d'une œuvre (ticket #109)
+
+    @Test
+    fun `language versions of a film make one card, a main language one is shown, the others stay reachable`() = runBlocking<Unit> {
+        // Lot 1 : la version allemande arrive d'abord ; lot 2 : la version française la remplace comme carte.
+        val writer = store.beginSync("a", ContentType.MOVIE)
+        writer.putCategories(listOf(Category("10", "Catégorie 10"), Category("20", "Catégorie 20")))
+        writer.putItems(listOf(movie("1", "DE - Avatar", added = 50L), movie("2", "Avatar 2", added = 40L)))
+        writer.putItems(
+            listOf(
+                movie("3", "FR - Avatar", added = 30L), movie("4", "EN - Avatar", added = 20L),
+                movie("5", "FR - Avatar", category = "20", added = 10L),
+            ),
+        )
+        writer.commit(1_000L)
+
+        val cards = CatalogQuery("a", ContentType.MOVIE, collapseVariants = true)
+        assertEquals("une carte par œuvre et par catégorie, en langue principale", listOf("2", "3", "5"), found(cards))
+        assertEquals(3, store.queryCount(cards))
+        assertEquals(3, store.item("a", ContentType.MOVIE, "3")?.variantCount)
+        assertEquals(listOf("1", "3", "4"), store.variants("a", "3", ContentType.MOVIE).map { it.id })
+        assertEquals("sans autre version : vide", emptyList<String>(), store.variants("a", "2", ContentType.MOVIE).map { it.id })
+        assertEquals("une œuvre compte une fois", mapOf<String?, Int>("10" to 2, "20" to 1), store.categoryCounts("a", ContentType.MOVIE))
+        assertEquals("la recherche ne montre que la carte", listOf("2", "3", "5"), found(CatalogQuery("a", ContentType.MOVIE, text = "avatar", collapseVariants = true)).sorted())
+    }
+
+    @Test
+    fun `the next refresh keeps the same card`() = runBlocking<Unit> {
+        repeat(2) { write("a", ContentType.MOVIE, movie("1", "DE - Avatar"), movie("3", "FR - Avatar"), at = 1_000L + it) }
+
+        assertEquals(false, db.catalogDao().item("a", "MOVIE", "1")?.isPrimary)
+        assertEquals(true, db.catalogDao().item("a", "MOVIE", "3")?.isPrimary)
     }
 }

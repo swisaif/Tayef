@@ -15,6 +15,7 @@ import fr.swisaif.tayef.domain.catalog.ChannelVariants
 import fr.swisaif.tayef.domain.catalog.ContentLanguage
 import fr.swisaif.tayef.domain.catalog.CoverCandidate
 import fr.swisaif.tayef.domain.catalog.SearchTextNormalizer
+import fr.swisaif.tayef.domain.catalog.TitleVersions
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -108,8 +109,8 @@ class RoomCatalogStore(
         return dao.rawItems(sql).map { it.toItem() }
     }
 
-    override suspend fun variants(sourceId: String, id: String): List<CatalogItem> =
-        dao.variants(sourceId, id).map { it.toItem() }
+    override suspend fun variants(sourceId: String, id: String, type: ContentType): List<CatalogItem> =
+        dao.variants(sourceId, type.name, id).map { it.toItem() }
 
     override suspend fun item(sourceId: String, type: ContentType, id: String): CatalogItem? =
         dao.item(sourceId, type.name, id)?.toItem()
@@ -140,7 +141,8 @@ class RoomCatalogStore(
         }
     }
 
-    private class VariantGroup(val primaryId: String) {
+    /** Un groupe de variantes : la carte affichée ([primaryId], de rang [rank]) et le nombre d'entrées. */
+    private class VariantGroup(var primaryId: String, var rank: Int) {
         var count = 1
     }
 
@@ -156,7 +158,11 @@ class RoomCatalogStore(
         /** Identifiants déjà écrits par cette actualisation : un doublon de la source garde sa première occurrence. */
         private val seen = HashSet<String>()
 
-        /** LIVE : variantes d'une même chaîne (catégorie + clé de nom) ; la première rencontrée est l'entrée principale. */
+        /**
+         * Variantes d'une même chaîne (LIVE) ou versions d'une même œuvre (films, séries, ticket #109), par catégorie + clé de
+         * nom. La carte affichée est la première rencontrée ; pour les films et séries, une version en langue principale
+         * arrivée plus tard la remplace (une version masquée par la langue ne cache jamais une version affichable).
+         */
         private val variantGroups = HashMap<String, VariantGroup>()
 
         override var itemCount: Int = 0
@@ -177,17 +183,25 @@ class RoomCatalogStore(
             check(!closed) { "Actualisation déjà terminée." }
             val fresh = items.filter { seen.add(it.id) }
             if (fresh.isEmpty()) return
-            val rows = fresh.map { item ->
-                val variantKey = if (type == ContentType.LIVE) ChannelVariants.keyOf(item.title) else null
+            val demoted = HashSet<String>()
+            val built = fresh.map { item ->
+                val variantKey = if (type == ContentType.LIVE) ChannelVariants.keyOf(item.title) else TitleVersions.keyOf(item.title)
+                val rank = if (type == ContentType.LIVE) 0 else TitleVersions.rank(item.title)
                 var primary = true
                 if (variantKey != null) {
                     val groupKey = (item.categoryId ?: NO_CATEGORY) + '\u0000' + variantKey
                     val group = variantGroups[groupKey]
                     if (group == null) {
-                        variantGroups[groupKey] = VariantGroup(item.id)
+                        variantGroups[groupKey] = VariantGroup(item.id, rank)
                     } else {
                         group.count++
-                        primary = false
+                        if (rank < group.rank) {
+                            demoted += group.primaryId
+                            group.primaryId = item.id
+                            group.rank = rank
+                        } else {
+                            primary = false
+                        }
                     }
                 }
                 ItemEntity(
@@ -210,6 +224,8 @@ class RoomCatalogStore(
                     language = if (type == ContentType.LIVE) null else ContentLanguage.of(item.title),
                 )
             }
+            val rows = if (demoted.isEmpty()) built else built.map { if (it.id in demoted) it.copy(isPrimary = false) else it }
+            val earlier = demoted - rows.mapTo(HashSet()) { it.id }
             // Une transaction par lot : insertion des nouvelles lignes, puis mise à jour des seules lignes déjà présentes
             // **qui ont changé** (ticket #60). Chaque mise à jour réécrit aussi la ligne dans l'index plein texte : une
             // ligne identique n'est donc jamais réécrite (avant, tout le catalogue et son index l'étaient à chaque synchro).
@@ -221,6 +237,8 @@ class RoomCatalogStore(
                     val changed = chunk.filter { row -> stored[row.id]?.sameContentAs(row) != true }
                     if (changed.isNotEmpty()) dao.updateItems(changed)
                 }
+                // Cartes remplacées par une meilleure version arrivée dans ce lot, écrites par un lot précédent.
+                for (chunk in earlier.chunked(ID_CHUNK)) dao.setNotPrimary(sourceId, type.name, chunk)
             }
             itemCount += rows.size
         }

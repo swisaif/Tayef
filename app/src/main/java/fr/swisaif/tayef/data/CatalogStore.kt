@@ -49,7 +49,8 @@ sealed interface CategoryScope {
  *   être le début d'un mot du titre (plein texte indexé). Vide : aucun filtre de texte. Avec du texte, les titres égaux
  *   puis commençant par la requête passent d'abord, puis [order] départage (ordre déterministe).
  * @property ids restreint aux identifiants serveur donnés (favoris) ; `null` : pas de restriction.
- * @property collapseVariants LIVE : une seule entrée par chaîne (la variante principale), les autres restent accessibles.
+ * @property collapseVariants une seule entrée par chaîne (variante principale) ou par œuvre (version affichée, #109) ; les
+ *   autres restent accessibles (bouton « versions » du Direct, fiche des films et séries).
  * @property priorityCategoryIds catégories dont les éléments passent **avant** les autres (après la pertinence du texte,
  *   avant [order]) : « Tunisie / Maghreb » liste les chaînes tunisiennes d'abord. Vide : aucun passe-droit.
  */
@@ -144,8 +145,11 @@ interface CatalogStore {
         languages: Set<String>? = null,
     ): List<CatalogItem>
 
-    /** Variantes (LIVE) de la chaîne [id], elle comprise, dans l'ordre de la source. Vide si la chaîne est inconnue. */
-    suspend fun variants(sourceId: String, id: String): List<CatalogItem>
+    /**
+     * Variantes de la chaîne [id] (LIVE), ou versions du film / de la série [id] (ticket #109), elle comprise, dans l'ordre de
+     * la source. Vide si l'entrée est inconnue ou sans variante.
+     */
+    suspend fun variants(sourceId: String, id: String, type: ContentType = ContentType.LIVE): List<CatalogItem>
 
     suspend fun item(sourceId: String, type: ContentType, id: String): CatalogItem?
 

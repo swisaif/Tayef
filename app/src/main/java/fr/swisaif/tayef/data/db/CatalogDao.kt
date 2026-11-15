@@ -30,13 +30,17 @@ interface CatalogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCategories(categories: List<CategoryEntity>)
 
-    @Query("SELECT categoryId AS categoryId, COUNT(*) AS n FROM item WHERE sourceId = :sourceId AND type = :type GROUP BY categoryId")
+    /** Films et séries : une œuvre à plusieurs versions compte une fois (ticket #109) ; chaînes : toutes les entrées. */
+    @Query(
+        "SELECT categoryId AS categoryId, COUNT(*) AS n FROM item WHERE sourceId = :sourceId AND type = :type " +
+            "AND (type = 'LIVE' OR isPrimary = 1) GROUP BY categoryId",
+    )
     suspend fun countsByCategory(sourceId: String, type: String): List<CategoryCount>
 
     /** Comme [countsByCategory], en ne comptant que les [languages] et les éléments de langue inconnue (ticket #108). */
     @Query(
         "SELECT categoryId AS categoryId, COUNT(*) AS n FROM item WHERE sourceId = :sourceId AND type = :type " +
-            "AND (language IS NULL OR language IN (:languages)) GROUP BY categoryId",
+            "AND (type = 'LIVE' OR isPrimary = 1) AND (language IS NULL OR language IN (:languages)) GROUP BY categoryId",
     )
     suspend fun countsByCategoryIn(sourceId: String, type: String, languages: List<String>): List<CategoryCount>
 
@@ -104,16 +108,23 @@ interface CatalogDao {
     @Query("SELECT * FROM item WHERE sourceId = :sourceId AND type = :type AND id IN (:ids)")
     suspend fun itemsByIds(sourceId: String, type: String, ids: List<String>): List<ItemEntity>
 
-    /** Variantes (comprise la chaîne elle-même) d'une chaîne LIVE : même catégorie et même clé de variante. */
+    /**
+     * Variantes (comprise l'entrée elle-même) d'une chaîne LIVE, ou versions d'un film / d'une série (ticket #109) : même
+     * catégorie et même clé de variante.
+     */
     @Query(
         """
         SELECT v.* FROM item p JOIN item v
           ON v.sourceId = p.sourceId AND v.type = p.type AND v.categoryId IS p.categoryId AND v.variantKey = p.variantKey
-        WHERE p.sourceId = :sourceId AND p.type = 'LIVE' AND p.id = :id AND p.variantKey IS NOT NULL
+        WHERE p.sourceId = :sourceId AND p.type = :type AND p.id = :id AND p.variantKey IS NOT NULL
         ORDER BY v.position ASC, v.id ASC
         """,
     )
-    suspend fun variants(sourceId: String, id: String): List<ItemEntity>
+    suspend fun variants(sourceId: String, type: String, id: String): List<ItemEntity>
+
+    /** Une meilleure version est arrivée plus tard dans la source (ticket #109) : ces entrées ne sont plus la carte. */
+    @Query("UPDATE item SET isPrimary = 0 WHERE sourceId = :sourceId AND type = :type AND id IN (:ids)")
+    suspend fun setNotPrimary(sourceId: String, type: String, ids: List<String>)
 
     // ----------------------------------------------------------------- Pages
 

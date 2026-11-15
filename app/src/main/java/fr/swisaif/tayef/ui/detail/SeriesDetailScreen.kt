@@ -49,6 +49,7 @@ import androidx.tv.material3.TabRow
 import androidx.tv.material3.Text
 import fr.swisaif.tayef.R
 import fr.swisaif.tayef.data.AppContainer
+import fr.swisaif.tayef.data.CatalogItem
 import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.data.Episode
 import fr.swisaif.tayef.data.FavoriteItem
@@ -131,8 +132,16 @@ class SeriesDetailViewModel(
     private fun isIn(keys: Set<FavoriteKey>): Boolean =
         repository.sourceId?.let { FavoriteKey(it, ContentType.SERIES, route.id) in keys } == true
 
+    private val _versions = MutableStateFlow<List<VersionChoice>>(emptyList())
+
+    /** Versions de la même série dans les langues affichées (ticket #109), lues dans la base locale. */
+    val versions: StateFlow<List<VersionChoice>> = _versions.asStateFlow()
+
     init {
         load()
+        viewModelScope.launch {
+            _versions.value = attempt { repository.titleVersions(ContentType.SERIES, route.id) }.getOrDefault(emptyList()).map(VersionChoice::of)
+        }
     }
 
     fun load() {
@@ -225,7 +234,7 @@ class SeriesDetailViewModel(
 private data class ResumeRequest(val index: Int, val title: String, val positionMs: Long)
 
 @Composable
-fun SeriesDetailScreen(container: AppContainer, route: SeriesRoute, onPlay: PlayAction) {
+fun SeriesDetailScreen(container: AppContainer, route: SeriesRoute, onPlay: PlayAction, onOpenVersion: (CatalogItem) -> Unit = {}) {
     val vm: SeriesDetailViewModel = viewModel {
         SeriesDetailViewModel(
             container.repository, container.favoriteKeys, container.library, container.progress, container.appScope, container.clock, route,
@@ -234,6 +243,7 @@ fun SeriesDetailScreen(container: AppContainer, route: SeriesRoute, onPlay: Play
     val state by vm.state.collectAsStateWithLifecycle()
     val selectedSeason by vm.season.collectAsStateWithLifecycle()
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
+    val versions by vm.versions.collectAsStateWithLifecycle()
     val records by container.progressByKey.collectAsStateWithLifecycle()
     val policy by container.watchedPolicy.collectAsStateWithLifecycle()
     var resumeRequest by remember { mutableStateOf<ResumeRequest?>(null) }
@@ -293,6 +303,8 @@ fun SeriesDetailScreen(container: AppContainer, route: SeriesRoute, onPlay: Play
         onResumeSeries = { episode -> play(episode, ResumePolicy.autoNextStartMs(recordOf(episode), policy)) },
         onFavorite = vm::toggleFavorite,
         onRetry = vm::load,
+        versions = versions,
+        onOpenVersion = onOpenVersion,
     )
 
     resumeRequest?.let { request ->
@@ -338,6 +350,8 @@ internal fun SeriesContent(
     onResumeSeries: (Episode) -> Unit,
     onFavorite: () -> Unit,
     onRetry: () -> Unit,
+    versions: List<VersionChoice> = emptyList(),
+    onOpenVersion: (CatalogItem) -> Unit = {},
 ) {
     val seasons = series.seasons.keys.toList()
     val episodes = series.seasons[season].orEmpty()
@@ -392,6 +406,7 @@ internal fun SeriesContent(
                     }
                 }
                 FavoriteButton(isFavorite = isFavorite, onClick = onFavorite, modifier = Modifier.focusRequester(favoriteFocus))
+                VersionsRow(versions, currentId = series.id, onOpen = onOpenVersion)
             }
 
             Column(Modifier.weight(1f).fillMaxHeight()) {

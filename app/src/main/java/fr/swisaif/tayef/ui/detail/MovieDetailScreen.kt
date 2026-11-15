@@ -37,6 +37,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import fr.swisaif.tayef.R
 import fr.swisaif.tayef.data.AppContainer
+import fr.swisaif.tayef.data.CatalogItem
 import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.data.FavoriteItem
 import fr.swisaif.tayef.data.FavoriteKey
@@ -122,8 +123,16 @@ class MovieDetailViewModel(
         extension = route.extension,
     )
 
+    private val _versions = MutableStateFlow<List<VersionChoice>>(emptyList())
+
+    /** Versions du même film dans les langues affichées (ticket #109), lues dans la base locale ; vide s'il n'y en a qu'une. */
+    val versions: StateFlow<List<VersionChoice>> = _versions.asStateFlow()
+
     init {
         viewModelScope.launch { load() }
+        viewModelScope.launch {
+            _versions.value = attempt { repository.titleVersions(ContentType.MOVIE, route.id) }.getOrDefault(emptyList()).map(VersionChoice::of)
+        }
     }
 
     /** Charge la fiche détaillée ; un échec garde ce que l'on sait déjà (de quoi lancer le film et le mettre en favori). */
@@ -169,12 +178,13 @@ class MovieDetailViewModel(
 }
 
 @Composable
-fun MovieDetailScreen(container: AppContainer, route: MovieRoute, onPlay: PlayAction) {
+fun MovieDetailScreen(container: AppContainer, route: MovieRoute, onPlay: PlayAction, onOpenVersion: (CatalogItem) -> Unit = {}) {
     val vm: MovieDetailViewModel = viewModel { MovieDetailViewModel(container.repository, container.favoriteKeys, container.library, route) }
     val movie by vm.movie.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
     val detailFailed by vm.detailFailed.collectAsStateWithLifecycle()
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
+    val versions by vm.versions.collectAsStateWithLifecycle()
     val progress by container.progressByKey.collectAsStateWithLifecycle()
     val policy by container.watchedPolicy.collectAsStateWithLifecycle()
     val record = container.repository.sourceId?.let { progress[ProgressKey(it, ProgressType.MOVIE, route.id)] }
@@ -188,6 +198,8 @@ fun MovieDetailScreen(container: AppContainer, route: MovieRoute, onPlay: PlayAc
         detailFailed = detailFailed,
         onPlay = { startMs -> onPlay(listOf(vm.playItem(movie)), 0, false, startMs) },
         onToggleFavorite = vm::toggleFavorite,
+        versions = versions,
+        onOpenVersion = onOpenVersion,
     )
 }
 
@@ -206,6 +218,8 @@ fun MovieDetailContent(
     detailFailed: Boolean,
     onPlay: (startMs: Long) -> Unit,
     onToggleFavorite: () -> Unit,
+    versions: List<VersionChoice> = emptyList(),
+    onOpenVersion: (CatalogItem) -> Unit = {},
 ) {
     val playFocus = remember { FocusRequester() }
     val favoriteFocus = remember { FocusRequester() }
@@ -292,6 +306,7 @@ fun MovieDetailContent(
                     }
                     FavoriteButton(isFavorite = isFavorite, onClick = onToggleFavorite, modifier = Modifier.focusRequester(favoriteFocus))
                 }
+                VersionsRow(versions, currentId = m.id, onOpen = onOpenVersion)
             }
         }
     }

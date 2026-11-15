@@ -14,6 +14,7 @@ import fr.swisaif.tayef.domain.catalog.ContentLanguage
 import fr.swisaif.tayef.domain.catalog.CoverCandidate
 import fr.swisaif.tayef.domain.catalog.MovieRating
 import fr.swisaif.tayef.domain.catalog.SearchTextNormalizer
+import fr.swisaif.tayef.domain.catalog.TitleVersions
 
 /**
  * [CatalogStore] en mémoire pour les tests : mêmes règles que l'implémentation Room (génération par actualisation,
@@ -51,7 +52,7 @@ class InMemoryCatalogStore : CatalogStore {
         synchronized(lock) { categoryLists[sourceId to type].orEmpty() }
 
     override suspend fun categoryCounts(sourceId: String, type: ContentType, languages: Set<String>?): Map<String?, Int> = synchronized(lock) {
-        rowsOf(sourceId, type).filter { it.keeps(languages) }.groupingBy { it.item.categoryId }.eachCount()
+        rowsOf(sourceId, type).filter { (type == ContentType.LIVE || it.primary) && it.keeps(languages) }.groupingBy { it.item.categoryId }.eachCount()
     }
 
     override suspend fun categoryCovers(
@@ -122,10 +123,10 @@ class InMemoryCatalogStore : CatalogStore {
             .map { it.item }
     }
 
-    override suspend fun variants(sourceId: String, id: String): List<CatalogItem> = synchronized(lock) {
-        val me = rows[Triple(sourceId, ContentType.LIVE, id)] ?: return@synchronized emptyList()
+    override suspend fun variants(sourceId: String, id: String, type: ContentType): List<CatalogItem> = synchronized(lock) {
+        val me = rows[Triple(sourceId, type, id)] ?: return@synchronized emptyList()
         val key = me.variantKey ?: return@synchronized emptyList()
-        rowsOf(sourceId, ContentType.LIVE)
+        rowsOf(sourceId, type)
             .filter { it.item.categoryId == me.item.categoryId && it.variantKey == key }
             .sortedWith(compareBy<Row> { it.position }.thenBy { it.item.id })
             .map { it.item.copy(variantCount = me.item.variantCount) }
@@ -201,7 +202,10 @@ class InMemoryCatalogStore : CatalogStore {
         private var position = 0
         private var closed = false
         private val seen = HashSet<String>()
-        private val groups = HashMap<String, Pair<String, Int>>()
+        /** Comme `RoomCatalogStore` : carte affichée, son rang (langue principale d'abord, #109), nombre d'entrées. */
+        private inner class Group(var primaryId: String, var rank: Int, var count: Int = 1)
+
+        private val groups = HashMap<String, Group>()
 
         override var itemCount: Int = 0
             private set
@@ -215,14 +219,24 @@ class InMemoryCatalogStore : CatalogStore {
             check(!closed)
             val fresh = items.filter { seen.add(it.id) }
             fresh.forEach { item ->
-                val key = if (type == ContentType.LIVE) ChannelVariants.keyOf(item.title) else null
+                val key = if (type == ContentType.LIVE) ChannelVariants.keyOf(item.title) else TitleVersions.keyOf(item.title)
+                val rank = if (type == ContentType.LIVE) 0 else TitleVersions.rank(item.title)
                 var primary = true
                 if (key != null) {
                     val groupKey = (item.categoryId ?: "\u0001") + '\u0000' + key
                     val existing = groups[groupKey]
-                    if (existing == null) groups[groupKey] = item.id to 1 else {
-                        groups[groupKey] = existing.first to existing.second + 1
-                        primary = false
+                    if (existing == null) {
+                        groups[groupKey] = Group(item.id, rank)
+                    } else {
+                        existing.count++
+                        if (rank < existing.rank) {
+                            val old = Triple(sourceId, type, existing.primaryId)
+                            rows[old]?.let { r -> rows[old] = Row(r.item, r.norm, r.position, r.generation, r.variantKey, primary = false) }
+                            existing.primaryId = item.id
+                            existing.rank = rank
+                        } else {
+                            primary = false
+                        }
                     }
                 }
                 rows[Triple(sourceId, type, item.id)] =
@@ -236,9 +250,9 @@ class InMemoryCatalogStore : CatalogStore {
             check(!closed)
             closed = true
             rows.entries.removeAll { (key, row) -> key.first == sourceId && key.second == type && row.generation < generation }
-            groups.values.filter { it.second > 1 }.forEach { (primaryId, count) ->
-                val key = Triple(sourceId, type, primaryId)
-                rows[key]?.let { row -> rows[key] = Row(row.item.copy(variantCount = count), row.norm, row.position, row.generation, row.variantKey, row.primary) }
+            groups.values.filter { it.count > 1 }.forEach { group ->
+                val key = Triple(sourceId, type, group.primaryId)
+                rows[key]?.let { row -> rows[key] = Row(row.item.copy(variantCount = group.count), row.norm, row.position, row.generation, row.variantKey, row.primary) }
             }
             metas[sourceId to type] = CatalogMeta(fetchedAtMs, rowsOf(sourceId, type).size)
             Unit
