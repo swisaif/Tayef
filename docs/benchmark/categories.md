@@ -28,7 +28,7 @@ Il n'y a donc que deux niveaux avant les contenus : univers → catégorie. Aucu
 | Année | non vu | — |
 | Qualité | non vu | — |
 | Saison | non vu au niveau catalogue ; les saisons n'existent que dans la fiche d'une série | Numérique croissant dans la fiche |
-| Masquage par l'utilisateur | oui, pour le Direct seulement (page « bouquets » dans les réglages, derrière un code) | Les catégories masquées disparaissent de la grille |
+| Masquage et verrouillage | masquage par l'utilisateur pour le Direct seulement (page « bouquets » des réglages, derrière un code) ; en plus, une catégorie précise du direct, fixée dans l'application, ne s'ouvre qu'après saisie du code | Les catégories masquées disparaissent de la grille |
 | Retouche locale de la liste reçue | oui : une entrée est ajoutée côté Films et la dernière est retirée côté Séries (à confirmer, but non établi) | — |
 
 ### 1.3 Règle générique de rattachement d'une catégorie à un groupe
@@ -96,8 +96,13 @@ Règle générique de rattachement chez Tayef (`NameMatcher`) :
 2. Filtres de langue et de plateforme pour les films (réemploi des règles existantes).
 3. Option « ordre du serveur » dans le panneau de filtres.
 
-## Non vérifié
+## Non vérifié et limites de l'analyse
 
-- Le comportement réel de la référence n'a pas été exécuté ; tout vient du code décompilé et des ressources.
+- Le comportement réel de la référence n'a pas été exécuté ; tout vient du code décompilé (incomplet) et des ressources.
+- Les mises en page et images de la référence n'ont pas été examinées ; l'interface d'accès au serveur n'a volontairement pas
+  été lue.
 - Les retouches locales de listes (ajout, retrait) sont décrites telles que lues, sans certitude sur leur but.
+- Aucun essai sur Xiaomi Box.
+
+
 
