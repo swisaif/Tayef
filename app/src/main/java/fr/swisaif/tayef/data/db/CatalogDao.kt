@@ -93,8 +93,9 @@ interface CatalogDao {
     @Query("SELECT MAX(generation) FROM item WHERE sourceId = :sourceId AND type = :type")
     suspend fun maxGeneration(sourceId: String, type: String): Long?
 
-    @Query("UPDATE item SET variantCount = :count WHERE sourceId = :sourceId AND type = :type AND id = :id")
-    suspend fun setVariantCount(sourceId: String, type: String, id: String, count: Int)
+    /** Recompte les variantes d'une section en une requête : voir [CatalogSql.RECOUNT_VARIANTS]. */
+    @Query(CatalogSql.RECOUNT_VARIANTS)
+    suspend fun recountVariants(sourceId: String, type: String)
 
     @Query("SELECT COUNT(*) FROM item WHERE sourceId = :sourceId AND type = :type")
     suspend fun countAll(sourceId: String, type: String): Int

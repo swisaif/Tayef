@@ -230,4 +230,122 @@ class TayefMigrationTest {
         db.execSQL("UPDATE item SET normTitle = 'arrakis' WHERE id = '1'")
         assertEquals("déclencheurs de mise à jour recréés", listOf("1"), match("arrakis*"))
     }
+
+    // ------------------------------------------------------------------ 4 → 5 (performance)
+
+    private fun createV4(name: String) {
+        helper.createDatabase(name, 4).apply {
+            fun row(id: String, title: String) = execSQL(
+                "INSERT INTO item (sourceId, type, id, categoryId, title, normTitle, image, rating, extension, num, addedAt, position, generation) " +
+                    "VALUES ('src', 'MOVIE', '$id', '10', '$title', '${title.lowercase()}', NULL, NULL, 'mp4', NULL, NULL, $id, 1)",
+            )
+            row("1", "Dune")
+            row("2", "Arrival")
+            execSQL("INSERT INTO item_fts(docid, normTitle) SELECT rowid, normTitle FROM item")
+            close()
+        }
+    }
+
+    private fun updateTriggerSql(db: androidx.sqlite.db.SupportSQLiteDatabase): List<String> =
+        db.query("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE '%_UPDATE' ORDER BY name")
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+
+    @Test
+    fun `4 to 5 limits the full text update triggers to real title changes and keeps the index consistent`() {
+        createV4("mig-45")
+        val db = helper.runMigrationsAndValidate("mig-45", 5, true, *TayefMigrations.ALL)
+
+        val triggers = updateTriggerSql(db)
+        assertEquals("un déclencheur avant et un après la mise à jour", 2, triggers.size)
+        assertTrue("limités au titre normalisé", triggers.all { it.contains("WHEN OLD.`normTitle` IS NOT NEW.`normTitle`") })
+
+        fun match(term: String): List<String> = db.query("SELECT item.id FROM item JOIN item_fts ON item_fts.docid = item.rowid WHERE item_fts MATCH '$term' ORDER BY item.id")
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+
+        // Une actualisation met à jour la position, le nombre de variantes, la génération… sans toucher au titre.
+        db.execSQL("UPDATE item SET position = 9, variantCount = 3, isPrimary = 0, generation = 2 WHERE id = '1'")
+        assertEquals("index intact, sans doublon", listOf("1"), match("dune*"))
+        db.execSQL("INSERT INTO item_fts(item_fts) VALUES('integrity-check')") // lève si l'index diffère de la table
+
+        // Un vrai changement de titre est toujours réindexé ; l'ancien texte n'est plus trouvé.
+        db.execSQL("UPDATE item SET normTitle = 'arrakis', title = 'Arrakis' WHERE id = '1'")
+        assertEquals(listOf("1"), match("arrakis*"))
+        assertTrue(match("dune*").isEmpty())
+        db.execSQL("INSERT INTO item_fts(item_fts) VALUES('integrity-check')")
+
+        // Insertions et suppressions restent indexées.
+        db.execSQL(
+            "INSERT INTO item (sourceId, type, id, categoryId, title, normTitle, image, rating, extension, num, addedAt, position, generation) " +
+                "VALUES ('src', 'MOVIE', '3', '10', 'Dune 2', 'dune 2', NULL, NULL, 'mp4', NULL, NULL, 3, 2)",
+        )
+        db.execSQL("DELETE FROM item WHERE id = '2'")
+        assertEquals(listOf("3"), match("dune*"))
+        assertTrue(match("arrival*").isEmpty())
+        db.execSQL("INSERT INTO item_fts(item_fts) VALUES('integrity-check')")
+    }
+
+    /** Empreinte du stockage de l'index plein texte FTS4 : répertoire de segments, segments (taille) et tailles de documents. */
+    private fun ftsFingerprint(db: androidx.sqlite.db.SupportSQLiteDatabase): String =
+        db.query(
+            "SELECT (SELECT COUNT(*) FROM item_fts_segdir) || '/' || (SELECT COUNT(*) FROM item_fts_segments) || '/' || " +
+                "(SELECT COALESCE(SUM(LENGTH(block)), 0) FROM item_fts_segments) || '/' || (SELECT COUNT(*) FROM item_fts_docsize) || '/' || " +
+                "(SELECT COALESCE(SUM(LENGTH(size)), 0) FROM item_fts_docsize) || '/' || (SELECT COALESCE(SUM(LENGTH(root)), 0) FROM item_fts_segdir)",
+        ).use { c ->
+            c.moveToFirst()
+            c.getString(0)
+        }
+
+    /**
+     * Preuve **déterministe** (sans chronomètre) du gain de la migration : une actualisation met à jour la position, le
+     * nombre de variantes, la génération… de la plupart des lignes sans toucher au titre ; ces `UPDATE` n'écrivent plus rien
+     * dans l'index plein texte. Témoin : avec les déclencheurs par défaut de Room, la même mise à jour réécrit l'index.
+     */
+    @Test
+    fun `an update that leaves the title alone writes nothing to the full text index, unlike Room's default triggers`() {
+        createV4("mig-45-writes")
+        val db = helper.runMigrationsAndValidate("mig-45-writes", 5, true, *TayefMigrations.ALL)
+
+        val before = ftsFingerprint(db)
+        db.execSQL("UPDATE item SET position = position + 5, variantCount = 3, isPrimary = 0, generation = 2")
+        assertEquals("aucune écriture dans l'index plein texte", before, ftsFingerprint(db))
+
+        // Témoin : les déclencheurs de mise à jour que Room génère (sans condition sur le titre).
+        db.execSQL("DROP TRIGGER room_fts_content_sync_item_fts_BEFORE_UPDATE")
+        db.execSQL("DROP TRIGGER room_fts_content_sync_item_fts_AFTER_UPDATE")
+        db.execSQL(
+            "CREATE TRIGGER room_fts_content_sync_item_fts_BEFORE_UPDATE BEFORE UPDATE ON `item` " +
+                "BEGIN DELETE FROM `item_fts` WHERE `docid`=OLD.`rowid`; END",
+        )
+        db.execSQL(
+            "CREATE TRIGGER room_fts_content_sync_item_fts_AFTER_UPDATE AFTER UPDATE ON `item` " +
+                "BEGIN INSERT INTO `item_fts`(`docid`, `normTitle`) VALUES (NEW.`rowid`, NEW.`normTitle`); END",
+        )
+        db.execSQL("UPDATE item SET position = position + 5, generation = 3")
+        assertTrue("avec les déclencheurs par défaut, l'index est réécrit", before != ftsFingerprint(db))
+    }
+
+    @Test
+    fun `4 to 5 migration is idempotent on a database that already has the narrowed triggers`() {
+        createV4("mig-45-twice")
+        val db = helper.runMigrationsAndValidate("mig-45-twice", 5, true, *TayefMigrations.ALL)
+
+        TayefMigrations.narrowFtsUpdateTriggers(db)
+
+        assertEquals(2, updateTriggerSql(db).size)
+    }
+
+    @Test
+    fun `a new database opened by the application gets the narrowed triggers`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        context.deleteDatabase(TayefDatabase.FILE_NAME)
+        val db = TayefDatabase.open(context)
+        try {
+            val triggers = updateTriggerSql(db.openHelper.writableDatabase)
+            assertEquals(2, triggers.size)
+            assertTrue(triggers.all { it.contains("WHEN OLD.`normTitle` IS NOT NEW.`normTitle`") })
+        } finally {
+            db.close()
+            context.deleteDatabase(TayefDatabase.FILE_NAME)
+        }
+    }
 }

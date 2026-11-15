@@ -141,10 +141,8 @@ class RoomCatalogStore(
         }
     }
 
-    /** Un groupe de variantes : la carte affichée ([primaryId], de rang [rank]) et le nombre d'entrées. */
-    private class VariantGroup(var primaryId: String, var rank: Int) {
-        var count = 1
-    }
+    /** Un groupe de variantes : la carte affichée ([primaryId], de rang [rank]). Le nombre d'entrées est compté en base à la validation. */
+    private class VariantGroup(var primaryId: String, var rank: Int)
 
     private inner class RoomSectionWriter(
         private val sourceId: String,
@@ -194,7 +192,6 @@ class RoomCatalogStore(
                     if (group == null) {
                         variantGroups[groupKey] = VariantGroup(item.id, rank)
                     } else {
-                        group.count++
                         if (rank < group.rank) {
                             demoted += group.primaryId
                             group.primaryId = item.id
@@ -248,7 +245,7 @@ class RoomCatalogStore(
             closed = true
             db.withTransaction {
                 deleteNotSeen()
-                variantGroups.values.filter { it.count > 1 }.forEach { dao.setVariantCount(sourceId, type.name, it.primaryId, it.count) }
+                dao.recountVariants(sourceId, type.name)
                 val kept = dao.countAll(sourceId, type.name)
                 dao.putSyncState(SyncStateEntity(sourceId, type.name, generation, fetchedAtMs, kept))
             }
@@ -289,8 +286,14 @@ class RoomCatalogStore(
         }
     }
 
-    /** Même contenu, quelle que soit l'actualisation qui l'a écrit : une ligne identique n'est jamais réécrite (#60). */
-    private fun ItemEntity.sameContentAs(other: ItemEntity): Boolean = copy(generation = other.generation) == other
+    /**
+     * Même contenu, quelle que soit l'actualisation qui l'a écrit : une ligne identique n'est jamais réécrite (#60).
+     * `variantCount` est ignoré : il est recalculé en base à la validation ([CatalogDao.recountVariants]), la ligne neuve
+     * porte donc toujours la valeur par défaut. Le comparer rendait « modifiée » toute entrée principale d'un groupe de
+     * variantes, qui était réécrite (et réindexée) à chaque actualisation.
+     */
+    private fun ItemEntity.sameContentAs(other: ItemEntity): Boolean =
+        copy(generation = other.generation, variantCount = other.variantCount) == other
 
     private fun ItemEntity.toItem() = CatalogItem(
         id = id,

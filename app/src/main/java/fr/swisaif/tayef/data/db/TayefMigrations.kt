@@ -138,7 +138,43 @@ object TayefMigrations {
         }
     }
 
+    /**
+     * 4 → 5 (performance) : les déclencheurs de mise à jour de l'index plein texte ne réécrivent plus une ligne dont le
+     * **titre normalisé n'a pas changé** (voir [narrowFtsUpdateTriggers]). Aucune table ni colonne ne change : le schéma
+     * exporté `5.json` est celui de `4.json`.
+     */
+    val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            narrowFtsUpdateTriggers(db)
+        }
+    }
+
+    /**
+     * Remplace les déclencheurs de mise à jour que Room génère pour l'index plein texte (`item_fts`, contenu externe) par
+     * les mêmes, limités à `WHEN OLD.normTitle IS NOT NEW.normTitle`. Ceux de Room réécrivent la ligne dans l'index à
+     * **chaque** `UPDATE` de `item`, même si seul `variantCount`, `isPrimary`, `position` ou la note change : or une
+     * actualisation met à jour ces colonnes pour une grande partie du catalogue (une chaîne ajoutée en tête de liste décale
+     * la position de toutes les suivantes). Mesuré sur un catalogue synthétique : voir `CatalogPerfProbe2Test`.
+     *
+     * Les déclencheurs d'insertion et de suppression ne changent pas. Room ne vérifie pas les déclencheurs à l'ouverture
+     * (seulement tables, colonnes et index) : appelée aussi à la création d'une base neuve ([TayefDatabase.open]).
+     */
+    fun narrowFtsUpdateTriggers(db: SupportSQLiteDatabase) {
+        db.execSQL("DROP TRIGGER IF EXISTS room_fts_content_sync_item_fts_BEFORE_UPDATE")
+        db.execSQL("DROP TRIGGER IF EXISTS room_fts_content_sync_item_fts_AFTER_UPDATE")
+        db.execSQL(
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_item_fts_BEFORE_UPDATE BEFORE UPDATE ON `item` " +
+                "WHEN OLD.`normTitle` IS NOT NEW.`normTitle` " +
+                "BEGIN DELETE FROM `item_fts` WHERE `docid`=OLD.`rowid`; END",
+        )
+        db.execSQL(
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_item_fts_AFTER_UPDATE AFTER UPDATE ON `item` " +
+                "WHEN OLD.`normTitle` IS NOT NEW.`normTitle` " +
+                "BEGIN INSERT INTO `item_fts`(`docid`, `normTitle`) VALUES (NEW.`rowid`, NEW.`normTitle`); END",
+        )
+    }
+
     /** Toutes les migrations, dans l'ordre ; aucune migration destructive de repli n'est configurée. */
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 }
 

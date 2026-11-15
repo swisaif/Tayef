@@ -585,4 +585,64 @@ class RoomCatalogStoreTest {
         assertEquals(false, db.catalogDao().item("a", "MOVIE", "1")?.isPrimary)
         assertEquals(true, db.catalogDao().item("a", "MOVIE", "3")?.isPrimary)
     }
+
+    // ------------------------------------------------- Performance : écritures et plans de requête
+
+    private fun channel(id: String, name: String, category: String = "1") =
+        CatalogItem(id, name, null, ContentType.LIVE, categoryId = category, num = id)
+
+    /**
+     * Le nombre de variantes est recalculé à la validation et ne compte pas comme un changement : une entrée principale
+     * dont le groupe n'a pas bougé n'est pas réécrite (et son titre n'est pas réindexé) à chaque actualisation.
+     */
+    @Test
+    fun `a refresh of unchanged channels with variants rewrites no row`() = runBlocking<Unit> {
+        val channels = arrayOf(channel("1", "TF1"), channel("2", "TF1 HD"), channel("3", "TF1 FHD"), channel("4", "Arte"))
+        write("a", ContentType.LIVE, *channels, at = 10L)
+        write("a", ContentType.LIVE, *channels, at = 20L)
+
+        assertEquals(
+            "aucune ligne réécrite : la génération reste celle de la première écriture",
+            listOf(1L, 1L, 1L, 1L),
+            channels.map { db.catalogDao().item("a", "LIVE", it.id)!!.generation },
+        )
+        assertEquals("le nombre de variantes est conservé", 3, store.item("a", ContentType.LIVE, "1")!!.variantCount)
+        assertEquals(CatalogMeta(20L, 4), store.meta("a", ContentType.LIVE))
+    }
+
+    @Test
+    fun `the variant count follows the channels the source still lists`() = runBlocking<Unit> {
+        write("a", ContentType.LIVE, channel("1", "TF1"), channel("2", "TF1 HD"), channel("3", "TF1 FHD"), channel("9", "Arte"), at = 10L)
+        assertEquals(3, store.item("a", ContentType.LIVE, "1")!!.variantCount)
+
+        write("a", ContentType.LIVE, channel("1", "TF1"), channel("2", "TF1 HD"), channel("9", "Arte"), at = 20L)
+        assertEquals("une variante retirée de la source", 2, store.item("a", ContentType.LIVE, "1")!!.variantCount)
+
+        write("a", ContentType.LIVE, channel("1", "TF1"), channel("9", "Arte"), at = 30L)
+        assertEquals("plus aucune variante", 1, store.item("a", ContentType.LIVE, "1")!!.variantCount)
+        assertEquals(1, store.item("a", ContentType.LIVE, "9")!!.variantCount)
+
+        // Une variante qui revient : le nombre remonte, sur la même entrée principale.
+        write("a", ContentType.LIVE, channel("1", "TF1"), channel("5", "TF1 4K"), channel("9", "Arte"), at = 40L)
+        assertEquals(2, store.item("a", ContentType.LIVE, "1")!!.variantCount)
+        assertEquals(listOf("1", "5"), store.variants("a", "1").map { it.id })
+    }
+
+    @Test
+    fun `fuzzy candidates and scoped searches still return the same results as before`() = runBlocking<Unit> {
+        write(
+            "a", ContentType.MOVIE,
+            movie("1", "Avatar", category = "10", added = 100L), movie("2", "Avatar la voie de l'eau", category = "20", added = 300L),
+            movie("3", "Avalon", category = "10", added = 200L), movie("4", "Autre", category = "10", added = 400L),
+        )
+
+        assertEquals("candidats : début de mot, du plus récent au plus ancien", listOf("2", "3", "1"), store.candidates("a", ContentType.MOVIE, "av", 10).map { it.id })
+        assertEquals(listOf("2", "3"), store.candidates("a", ContentType.MOVIE, "av", 2).map { it.id })
+        assertEquals(
+            "recherche dans un groupe : seulement ses catégories",
+            listOf("3", "1"),
+            found(CatalogQuery("a", ContentType.MOVIE, categories = CategoryScope.Only(setOf("10")), text = "av")),
+        )
+        assertEquals(2, store.queryCount(CatalogQuery("a", ContentType.MOVIE, categories = CategoryScope.Only(setOf("10")), text = "av")))
+    }
 }
