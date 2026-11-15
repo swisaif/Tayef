@@ -32,6 +32,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import fr.swisaif.tayef.R
+import fr.swisaif.tayef.data.SectionDiagnostics
 import fr.swisaif.tayef.ui.common.PinDialog
 import fr.swisaif.tayef.data.PinCheck
 import kotlinx.coroutines.flow.flowOf
@@ -132,6 +133,10 @@ class AccountViewModel(private val container: AppContainer) : ViewModel() {
         val sourceId = container.repository.sourceId ?: return
         viewModelScope.launch { container.hiddenCategories.showAll(sourceId, type) }
     }
+
+    /** Diagnostic de synchronisation (ticket #123) : dernière synchro de chaque section, dernier compactage. */
+    val syncDiagnostics: StateFlow<Map<ContentType, SectionDiagnostics>> = container.syncDiagnostics.sections
+    val lastCompactMs: StateFlow<Long?> = container.syncDiagnostics.lastCompactMs
 
     // ------------------------------------------------------------- Contrôle parental (ticket #86)
 
@@ -416,6 +421,8 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
     val parentalUnlocked by vm.parentalUnlocked.collectAsStateWithLifecycle()
     val lockedCategories by vm.lockedCategories.collectAsStateWithLifecycle()
     val pinPrompt by vm.pinPrompt.collectAsStateWithLifecycle()
+    val syncDiagnostics by vm.syncDiagnostics.collectAsStateWithLifecycle()
+    val lastCompactMs by vm.lastCompactMs.collectAsStateWithLifecycle()
     var confirmForgetPin by remember { mutableStateOf(false) }
     val sync by container.sync.state.collectAsStateWithLifecycle()
     val lastRefresh by vm.lastRefresh.collectAsStateWithLifecycle()
@@ -588,6 +595,8 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
                         )
                     }
 
+                    SettingsPage.SYNC_DIAGNOSTIC -> SyncDiagnosticDetail(syncDiagnostics, lastCompactMs, firstDetailFocus)
+
                     SettingsPage.HOME -> HomeScreenDetail(homeScreen, onPublish = vm::publishHomeScreen, firstFocus = firstDetailFocus)
 
                     // Place occupée et vidage du cache d'images (ticket #61).
@@ -753,6 +762,7 @@ private enum class SettingsPage(val title: Int) {
     CATALOG(R.string.settings_section_catalog),
     PARENTAL(R.string.settings_section_parental),
     HOME(R.string.settings_home_screen),
+    SYNC_DIAGNOSTIC(R.string.settings_section_sync_diagnostic),
     STORAGE(R.string.settings_section_storage),
     DATA(R.string.settings_section_data),
 }
@@ -781,4 +791,60 @@ enum class PinError { WRONG, MISMATCH, BLOCKED }
 
 /** Saisie affichée : étape, erreur éventuelle, attente restante, numéro d'essai (vide la saisie à chaque nouvel essai). */
 data class PinPrompt(val step: PinStep, val error: PinError? = null, val blockedSeconds: Int = 0, val attempt: Int = 0)
+
+/**
+ * Diagnostic de synchronisation (ticket #123) : pour chaque section, l'état et la durée de la dernière synchronisation,
+ * puis le détail des étapes. Une photo de cet écran suffit à voir l'étape lente (serveur, téléchargement, base).
+ */
+@Composable
+private fun SyncDiagnosticDetail(sections: Map<ContentType, SectionDiagnostics>, lastCompactMs: Long?, firstFocus: FocusRequester) {
+    val context = LocalContext.current
+    val unknown = stringResource(R.string.sync_diag_unknown)
+    fun duration(ms: Long?): String =
+        ms?.let { context.getString(R.string.sync_diag_seconds, String.format(java.util.Locale.getDefault(), "%.1f", it / 1000.0)) } ?: unknown
+
+    listOf(ContentType.LIVE, ContentType.MOVIE, ContentType.SERIES).forEachIndexed { index, type ->
+        val d = sections[type]
+        val status = when {
+            d == null -> stringResource(R.string.sync_diag_never)
+            d.running -> stringResource(R.string.sync_diag_running, duration(d.totalMs), d.attempt)
+            d.error != null -> stringResource(R.string.sync_diag_failed, d.error, duration(d.totalMs), d.attempt)
+            else -> stringResource(R.string.sync_diag_ok, duration(d.totalMs), d.attempt)
+        }
+        // La première ligne prend le focus de la page (rien n'est modifiable ici).
+        SettingsRow(
+            label = stringResource(fr.swisaif.tayef.ui.browse.sectionLabelRes(type)),
+            onClick = {},
+            modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier,
+        ) { SettingsValue(status) }
+        if (d != null) {
+            Text(
+                stringResource(
+                    R.string.sync_diag_details,
+                    duration(d.categoriesMs),
+                    duration(d.waitMs),
+                    duration(d.downloadMs),
+                    android.text.format.Formatter.formatShortFileSize(context, d.bytes),
+                    duration(d.writeMs),
+                    d.items,
+                    duration(d.commitMs),
+                    d.screenUpdates,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = AppColors.TextMuted,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+    }
+    SettingsInfoRow(
+        stringResource(R.string.sync_diag_compact),
+        lastCompactMs?.let { duration(it) } ?: stringResource(R.string.sync_diag_compact_none),
+    )
+    Text(
+        stringResource(R.string.sync_diag_note),
+        style = MaterialTheme.typography.bodyMedium,
+        color = AppColors.TextMuted,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+    )
+}
 

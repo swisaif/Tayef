@@ -60,15 +60,21 @@ class XtreamApi(private val client: OkHttpClient, private val json: Json) {
         action: String,
         serializer: KSerializer<T>,
         batchSize: Int = STREAM_BATCH,
+        /** Ticket #123 : attente du serveur, octets lus, durée de lecture ; `null` = aucune mesure. */
+        stats: StreamStats? = null,
     ): Flow<List<T>> = flow {
         val call = client.newCall(Request.Builder().url(urlFor(creds, action, emptyArray())).header("User-Agent", USER_AGENT).build())
         val cancelOnStop = currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
         try {
+            val requested = System.nanoTime()
             call.execute().use { response ->
+                val answered = System.nanoTime()
+                stats?.onResponse((answered - requested) / NANOS_PER_MS)
                 if (!response.isSuccessful) throw HttpStatusException(response.code)
                 val body = response.body ?: throw IOException("Réponse vide du serveur.")
+                val input = if (stats == null) body.byteStream() else CountingInput(body.byteStream(), stats)
                 val items = try {
-                    json.decodeToSequence(body.byteStream(), Lenient(serializer))
+                    json.decodeToSequence(input, Lenient(serializer))
                 } catch (e: SerializationException) {
                     throw IOException("Réponse inattendue du serveur.", e)
                 }
@@ -87,6 +93,8 @@ class XtreamApi(private val client: OkHttpClient, private val json: Json) {
                     }
                 }
                 if (batch.isNotEmpty()) emit(batch.toList())
+                if (input is CountingInput) input.report()
+                stats?.onStreamEnd((System.nanoTime() - answered) / NANOS_PER_MS)
             }
         } finally {
             cancelOnStop?.dispose()
@@ -121,6 +129,31 @@ class XtreamApi(private val client: OkHttpClient, private val json: Json) {
 
     private companion object {
         const val STREAM_BATCH = 500
+        const val NANOS_PER_MS = 1_000_000L
+    }
+
+    /** Compte les octets lus du corps (ticket #123) et les signale tous les [STEP] octets, jamais à chaque lecture. */
+    private class CountingInput(private val inner: java.io.InputStream, private val stats: StreamStats) : java.io.FilterInputStream(inner) {
+        private var total = 0L
+        private var reported = 0L
+
+        override fun read(): Int = super.read().also { if (it >= 0) count(1) }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) count(it.toLong()) }
+
+        private fun count(n: Long) {
+            total += n
+            if (total - reported >= STEP) report()
+        }
+
+        fun report() {
+            reported = total
+            stats.onBytes(total)
+        }
+
+        companion object {
+            const val STEP = 512L * 1024L
+        }
     }
 
     private class Lenient<T : Any>(private val delegate: KSerializer<T>) : KSerializer<T?> {
