@@ -10,6 +10,7 @@ import fr.swisaif.tayef.data.ItemOrder
 import fr.swisaif.tayef.data.SectionWriter
 import fr.swisaif.tayef.domain.catalog.CategoryCover
 import fr.swisaif.tayef.domain.catalog.ChannelVariants
+import fr.swisaif.tayef.domain.catalog.ContentLanguage
 import fr.swisaif.tayef.domain.catalog.CoverCandidate
 import fr.swisaif.tayef.domain.catalog.MovieRating
 import fr.swisaif.tayef.domain.catalog.SearchTextNormalizer
@@ -49,15 +50,20 @@ class InMemoryCatalogStore : CatalogStore {
     override suspend fun categories(sourceId: String, type: ContentType): List<Category> =
         synchronized(lock) { categoryLists[sourceId to type].orEmpty() }
 
-    override suspend fun categoryCounts(sourceId: String, type: ContentType): Map<String?, Int> = synchronized(lock) {
-        rowsOf(sourceId, type).groupingBy { it.item.categoryId }.eachCount()
+    override suspend fun categoryCounts(sourceId: String, type: ContentType, languages: Set<String>?): Map<String?, Int> = synchronized(lock) {
+        rowsOf(sourceId, type).filter { it.keeps(languages) }.groupingBy { it.item.categoryId }.eachCount()
     }
 
-    override suspend fun categoryCovers(sourceId: String, type: ContentType, categoryIds: Collection<String>): Map<String, CoverCandidate> =
+    override suspend fun categoryCovers(
+        sourceId: String,
+        type: ContentType,
+        categoryIds: Collection<String>,
+        languages: Set<String>?,
+    ): Map<String, CoverCandidate> =
         synchronized(lock) {
             val wanted = categoryIds.toSet()
             rowsOf(sourceId, type)
-                .filter { it.item.categoryId in wanted }
+                .filter { it.item.categoryId in wanted && it.keeps(languages) }
                 .mapNotNull { row ->
                     val image = row.item.image?.trim().orEmpty()
                     if (image.isEmpty()) null else CoverCandidate(row.item.categoryId!!, image, row.item.rating, row.item.addedAt, row.position)
@@ -101,10 +107,16 @@ class InMemoryCatalogStore : CatalogStore {
 
     override suspend fun queryCount(query: CatalogQuery): Int = synchronized(lock) { matching(query).size }
 
-    override suspend fun candidates(sourceId: String, type: ContentType, prefix: String, limit: Int): List<CatalogItem> = synchronized(lock) {
+    override suspend fun candidates(
+        sourceId: String,
+        type: ContentType,
+        prefix: String,
+        limit: Int,
+        languages: Set<String>?,
+    ): List<CatalogItem> = synchronized(lock) {
         if (prefix.length < 2) return@synchronized emptyList()
         rowsOf(sourceId, type)
-            .filter { it.primary && it.norm.split(' ').any { w -> w.startsWith(prefix) } }
+            .filter { it.primary && it.keeps(languages) && it.norm.split(' ').any { w -> w.startsWith(prefix) } }
             .sortedWith(compareByDescending<Row> { it.item.addedAt ?: Long.MIN_VALUE }.thenBy { it.position })
             .take(limit)
             .map { it.item }
@@ -117,6 +129,13 @@ class InMemoryCatalogStore : CatalogStore {
             .filter { it.item.categoryId == me.item.categoryId && it.variantKey == key }
             .sortedWith(compareBy<Row> { it.position }.thenBy { it.item.id })
             .map { it.item.copy(variantCount = me.item.variantCount) }
+    }
+
+    /** Comme `CatalogSql.languageFilter` (ticket #108) : langue inconnue toujours gardée ; chaînes jamais filtrées. */
+    private fun Row.keeps(languages: Set<String>?): Boolean {
+        if (languages == null || item.type == ContentType.LIVE) return true
+        val language = ContentLanguage.of(item.title) ?: return true
+        return language in languages
     }
 
     /** Note décroissante (non notés à 0), puis ajouts récents, puis ordre de la source : comme `CatalogSql.RATING_EXPR`. */
@@ -132,6 +151,7 @@ class InMemoryCatalogStore : CatalogStore {
                 (query.ids == null || row.item.id in query.ids) &&
                 (!query.collapseVariants || row.primary) &&
                 (!query.ratedOnly || MovieRating.score(row.item.rating) != null) &&
+                row.keeps(query.languages) &&
                 (tokens.isEmpty() || tokens.all { t -> row.norm.split(' ').any { w -> w.startsWith(t) } })
         }
         val order: Comparator<Row> = when (query.order) {

@@ -40,6 +40,7 @@ class AppSettings(private val store: DataStore<Preferences>) {
         val lastSection = stringPreferencesKey("last_section")
         val startupSound = booleanPreferencesKey("startup_sound_enabled")
         val navigationSound = booleanPreferencesKey("navigation_sound_enabled")
+        val otherLanguagesShown = booleanPreferencesKey("catalog_other_languages_shown")
     }
 
     val player: Flow<PlayerPrefs> = store.data.map { it.toPlayerPrefs() }.distinctUntilChanged()
@@ -93,6 +94,16 @@ class AppSettings(private val store: DataStore<Preferences>) {
 
     suspend fun setNavigationSoundEnabled(enabled: Boolean) {
         store.edit { it[Keys.navigationSound] = enabled }
+    }
+
+    /**
+     * Réglage « Films et séries dans d'autres langues » (ticket #108) : **masqués par défaut**. Le français, l'anglais et
+     * l'arabe restent toujours affichés, comme les contenus sans langue indiquée dans leur titre.
+     */
+    val otherLanguagesShown: Flow<Boolean> = store.data.map { it[Keys.otherLanguagesShown] ?: false }.distinctUntilChanged()
+
+    suspend fun setOtherLanguagesShown(shown: Boolean) {
+        store.edit { it[Keys.otherLanguagesShown] = shown }
     }
 
     private fun Preferences.toPlayerPrefs(): PlayerPrefs {

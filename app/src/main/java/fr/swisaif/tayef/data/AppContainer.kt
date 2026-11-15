@@ -10,6 +10,7 @@ import fr.swisaif.tayef.data.watchnext.DataStoreWatchNextStore
 import fr.swisaif.tayef.data.watchnext.TvProviderWatchNextGateway
 import fr.swisaif.tayef.domain.Clock
 import fr.swisaif.tayef.domain.SystemWallClock
+import fr.swisaif.tayef.domain.catalog.ContentLanguage
 import fr.swisaif.tayef.domain.favorites.FavoritesRepository
 import fr.swisaif.tayef.domain.history.HistoryKey
 import fr.swisaif.tayef.domain.history.HistoryRepository
@@ -98,7 +99,8 @@ class AppContainer(context: Context) {
     /** Entretien de la base (ticket #61) : journal WAL vidé après chaque actualisation validée, compactage conditionnel. */
     val databaseMaintenance = DatabaseMaintenance(database)
     private val catalogStore: CatalogStore = RoomCatalogStore(database, afterCommit = { databaseMaintenance.checkpoint() })
-    val repository = XtreamRepository(XtreamApi(httpClient, json), json, catalogStore, clock)
+    // Films et séries : autres langues masquées dès le départ (défaut du réglage, ticket #108), avant la lecture du réglage.
+    val repository = XtreamRepository(XtreamApi(httpClient, json), json, catalogStore, clock, languages = ContentLanguage.MAIN)
     val playback = PlaybackQueue()
 
     /** Données utilisateur, séparées du catalogue : progression, préférences, instantané de session. */
@@ -108,6 +110,13 @@ class AppContainer(context: Context) {
     /** Bip de navigation (ticket #33), suit le réglage « Son de navigation ». */
     val navigationSound = NavigationSound(appContext).also { sound ->
         appScope.launch { settings.navigationSoundEnabled.collect { sound.enabled = it } }
+    }
+
+    init {
+        // Réglage « Films et séries dans d'autres langues » (ticket #108) : les écrans se rechargent depuis la base.
+        appScope.launch {
+            settings.otherLanguagesShown.collect { shown -> repository.setShownLanguages(if (shown) null else ContentLanguage.MAIN) }
+        }
     }
 
     /** Chaînes LIVE regardées récemment (raccourci « Récentes ») : donnée utilisateur, hors catalogue. */

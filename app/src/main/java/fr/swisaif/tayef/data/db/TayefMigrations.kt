@@ -2,6 +2,7 @@ package fr.swisaif.tayef.data.db
 
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import fr.swisaif.tayef.domain.catalog.ContentLanguage
 
 /**
  * Migrations de [TayefDatabase]. **Aucune n'est destructive** : le catalogue déjà en base est conservé et reste lisible
@@ -96,7 +97,48 @@ object TayefMigrations {
         }
     }
 
+    /**
+     * 3 → 4 (ticket #108) : langue des films et des séries (`language`), reconnue par `ContentLanguage` d'après l'étiquette
+     * en tête du titre. La règle n'existe qu'en Kotlin : le catalogue déjà en base est lu une fois et seules les lignes dont
+     * la langue est reconnue sont mises à jour, par leur `rowid`. Les déclencheurs de mise à jour de l'index plein texte
+     * sont retirés le temps du remplissage puis recréés à l'identique (le titre ne change pas). Le filtre des langues marche
+     * donc dès l'ouverture, sans attendre la prochaine actualisation. Le SQL reproduit exactement le schéma `4.json`.
+     */
+    val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `item` ADD COLUMN `language` TEXT")
+
+            val found = ArrayList<Pair<Long, String>>()
+            db.query("SELECT `rowid`, `title` FROM `item` WHERE `type` <> 'LIVE'").use { c ->
+                while (c.moveToNext()) {
+                    val language = if (c.isNull(1)) null else ContentLanguage.of(c.getString(1))
+                    if (language != null) found += c.getLong(0) to language
+                }
+            }
+            if (found.isEmpty()) return
+
+            db.execSQL("DROP TRIGGER IF EXISTS room_fts_content_sync_item_fts_BEFORE_UPDATE")
+            db.execSQL("DROP TRIGGER IF EXISTS room_fts_content_sync_item_fts_AFTER_UPDATE")
+            db.compileStatement("UPDATE `item` SET `language` = ? WHERE `rowid` = ?").use { update ->
+                for ((rowId, language) in found) {
+                    update.bindString(1, language)
+                    update.bindLong(2, rowId)
+                    update.executeUpdateDelete()
+                    update.clearBindings()
+                }
+            }
+            db.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_item_fts_BEFORE_UPDATE BEFORE UPDATE ON `item` " +
+                    "BEGIN DELETE FROM `item_fts` WHERE `docid`=OLD.`rowid`; END",
+            )
+            db.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_item_fts_AFTER_UPDATE AFTER UPDATE ON `item` " +
+                    "BEGIN INSERT INTO `item_fts`(`docid`, `normTitle`) VALUES (NEW.`rowid`, NEW.`normTitle`); END",
+            )
+        }
+    }
+
     /** Toutes les migrations, dans l'ordre ; aucune migration destructive de repli n'est configurée. */
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 }
 

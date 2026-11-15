@@ -101,6 +101,17 @@ class AccountViewModel(private val container: AppContainer) : ViewModel() {
     val navigationSound: StateFlow<Boolean> = container.settings.navigationSoundEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
+    /** Réglage « Films et séries dans d'autres langues » (ticket #108, masqués par défaut). */
+    val otherLanguagesShown: StateFlow<Boolean> = container.settings.otherLanguagesShown
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun toggleOtherLanguages() {
+        viewModelScope.launch {
+            val current = container.settings.otherLanguagesShown.first()
+            container.settings.setOtherLanguagesShown(!current)
+        }
+    }
+
     fun toggleNavigationSound() {
         viewModelScope.launch {
             val current = container.settings.navigationSoundEnabled.first()
@@ -245,6 +256,7 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
     val threshold by vm.watchedThreshold.collectAsStateWithLifecycle()
     val startupSound by vm.startupSound.collectAsStateWithLifecycle()
     val navigationSound by vm.navigationSound.collectAsStateWithLifecycle()
+    val otherLanguagesShown by vm.otherLanguagesShown.collectAsStateWithLifecycle()
     val sync by container.sync.state.collectAsStateWithLifecycle()
     val lastRefresh by vm.lastRefresh.collectAsStateWithLifecycle()
     val homeScreen by vm.homeScreen.collectAsStateWithLifecycle()
@@ -355,6 +367,25 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
             Button(onClick = vm::toggleNavigationSound, colors = marqueeButtonColors()) {
                 Text(stringResource(if (navigationSound) R.string.common_on else R.string.common_off))
             }
+        }
+
+        // Langues du catalogue (ticket #108) : le français, l'anglais et l'arabe restent toujours affichés.
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(stringResource(R.string.settings_other_languages), style = MaterialTheme.typography.bodyLarge)
+                Button(onClick = vm::toggleOtherLanguages, colors = marqueeButtonColors()) {
+                    Text(
+                        stringResource(
+                            if (otherLanguagesShown) R.string.settings_other_languages_shown else R.string.settings_other_languages_hidden,
+                        ),
+                    )
+                }
+            }
+            Text(
+                stringResource(R.string.settings_other_languages_note),
+                style = MaterialTheme.typography.bodyMedium,
+                color = AppColors.TextMuted,
+            )
         }
 
         HomeScreenSection(homeScreen, onPublish = vm::publishHomeScreen)

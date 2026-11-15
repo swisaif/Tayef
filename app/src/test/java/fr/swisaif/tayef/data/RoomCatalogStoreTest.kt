@@ -505,4 +505,49 @@ class RoomCatalogStoreTest {
 
         assertEquals(8.5, db.catalogDao().item("a", "MOVIE", "1")?.ratingScore ?: -1.0, 0.0)
     }
+
+    // ------------------------------------------------------- Langues (ticket #108)
+
+    private val main = setOf("fr", "en", "ar")
+
+    private suspend fun writeVersions() = write(
+        "a", ContentType.MOVIE,
+        movie("1", "DE - Avatar", added = 60L), movie("2", "IT - Avatar", added = 50L), movie("3", "FR - Avatar", added = 40L),
+        movie("4", "Avatar", added = 30L), movie("5", "KH - Saiko", category = "20", added = 20L),
+        movie("6", "ES | Avatar", category = "20", added = 10L),
+    )
+
+    @Test
+    fun `the language is stored at write time from the title tag`() = runBlocking<Unit> {
+        writeVersions()
+
+        assertEquals("de", db.catalogDao().item("a", "MOVIE", "1")?.language)
+        assertEquals("fr", db.catalogDao().item("a", "MOVIE", "3")?.language)
+        assertNull("sans étiquette : langue inconnue", db.catalogDao().item("a", "MOVIE", "4")?.language)
+        assertNull("code de pays : jamais une langue", db.catalogDao().item("a", "MOVIE", "5")?.language)
+    }
+
+    @Test
+    fun `hidden languages leave pages, counts, covers and search, unknown languages always stay`() = runBlocking<Unit> {
+        writeVersions()
+
+        val recent = CatalogQuery("a", ContentType.MOVIE, languages = main)
+        assertEquals(listOf("3", "4", "5"), found(recent))
+        assertEquals(3, store.queryCount(recent))
+        assertEquals("sans filtre : tout", 6, store.queryCount(CatalogQuery("a", ContentType.MOVIE)))
+        assertEquals(mapOf<String?, Int>("10" to 2, "20" to 1), store.categoryCounts("a", ContentType.MOVIE, main))
+        assertEquals(mapOf<String?, Int>("10" to 4, "20" to 2), store.categoryCounts("a", ContentType.MOVIE))
+        assertEquals("3.png", store.categoryCovers("a", ContentType.MOVIE, listOf("10"), main)["10"]?.image)
+        assertEquals(listOf("3", "4"), found(CatalogQuery("a", ContentType.MOVIE, text = "avatar", languages = main)).sorted())
+        assertEquals(listOf("3", "4"), store.candidates("a", ContentType.MOVIE, "avat", 10, main).map { it.id }.sorted())
+        assertEquals("aucune langue gardée : seulement les inconnues", listOf("4", "5"), found(CatalogQuery("a", ContentType.MOVIE, languages = emptySet())))
+    }
+
+    @Test
+    fun `a changed title tag updates the stored language at the next refresh`() = runBlocking<Unit> {
+        write("a", ContentType.MOVIE, movie("1", "DE - Avatar"), at = 10L)
+        write("a", ContentType.MOVIE, movie("1", "FR - Avatar"), at = 20L)
+
+        assertEquals("fr", db.catalogDao().item("a", "MOVIE", "1")?.language)
+    }
 }

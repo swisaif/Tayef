@@ -389,4 +389,8 @@
     <string name="keyboard_mode_french">لوحة مفاتيح فرنسية</string>
     <string name="keyboard_mode_symbols">رموز</string>
     <string name="settings_navigation_sound">صوت التنقّل</string>
+    <string name="settings_other_languages">أفلام ومسلسلات بلغات أخرى</string>
+    <string name="settings_other_languages_hidden">مخفية</string>
+    <string name="settings_other_languages_shown">ظاهرة</string>
+    <string name="settings_other_languages_note">تبقى الفرنسية والإنجليزية والعربية ظاهرة دائمًا، وكذلك المحتوى الذي لا يذكر عنوانه لغته.</string>
 </resources>

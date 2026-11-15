@@ -68,13 +68,27 @@ internal object CatalogSql {
     }
 
     /** Candidats d'une recherche approximative : un seul préfixe, borné par [limit], du plus récent au plus ancien. */
-    fun candidates(sourceId: String, type: String, prefix: String, limit: Int): SimpleSQLiteQuery? {
+    fun candidates(sourceId: String, type: String, prefix: String, limit: Int, languages: Set<String>? = null): SimpleSQLiteQuery? {
         val word = prefix.filter { it.isLetterOrDigit() }.lowercase(Locale.ROOT)
         if (word.length < 2) return null
+        val args = arrayListOf<Any>("$word*", sourceId, type)
         val sql = "SELECT item.* FROM item JOIN item_fts ON item_fts.docid = item.rowid " +
-            "WHERE item_fts MATCH ? AND item.sourceId = ? AND item.type = ? AND item.isPrimary = 1 " +
-            "ORDER BY item.addedAt DESC, item.position ASC LIMIT ?"
-        return SimpleSQLiteQuery(sql, arrayOf("$word*", sourceId, type, limit.coerceAtLeast(0)))
+            "WHERE item_fts MATCH ? AND item.sourceId = ? AND item.type = ? AND item.isPrimary = 1" +
+            languageFilter(languages, args) +
+            " ORDER BY item.addedAt DESC, item.position ASC LIMIT ?"
+        args += limit.coerceAtLeast(0)
+        return SimpleSQLiteQuery(sql, args.toTypedArray())
+    }
+
+    /**
+     * Filtre des langues (ticket #108) : un élément de langue inconnue est toujours gardé. Vide si [languages] est `null`.
+     * Codes liés en paramètres, jamais concaténés.
+     */
+    fun languageFilter(languages: Set<String>?, args: MutableList<Any>): String {
+        if (languages == null) return ""
+        if (languages.isEmpty()) return " AND item.language IS NULL"
+        args.addAll(languages)
+        return " AND (item.language IS NULL OR item.language IN " + languages.joinToString(prefix = "(", postfix = ")") { "?" } + ")"
     }
 
     private fun from(withText: Boolean) =
@@ -102,6 +116,7 @@ internal object CatalogSql {
         }
         if (query.collapseVariants) sql.append(" AND item.isPrimary = 1")
         if (query.ratedOnly) sql.append(" AND $RATING_EXPR > 0 AND $RATING_EXPR <= 10")
+        sql.append(languageFilter(query.languages, args))
         return sql.toString()
     }
 

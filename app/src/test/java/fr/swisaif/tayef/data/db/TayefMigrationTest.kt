@@ -182,4 +182,52 @@ class TayefMigrationTest {
         assertEquals("déclencheurs de mise à jour recréés", listOf("1"), match("arrakis*"))
         assertTrue(match("dune*").isEmpty())
     }
+
+    // ------------------------------------------------------------------ 3 → 4 (ticket #108)
+
+    private fun createV3(name: String) {
+        helper.createDatabase(name, 3).apply {
+            fun row(type: String, id: String, title: String) = execSQL(
+                "INSERT INTO item (sourceId, type, id, categoryId, title, normTitle, image, rating, extension, num, addedAt, position, generation, variantKey, isPrimary, variantCount, ratingScore) " +
+                    "VALUES ('src', '$type', '$id', '10', '$title', '${title.lowercase()}', NULL, NULL, 'mp4', NULL, NULL, $id, 1, NULL, 1, 1, 0)",
+            )
+            row("MOVIE", "1", "DE - Avatar")
+            row("MOVIE", "2", "FR - Avatar")
+            row("MOVIE", "3", "Avatar")
+            row("SERIES", "4", "IT | Gomorra")
+            row("SERIES", "5", "KH - Saiko")
+            row("LIVE", "6", "DE - Das Erste")
+            execSQL("INSERT INTO item_fts(docid, normTitle) SELECT rowid, normTitle FROM item")
+            close()
+        }
+    }
+
+    @Test
+    fun `3 to 4 fills the language of movies and series from the title tag and validates against the exported schema`() {
+        createV3("mig-34")
+
+        val db = helper.runMigrationsAndValidate("mig-34", 4, true, *TayefMigrations.ALL)
+
+        val languages = db.query("SELECT id, language FROM item ORDER BY id").use { c ->
+            buildMap { while (c.moveToNext()) put(c.getString(0), if (c.isNull(1)) null else c.getString(1)) }
+        }
+        assertEquals(
+            "même règle que l'écriture ; pays (KH), titres sans étiquette et chaînes : langue inconnue",
+            mapOf("1" to "de", "2" to "fr", "3" to null, "4" to "it", "5" to null, "6" to null),
+            languages,
+        )
+    }
+
+    @Test
+    fun `3 to 4 keeps the full text index and its update triggers`() {
+        createV3("mig-34-fts")
+        val db = helper.runMigrationsAndValidate("mig-34-fts", 4, true, *TayefMigrations.ALL)
+
+        fun match(term: String): List<String> = db.query("SELECT item.id FROM item JOIN item_fts ON item_fts.docid = item.rowid WHERE item_fts MATCH '$term' ORDER BY item.id")
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+
+        assertEquals("le remplissage n'a pas cassé l'index", listOf("4"), match("gomorra*"))
+        db.execSQL("UPDATE item SET normTitle = 'arrakis' WHERE id = '1'")
+        assertEquals("déclencheurs de mise à jour recréés", listOf("1"), match("arrakis*"))
+    }
 }
