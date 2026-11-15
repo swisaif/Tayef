@@ -6,9 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.History
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,6 +27,7 @@ import fr.swisaif.tayef.R
 import fr.swisaif.tayef.domain.search.SearchHistory
 import fr.swisaif.tayef.ui.common.SectionTitle
 import fr.swisaif.tayef.ui.theme.marqueeButtonColors
+import androidx.compose.ui.res.painterResource
 
 /** Étiquette de test de la rangée de la recherche récente [text]. */
 fun recentSearchTag(text: String) = "recent_search_$text"
@@ -80,7 +78,7 @@ fun RecentSearches(
                     colors = marqueeButtonColors(),
                     modifier = Modifier.width(520.dp).focusRequester(rows[index]).testTag(recentSearchTag(text)),
                 ) {
-                    Icon(Icons.Default.History, contentDescription = null)
+                    Icon(painterResource(R.drawable.ic_tayef_recent), contentDescription = null)
                     Spacer(Modifier.width(10.dp))
                     Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -92,7 +90,7 @@ fun RecentSearches(
                     colors = marqueeButtonColors(),
                     modifier = Modifier.testTag(recentSearchDeleteTag(text)),
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.search_recent_delete, text))
+                    Icon(painterResource(R.drawable.ic_tayef_close), contentDescription = stringResource(R.string.search_recent_delete, text))
                 }
             }
         }

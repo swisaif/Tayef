@@ -46,6 +46,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -186,10 +187,6 @@ fun BrowseScreen(
     BackHandler(enabled = !groupsMode && !filtersOpen && variantsFor == null) { vm.showGroups() }
 
     // Contenu qui porte le demandeur de focus : le dernier survolé s'il est chargé, sinon le premier.
-    val focusTargetId: String? = run {
-        val loaded = items.itemSnapshotList.items
-        vm.lastFocusedId?.takeIf { id -> loaded.any { it.id == id } } ?: loaded.firstOrNull()?.id
-    }
 
     val resumeCount = remember(progress, hidden, policy, sourceId, groupType) {
         if (sourceId == null || groupType == ContentType.LIVE) {
@@ -306,7 +303,6 @@ fun BrowseScreen(
                         items = items,
                         container = container,
                         favorites = favorites,
-                        focusTargetId = focusTargetId,
                         contentFocus = contentFocus,
                         total = total,
                         onPlayList = { list, start -> onPlay(list, start, true, 0L) },
@@ -321,7 +317,6 @@ fun BrowseScreen(
                         sourceId = sourceId,
                         policy = policy,
                         now = now,
-                        focusTargetId = focusTargetId,
                         contentFocus = contentFocus,
                         onOpen = onOpen,
                         onLongClick = ::openMenu,
@@ -398,11 +393,11 @@ private fun PosterGrid(
     sourceId: String?,
     policy: fr.swisaif.tayef.domain.progress.WatchedPolicy,
     now: Long,
-    focusTargetId: String?,
     contentFocus: FocusRequester,
     onOpen: (CatalogItem) -> Unit,
     onLongClick: (CatalogItem) -> Unit,
 ) {
+    val focusTargetId = rememberFocusTargetId(vm, items)
     val state by vm.state.collectAsStateWithLifecycle()
     val selection = state.selection
     val initialScroll = remember(selection) { vm.takePendingScroll() }
@@ -436,7 +431,8 @@ private fun PosterGrid(
         horizontalArrangement = Arrangement.spacedBy(Design.CardGap),
         verticalArrangement = Arrangement.spacedBy(32.dp),
     ) {
-        items(count = items.itemCount, key = items.itemKey { it.id }) { index ->
+        // Ticket #53 : emplacements vides et affiches ont leur propre type, chacun recyclé avec les siens au défilement.
+        items(count = items.itemCount, key = items.itemKey { it.id }, contentType = items.itemContentType { CARD_CONTENT }) { index ->
             val item = items[index]
             if (item == null) {
                 // Emplacement d'une page pas encore chargée : jamais focalisable, même taille que la carte (aucun saut).
@@ -477,13 +473,13 @@ private fun LiveList(
     items: LazyPagingItems<CatalogItem>,
     container: AppContainer,
     favorites: Set<FavoriteKey>,
-    focusTargetId: String?,
     contentFocus: FocusRequester,
     total: Int,
     onPlayList: (List<PlayItem>, Int) -> Unit,
     onLongClick: (CatalogItem) -> Unit,
     onVariants: (CatalogItem) -> Unit,
 ) {
+    val focusTargetId = rememberFocusTargetId(vm, items)
     val state by vm.state.collectAsStateWithLifecycle()
     val focused by vm.focusedChannelState.collectAsStateWithLifecycle()
     val epg by vm.epg.collectAsStateWithLifecycle()
@@ -507,7 +503,7 @@ private fun LiveList(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(vertical = 8.dp),
         ) {
-            items(count = items.itemCount, key = items.itemKey { it.id }) { index ->
+            items(count = items.itemCount, key = items.itemKey { it.id }, contentType = items.itemContentType { CHANNEL_CONTENT }) { index ->
                 val channel = items[index]
                 if (channel == null) {
                     Box(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(Design.RadiusMedium)).background(AppColors.Panel))
@@ -639,3 +635,18 @@ internal fun contentReadiness(state: BrowseViewModel.UiState, items: LazyPagingI
         else -> ContentReadiness.LOADING
     }
 }
+
+/**
+ * Contenu qui porte le demandeur de focus : le dernier survolé s'il est chargé, sinon le premier. Lu dans la grille ou la
+ * liste elle-même (ticket #53) : avant, la lecture au niveau de l'écran recomposait tout l'écran à chaque page chargée.
+ */
+@Composable
+private fun rememberFocusTargetId(vm: BrowseViewModel, items: LazyPagingItems<CatalogItem>): String? {
+    val loaded = items.itemSnapshotList.items
+    val last = vm.lastFocusedId
+    return remember(loaded, last) { last?.takeIf { id -> loaded.any { it.id == id } } ?: loaded.firstOrNull()?.id }
+}
+
+/** Types de contenu des listes paginées (ticket #53) : les emplacements vides (`null`) restent un type à part. */
+private const val CARD_CONTENT = "card"
+private const val CHANNEL_CONTENT = "channel"

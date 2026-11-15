@@ -17,8 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -98,6 +96,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.painterResource
 
 class SeriesDetailViewModel(
     private val repository: XtreamRepository,
@@ -387,7 +386,7 @@ internal fun SeriesContent(
                         colors = marqueeButtonColors(),
                         modifier = Modifier.focusRequester(resumeFocus),
                     ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null)
+                        Icon(painterResource(R.drawable.ic_tayef_play), contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.action_resume_episode, resumeEpisode.season, resumeEpisode.number))
                     }
