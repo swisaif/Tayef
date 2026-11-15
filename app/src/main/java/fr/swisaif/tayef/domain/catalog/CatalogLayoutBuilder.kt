@@ -104,6 +104,9 @@ object CatalogLayoutBuilder {
      * - « Les mieux notés » : films notés de l'index local ([ratedCount] > 0), triés par note ([MovieRating]) ; sans note
      *   exploitable, le groupe n'existe pas (aucun classement fabriqué).
      * - « Autres catégories » : tout ce qui n'a ni origine ni animation reconnue, films sans catégorie compris.
+     * - Filtres de langue et de plateforme (ticket #92) sur « Derniers films » et « Autres catégories », mêmes règles que les
+     *   séries (nom de la catégorie du serveur seulement) ; une dimension n'est proposée que si elle distingue au moins deux
+     *   valeurs.
      * - Aucun groupe vide ; un groupe identique à « Derniers films » est omis.
      */
     private fun movies(categories: List<Category>, counts: Map<String?, Int>, ratedCount: Int): List<GroupSpec> {
@@ -124,7 +127,7 @@ object CatalogLayoutBuilder {
             return GroupSpec(id, CategoryScope.Only(ids), n, categoryOptions(visible.filter { it.id in ids }, counts))
         }
 
-        val groups = arrayListOf(GroupSpec(GroupId.MOVIES_LATEST, CategoryScope.All, total, emptyList()))
+        val groups = arrayListOf(GroupSpec(GroupId.MOVIES_LATEST, CategoryScope.All, total, languageAndPlatformOptions(visible, counts)))
         groups += listOfNotNull(
             themed(GroupId.ARABIC_MOVIES, arabic),
             themed(GroupId.MOVIES_TUNISIAN, tunisian),
@@ -137,10 +140,20 @@ object CatalogLayoutBuilder {
         val otherCount = total - count(claimed, counts)
         if (otherCount > 0 && otherCount < total) {
             // Le reste du catalogue, éléments sans catégorie compris : `AllExcept`, jamais une liste de toutes les autres.
-            groups += GroupSpec(GroupId.OTHER_MOVIES, CategoryScope.AllExcept(claimed), otherCount, categoryOptions(visible.filter { it.id !in claimed }, counts))
+            val others = visible.filter { it.id !in claimed }
+            groups += GroupSpec(
+                GroupId.OTHER_MOVIES,
+                CategoryScope.AllExcept(claimed),
+                otherCount,
+                languageAndPlatformOptions(others, counts) + categoryOptions(others, counts),
+            )
         }
         return groups
     }
+
+    /** Langue puis plateforme, chacune seulement si elle distingue au moins deux valeurs (ticket #92). */
+    private fun languageAndPlatformOptions(categories: List<Category>, counts: Map<String?, Int>): List<FilterOption> =
+        languageOptionsIfMixed(categories, counts) + (platformOptions(categories, counts).takeIf { it.size >= 2 } ?: emptyList())
 
     /** Une option par catégorie du serveur ayant des contenus (nom d'origine) : le « genre » quand la source le porte. */
     private fun categoryOptions(categories: List<Category>, counts: Map<String?, Int>): List<FilterOption> =
