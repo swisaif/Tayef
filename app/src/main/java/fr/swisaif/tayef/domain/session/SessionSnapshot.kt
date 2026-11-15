@@ -34,6 +34,11 @@ data class SessionSnapshot(
     val focusKey: String? = null,
     val selected: SelectedContent? = null,
     val playerOpen: Boolean = false,
+    /**
+     * Démarrage de l'appareil pendant lequel l'instantané a été écrit (ticket #56) : un instantané d'un **autre**
+     * démarrage (box redémarrée) n'est jamais restauré. `null` : inconnu (ancien instantané, appareil sans compteur).
+     */
+    val bootId: Long? = null,
 ) {
     companion object {
         const val SCHEMA_VERSION = 1

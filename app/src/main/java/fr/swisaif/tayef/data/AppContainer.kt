@@ -104,7 +104,10 @@ class AppContainer(context: Context) {
 
     /** Chaînes LIVE regardées récemment (raccourci « Récentes ») : donnée utilisateur, hors catalogue. */
     val recentChannels = RecentChannelsStore(appContext.settingsDataStore)
-    val sessionState = SessionStateManager(DataStoreSnapshotStore(appContext.snapshotDataStore), clock, appScope)
+    /** Démarrage actuel de l'appareil, lu une fois par processus (il ne change qu'au redémarrage de la box). */
+    private val bootId: Long? by lazy { DeviceBoot.id(appContext) }
+
+    val sessionState = SessionStateManager(DataStoreSnapshotStore(appContext.snapshotDataStore), clock, appScope, bootId = { bootId })
 
     private val progressWriter = ProgressWriter(progress, appScope)
 

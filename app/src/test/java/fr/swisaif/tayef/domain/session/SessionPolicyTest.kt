@@ -138,6 +138,41 @@ class SessionPolicyTest {
         assertSame(saved, (decision as StartDecision.Restore).snapshot)
     }
 
+    // ---------------------------------------------------------------- Redémarrage de l'appareil (ticket #56)
+
+    @Test
+    fun `a recent snapshot written during the same boot is restored`() {
+        val saved = snapshot(NOW - 60_000).copy(bootId = 7)
+        assertTrue(policy.decideColdStart(saved, currentBootId = 7) is StartDecision.Restore)
+    }
+
+    @Test
+    fun `a recent snapshot written before a reboot starts fresh like a first opening`() {
+        val saved = snapshot(NOW - 60_000).copy(bootId = 7)
+        assertEquals(StartDecision.Fresh(FreshReason.DEVICE_REBOOT), policy.decideColdStart(saved, currentBootId = 8))
+    }
+
+    @Test
+    fun `a snapshot without boot id starts fresh when the device knows its boot`() {
+        // Ancien instantané (avant le ticket #56) : prudence, on ouvre sur l'Accueil.
+        assertEquals(
+            StartDecision.Fresh(FreshReason.DEVICE_REBOOT),
+            policy.decideColdStart(snapshot(NOW - 60_000), currentBootId = 8),
+        )
+    }
+
+    @Test
+    fun `an unknown current boot keeps the two hour rule alone`() {
+        val saved = snapshot(NOW - 60_000).copy(bootId = 7)
+        assertTrue(policy.decideColdStart(saved, currentBootId = null) is StartDecision.Restore)
+    }
+
+    @Test
+    fun `a confirmed exit keeps its reason even after a reboot`() {
+        val saved = snapshot(NOW - 60_000).copy(bootId = 7, exitConfirmed = true)
+        assertEquals(StartDecision.Fresh(FreshReason.EXIT_CONFIRMED), policy.decideColdStart(saved, currentBootId = 8))
+    }
+
     @Test
     fun `a snapshot of exactly two hours starts fresh with the long absence reason`() {
         assertEquals(
