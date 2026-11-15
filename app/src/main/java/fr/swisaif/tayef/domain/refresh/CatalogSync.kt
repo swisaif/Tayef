@@ -78,8 +78,10 @@ enum class RequestOutcome { STARTED, ATTACHED, SKIPPED }
  * - âge maximal par section ([RefreshPolicy]), ignoré pour les demandes forcées (« Réessayer », rechargement complet) ;
  *   après un redémarrage du processus, l'âge vient de la base ([storedSuccessAt]) : un catalogue récent n'est pas
  *   retéléchargé au démarrage ;
- * - en cas d'échec, les données locales sont conservées : seul [SyncState.failure] change, sans boucle de nouvelle
- *   tentative.
+ * - en cas d'échec, les données locales sont conservées : seul [SyncState.failure] change ;
+ * - ticket #124 : une section en échec **réseau** (jamais un refus d'identifiants) est réessayée seule après chacune des
+ *   attentes de [retryDelaysMs] (aucune par défaut ; 30 s puis 2 min dans l'application), au lieu d'attendre la mise à jour
+ *   régulière de 15 min. Une nouvelle demande annule le réessai prévu ; [canRetry] faux (lecture en cours) le saute.
  */
 class CatalogSync(
     private val scope: CoroutineScope,
@@ -90,6 +92,10 @@ class CatalogSync(
     private val sections: List<ContentType> = listOf(ContentType.LIVE, ContentType.MOVIE, ContentType.SERIES),
     /** Date de la dernière actualisation réussie enregistrée en base (Room), lue quand elle n'est pas connue en mémoire. */
     private val storedSuccessAt: suspend (ContentType) -> Long? = { null },
+    /** Ticket #124 : attentes avant chaque réessai automatique d'une section en échec réseau ; vide = aucun réessai. */
+    private val retryDelaysMs: List<Long> = emptyList(),
+    /** Ticket #124 : réessai permis maintenant (faux pendant une lecture : il est alors sauté). */
+    private val canRetry: () -> Boolean = { true },
 ) {
     private val lock = Any()
     private val lastSuccess = HashMap<ContentType, Long>()
@@ -98,6 +104,10 @@ class CatalogSync(
     private var rerunForced = false
     private var generation = 0
     private var job: Job? = null
+
+    /** Ticket #124 : réessai automatique prévu, et nombre de réessais déjà faits depuis la dernière demande. */
+    private var retryJob: Job? = null
+    private var retriesUsed = 0
 
     private val _state = MutableStateFlow(SyncState())
     val state: StateFlow<SyncState> = _state.asStateFlow()
@@ -118,12 +128,41 @@ class CatalogSync(
         val ordered = prioritized(only ?: priority).filter { only == null || it == only }
         val due = ordered.filter { policy.isDue(reason, lastSuccess[it], now) }
         if (due.isEmpty()) return RequestOutcome.SKIPPED
+        // Une vraie demande remplace tout réessai prévu et repart avec tous ses réessais.
+        retryJob?.cancel()
+        retryJob = null
+        retriesUsed = 0
         running = true
         runningForced = reason.forced
         val token = ++generation
         _state.update { it.copy(inProgress = true) }
         job = scope.launch { run(due, ordered, token) }
         RequestOutcome.STARTED
+    }
+
+    /**
+     * Ticket #124 : prévoit le réessai des sections en échec réseau de la passe qui se termine, s'il en reste. À appeler
+     * sous [lock], passe encore courante.
+     */
+    private fun scheduleRetryLocked(failures: Map<ContentType, SyncFailure>) {
+        val failed = sections.filter { failures[it] == SyncFailure.NETWORK }
+        if (failed.isEmpty() || retriesUsed >= retryDelaysMs.size) return
+        val wait = retryDelaysMs[retriesUsed]
+        retriesUsed++
+        retryJob = scope.launch {
+            kotlinx.coroutines.delay(wait)
+            if (canRetry()) startRetry(failed)
+        }
+    }
+
+    /** Ticket #124 : relance seulement [types], comme une demande forcée, sauf si une autre actualisation est en cours. */
+    private fun startRetry(types: List<ContentType>) = synchronized(lock) {
+        if (running) return@synchronized
+        running = true
+        runningForced = true
+        val token = ++generation
+        _state.update { it.copy(inProgress = true) }
+        job = scope.launch { run(types, types, token) }
     }
 
     private fun prioritized(priority: ContentType?): List<ContentType> =
@@ -135,6 +174,9 @@ class CatalogSync(
             generation++
             lastSuccess.clear()
             rerunForced = false
+            retryJob?.cancel()
+            retryJob = null
+            retriesUsed = 0
             running = false
             _state.value = SyncState()
             job.also { job = null }
@@ -215,6 +257,7 @@ class CatalogSync(
                         } else {
                             running = false
                             _state.update { it.copy(inProgress = false, currentSection = null) }
+                            scheduleRetryLocked(_state.value.sectionFailures)
                             false
                         }
                     }
