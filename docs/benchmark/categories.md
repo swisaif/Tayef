@@ -1,0 +1,103 @@
+# Benchmark des catégories — application de référence (analyse locale)
+
+Ticket #80. Même cadre que `fonctions.md` : analyse locale d'une application IPTV tierce décompilée, idées décrites avec nos
+propres mots, aucune liste de catégories issue d'un serveur réel, aucun code, texte, nom de marque, adresse ou identifiant.
+Ce qui n'est établi que par un indice est marqué **à confirmer**.
+
+## 1. Organisation observée dans la référence
+
+### 1.1 Niveaux
+
+1. **Entrées principales** (carrousel d'images) : Films · Séries · Direct · Réglages. Une section Radio existe à part (écran
+   dédié, hors du carrousel d'accueil lu).
+2. **Grille de catégories** (six colonnes, une image par catégorie) pour Films, Séries et Direct.
+3. **Liste des contenus** de la catégorie choisie, puis fiche (films, séries) ou lecture (chaînes).
+
+Il n'y a donc que deux niveaux avant les contenus : univers → catégorie. Aucun sous-niveau de catégorie n'a été vu.
+
+### 1.2 Regroupements proposés et ordre d'affichage
+
+| Regroupement | Vu dans la référence ? | Ordre d'affichage |
+| --- | --- | --- |
+| Type de média (Films, Séries, Direct, Radio) | oui | Films, Séries, Direct, Réglages dans le carrousel d'accueil |
+| Catégorie du serveur (nom + image + numéro d'ordre) | oui | Croissant selon un champ d'ordre fourni par le serveur |
+| Langue | partiel : un paramètre de langue semble accompagner les demandes de films et de séries (à confirmer) | Sans objet (filtre, pas un ordre) |
+| Genre | à confirmer : seulement si le serveur le met dans le nom de catégorie | Même ordre que les catégories |
+| Pays | non vu | — |
+| Plateforme | non vu | — |
+| Année | non vu | — |
+| Qualité | non vu | — |
+| Saison | non vu au niveau catalogue ; les saisons n'existent que dans la fiche d'une série | Numérique croissant dans la fiche |
+| Masquage par l'utilisateur | oui, pour le Direct seulement (page « bouquets » dans les réglages, derrière un code) | Les catégories masquées disparaissent de la grille |
+| Retouche locale de la liste reçue | oui : une entrée est ajoutée côté Films et la dernière est retirée côté Séries (à confirmer, but non établi) | — |
+
+### 1.3 Règle générique de rattachement d'une catégorie à un groupe
+
+Décrite en mots, sans donnée d'un serveur réel :
+
+- le **type de média** décide de l'univers : une catégorie reçue par la demande « films » va dans Films, par la demande
+  « séries » dans Séries, par la demande « direct » dans Direct ;
+- à l'intérieur d'un univers, **aucun regroupement n'est déduit du nom** : la référence affiche les catégories du serveur
+  une par une, dans l'ordre du champ d'ordre ; la langue est demandée au serveur plutôt que reconnue dans le nom (à confirmer) ;
+- la liste est **gardée en cache local** et remplacée quand la liste du réseau diffère (comparaison identifiant, nom, ordre,
+  image) ;
+- l'utilisateur peut **masquer** une catégorie de direct ; le masque est enregistré localement.
+
+## 2. Comparaison avec Tayef
+
+Fichiers : `domain/catalog/CatalogGroupRules.kt`, `domain/catalog/CatalogGroups.kt` (`GroupId`, `FilterKey`),
+`domain/catalog/CatalogLayoutBuilder.kt`, libellés dans `ui/browse/BrowseComponents.kt`.
+
+### 2.1 Ce qui existe déjà chez Tayef
+
+| Univers | Groupes, dans l'ordre d'affichage (`CatalogLayoutBuilder`) | Filtres (dimensions) |
+| --- | --- | --- |
+| Films | Derniers films · Films arabes · Films tunisiens · Films égyptiens · Films d'animation · Les mieux notés · Autres catégories | Catégorie du serveur (nom d'origine) dans « Autres catégories » et dans les groupes qui en ont plusieurs |
+| Séries | Dernières séries · Séries arabes · Anglais / International · Netflix · Apple TV+ · Autres catégories · Anime | Langue (anglais, français, arabe, turc) et plateforme (sept) dans « Dernières séries » ; catégorie dans les autres groupes |
+| Direct | Maghreb · beIN · Sport · Info · Divertissement · Documentaires et Enfants · Toutes les chaînes | Pays du Maghreb, compétitions sportives, langue (si au moins deux), thème (documentaire, enfants) |
+
+Règle générique de rattachement chez Tayef (`NameMatcher`) :
+
+- la correspondance se fait sur le **nom de la catégorie du serveur**, jamais sur les titres ;
+- noms normalisés (casse, accents, signes arabes) puis comparés par **jetons entiers** (« arab » ne se déclenche pas dans
+  « arabesque ») ;
+- **code de langue ou de pays à deux lettres** reconnu seulement en premier ou en dernier jeton (« AR | Action ») ;
+- **mots écartés** (sous-titres) : une catégorie « films anglais sous-titrés arabe » n'est pas un film arabe ;
+- mot-clé de **plateforme** reconnu dans le nom (aucune attribution inventée) ;
+- une catégorie de Direct ne tombe que dans **un seul** groupe thématique (premier gagnant) ;
+- ce qui ne correspond à rien reste dans « Autres catégories », « Séries » ou « Toutes les chaînes » : **aucun contenu perdu**.
+
+### 2.2 Ce qui manque chez Tayef
+
+| Manque | Détail | Effort | Remarque |
+| --- | --- | --- | --- |
+| Masquer des catégories par l'utilisateur | Aucun réglage ; la référence le propose pour le Direct, derrière un code | M | Voir `fonctions.md`. Stockage local par source, hors catalogue. |
+| Filtres de langue et de plateforme sur les films | Ils n'existent que pour les séries et le direct ; « Derniers films » n'a aucun filtre | S à M | Les règles (`LANGUAGES`, `PLATFORMS`) sont déjà prêtes à servir. |
+| Ordre du serveur proposé en option | Tayef impose l'ordre des groupes du produit ; l'ordre du serveur n'est pas offert | S | Peut aider un utilisateur qui connaît sa liste ; jamais en défaut. |
+| Section Radio | Absente | M | Hors périmètre tant qu'aucun besoin n'est exprimé. |
+| Regroupement par genre | Seul le nom de catégorie du serveur sert de genre | — | Volontaire : pas de genre inventé. |
+| Regroupement par année | Absent | — | Volontaire : le serveur ne donne que la date d'ajout, pas l'année de sortie. |
+| Regroupement par qualité (4K, HD) | Absent | M | Des badges existent déjà sur les titres (`DisplayTitle`) ; un filtre exigerait une règle sur les noms de catégories. |
+
+### 2.3 Ce qui est mieux chez Tayef
+
+- Règles **centralisées, testées et lisibles** (`CatalogGroupRules`, tests dans `app/src/test/.../domain/catalog/`) au lieu
+  d'une liste à plat sans logique.
+- **Aucun contenu perdu, aucun groupe vide, aucun doublon de groupe** (invariants de `CatalogLayoutBuilder`).
+- Recoupements utiles possibles (une série « Netflix en anglais » est dans les deux groupes) sans duplication en base.
+- Langue et plateforme sont des **dimensions distinctes** et combinables ; les filtres ne forment jamais un niveau de plus (D22).
+- Reconnaissance **FR / AR** avec normalisation arabe, absente d'une simple liste de noms.
+- Noms et identifiants du serveur **conservés tels quels** ; rien n'est renommé ni fusionné.
+- Mise à jour par lots avec **génération** : le dernier contenu valide n'est jamais détruit par une actualisation.
+
+## 3. Suites possibles (un ticket chacune, au choix du propriétaire)
+
+1. Masquage de catégories de direct par source, avec code facultatif.
+2. Filtres de langue et de plateforme pour les films (réemploi des règles existantes).
+3. Option « ordre du serveur » dans le panneau de filtres.
+
+## Non vérifié
+
+- Le comportement réel de la référence n'a pas été exécuté ; tout vient du code décompilé et des ressources.
+- Les retouches locales de listes (ajout, retrait) sont décrites telles que lues, sans certitude sur leur but.
+
