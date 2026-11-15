@@ -27,14 +27,15 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Signé avec la clé debug pour pouvoir l'installer directement sur ta TV.
             signingConfig = signingConfigs.getByName("debug")
         }
-        // Version optimisée pour **mesurer les performances finales** sur la TV (R8 : code et ressources réduits, aucun
-        // outil de débogage). Même signature, mêmes sources que « release » ; ses règles sont dans proguard-rules.pro. Les
-        // tests unitaires ne sont exécutés que sur « debug » (voir androidComponents plus bas). Non validée sur appareil
-        // tant qu'elle n'a pas été installée : `release` reste la version de référence.
+        // « release » est désormais réduite par R8 (validée sur la box, ticket #51). « optimized » reste un alias de même
+        // configuration (mêmes règles proguard-rules.pro). Les tests unitaires ne sont exécutés que sur « debug » (voir
+        // androidComponents plus bas).
         create("optimized") {
             initWith(getByName("release"))
             isMinifyEnabled = true
