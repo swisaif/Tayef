@@ -1,38 +1,33 @@
 package fr.swisaif.tayef.ui.account
 
 import android.text.format.Formatter
-import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.tv.material3.Button
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -57,7 +52,6 @@ import fr.swisaif.tayef.ui.common.formatDate
 import fr.swisaif.tayef.ui.common.formatDateTime
 import fr.swisaif.tayef.ui.theme.AppColors
 import fr.swisaif.tayef.ui.theme.Dimens
-import fr.swisaif.tayef.ui.theme.marqueeButtonColors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -301,10 +295,15 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
     val homeScreen by vm.homeScreen.collectAsStateWithLifecycle()
     val storage by vm.storage.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val refreshFocus = remember { FocusRequester() }
+    val firstDetailFocus = remember { FocusRequester() }
+    val navFocus = remember { List(SettingsPage.entries.size) { FocusRequester() } }
+    var selected by rememberSaveable { mutableIntStateOf(0) }
+    var detailFocused by remember { mutableStateOf(false) }
     var confirmClearProgress by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    InitialFocus(true, refreshFocus)
+    InitialFocus(true, navFocus[selected])
+    // Retour depuis le détail ramène sur la liste de gauche ; depuis la liste, il quitte l'écran comme d'habitude.
+    BackHandler(enabled = detailFocused) { navFocus[selected].requestFocus() }
     val info = state.info
 
     // Le contexte publié doit être celui des réglages à chaque affichage de la section.
@@ -312,165 +311,171 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
         container.sessionState.update { it.copy(section = "ACCOUNT", path = emptyList(), scroll = emptyList(), focusKey = null, selected = null) }
     }
 
-    Column(
+    Row(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .padding(start = Dimens.ContentStart, end = Dimens.SafeH, top = Dimens.SafeV, bottom = Dimens.SafeV),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(32.dp),
     ) {
-        SectionTitle(stringResource(R.string.account_title))
+        // Liste fixe (1/3) : Droite / OK entrent dans le détail de la page focalisée.
         Column(
             Modifier
-                .widthIn(max = 640.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(AppColors.Panel)
-                .padding(28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .weight(1f)
+                .fillMaxHeight()
+                .focusProperties { right = firstDetailFocus },
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            InfoRow(stringResource(R.string.account_server), state.server)
-            InfoRow(stringResource(R.string.account_user), state.username)
-            InfoRow(stringResource(R.string.account_status), info?.status ?: stringResource(R.string.account_status_unknown))
-            InfoRow(stringResource(R.string.account_expires), formatDate(info?.expDate) ?: stringResource(R.string.account_no_limit))
-            InfoRow(stringResource(R.string.account_connections), stringResource(R.string.account_connections_value, info?.activeConnections ?: "0", info?.maxConnections ?: "?"))
-            val last = lastRefresh
-            Text(
-                stringResource(R.string.sync_last_refresh, last?.let(::formatDateTime) ?: stringResource(R.string.sync_never)),
-                style = MaterialTheme.typography.bodyLarge,
-                color = AppColors.TextMuted,
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Button(onClick = vm::refresh, colors = marqueeButtonColors(), modifier = Modifier.focusRequester(refreshFocus)) {
-                Icon(painterResource(R.drawable.ic_tayef_refresh), contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(if (state.refreshing || sync.inProgress) R.string.account_refreshing else R.string.account_refresh))
-            }
-            Button(onClick = vm::clearCache, colors = marqueeButtonColors()) {
-                Text(stringResource(R.string.account_clear_cache))
-            }
-            Button(onClick = vm::fullReload, colors = marqueeButtonColors()) {
-                Text(stringResource(R.string.settings_full_reload))
-            }
-        }
-
-        // Place occupée et vidage du cache d'images (ticket #61).
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            val usage = storage
-            Text(
-                if (usage == null) {
-                    stringResource(R.string.storage_usage_measuring)
-                } else {
-                    stringResource(
-                        R.string.storage_usage,
-                        Formatter.formatShortFileSize(context, usage.imageCacheBytes),
-                        Formatter.formatShortFileSize(context, usage.catalogBytes),
-                    )
-                },
-                style = MaterialTheme.typography.bodyLarge,
-                color = AppColors.TextMuted,
-            )
-            Button(onClick = vm::clearImageCache, colors = marqueeButtonColors()) {
-                Text(stringResource(R.string.storage_clear_images))
-            }
-        }
-
-        // Lecture : seuil « regardé » (80 à 99 %, défaut 92 %).
-        Text(stringResource(R.string.settings_playback), style = MaterialTheme.typography.titleMedium)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(stringResource(R.string.settings_watched_threshold), style = MaterialTheme.typography.bodyLarge)
-            Button(
-                onClick = { vm.changeThreshold(-1) },
-                enabled = threshold > WatchedPolicy.MIN_THRESHOLD_PERCENT,
-                colors = marqueeButtonColors(),
-            ) { Text("−") }
-            Text(stringResource(R.string.settings_watched_threshold_value, threshold), style = MaterialTheme.typography.titleMedium)
-            Button(
-                onClick = { vm.changeThreshold(+1) },
-                enabled = threshold < WatchedPolicy.MAX_THRESHOLD_PERCENT,
-                colors = marqueeButtonColors(),
-            ) { Text("+") }
-        }
-
-        // Introduction de démarrage : le son est facultatif et ne concerne jamais les contenus.
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(stringResource(R.string.settings_startup_sound), style = MaterialTheme.typography.bodyLarge)
-            Button(onClick = vm::toggleStartupSound, colors = marqueeButtonColors()) {
-                Text(stringResource(if (startupSound) R.string.common_on else R.string.common_off))
-            }
-        }
-
-        // Bip de navigation à la télécommande (ticket #33) : jamais pendant la lecture.
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(stringResource(R.string.settings_navigation_sound), style = MaterialTheme.typography.bodyLarge)
-            Button(onClick = vm::toggleNavigationSound, colors = marqueeButtonColors()) {
-                Text(stringResource(if (navigationSound) R.string.common_on else R.string.common_off))
-            }
-        }
-
-        // Catégories masquées (ticket #85) : par source, réaffichables à tout moment.
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(stringResource(R.string.settings_hidden_categories), style = MaterialTheme.typography.bodyLarge)
-            Button(
-                onClick = {
-                    vm.loadCategoriesToHide()
-                    hiddenPanelOpen = true
-                },
-                colors = marqueeButtonColors(),
-            ) { Text(stringResource(R.string.settings_hidden_categories_manage)) }
-            val hiddenTotal = hiddenCategories.values.sumOf { it.size }
-            if (hiddenTotal > 0) {
-                Text(
-                    pluralStringResource(R.plurals.hidden_categories_count, hiddenTotal, hiddenTotal),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AppColors.TextMuted,
+            SectionTitle(stringResource(R.string.nav_settings))
+            SettingsPage.entries.forEachIndexed { index, page ->
+                SettingsNavItem(
+                    label = stringResource(page.title),
+                    selected = index == selected,
+                    onFocused = { selected = index },
+                    onOpen = { runCatching { firstDetailFocus.requestFocus() } },
+                    modifier = Modifier.focusRequester(navFocus[index]),
                 )
             }
         }
-        if (hiddenPanelOpen) {
-            HiddenCategoriesPanel(
-                categories = categoriesToHide,
-                hidden = hiddenCategories,
-                onToggle = vm::setCategoryHidden,
-                onShowAll = vm::showAllCategories,
-                onDismiss = { hiddenPanelOpen = false },
-            )
-        }
 
-        // Langues du catalogue (ticket #108) : le français, l'anglais et l'arabe restent toujours affichés.
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(stringResource(R.string.settings_other_languages), style = MaterialTheme.typography.bodyLarge)
-                Button(onClick = vm::toggleOtherLanguages, colors = marqueeButtonColors()) {
-                    Text(
-                        stringResource(
-                            if (otherLanguagesShown) R.string.settings_other_languages_shown else R.string.settings_other_languages_hidden,
-                        ),
+        // Détail (2/3) : Gauche revient à l'entrée de la liste.
+        Column(
+            Modifier
+                .weight(2f)
+                .fillMaxHeight()
+                .focusProperties { left = navFocus[selected] }
+                .onFocusChanged { detailFocused = it.hasFocus },
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val on = stringResource(R.string.common_on)
+            val off = stringResource(R.string.common_off)
+            SettingsPane(stringResource(SettingsPage.entries[selected].title), Modifier.weight(1f, fill = false)) {
+                when (SettingsPage.entries[selected]) {
+                    SettingsPage.SOURCE -> {
+                        SettingsInfoRow(stringResource(R.string.account_server), state.server)
+                        SettingsInfoRow(stringResource(R.string.account_user), state.username)
+                        SettingsInfoRow(stringResource(R.string.account_status), info?.status ?: stringResource(R.string.account_status_unknown))
+                        SettingsInfoRow(stringResource(R.string.account_expires), formatDate(info?.expDate) ?: stringResource(R.string.account_no_limit))
+                        SettingsInfoRow(
+                            stringResource(R.string.account_connections),
+                            stringResource(R.string.account_connections_value, info?.activeConnections ?: "0", info?.maxConnections ?: "?"),
+                        )
+                        val last = lastRefresh
+                        Text(
+                            stringResource(R.string.sync_last_refresh, last?.let(::formatDateTime) ?: stringResource(R.string.sync_never)),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AppColors.TextMuted,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        )
+                        SettingsRow(
+                            label = stringResource(if (state.refreshing || sync.inProgress) R.string.account_refreshing else R.string.account_refresh),
+                            onClick = vm::refresh,
+                            modifier = Modifier.focusRequester(firstDetailFocus),
+                        ) { Icon(painterResource(R.drawable.ic_tayef_refresh), contentDescription = null) }
+                        SettingsRow(label = stringResource(R.string.account_clear_cache), onClick = vm::clearCache)
+                        SettingsRow(label = stringResource(R.string.settings_full_reload), onClick = vm::fullReload)
+                    }
+
+                    SettingsPage.PLAYBACK -> SettingsStepperRow(
+                        label = stringResource(R.string.settings_watched_threshold),
+                        valueText = stringResource(R.string.settings_watched_threshold_value, threshold),
+                        hint = stringResource(R.string.settings_threshold_hint),
+                        canDecrease = threshold > WatchedPolicy.MIN_THRESHOLD_PERCENT,
+                        canIncrease = threshold < WatchedPolicy.MAX_THRESHOLD_PERCENT,
+                        onDecrease = { vm.changeThreshold(-1) },
+                        onIncrease = { vm.changeThreshold(+1) },
+                        modifier = Modifier.focusRequester(firstDetailFocus),
                     )
+
+                    // Introduction de démarrage : le son est facultatif et ne concerne jamais les contenus ; bip de navigation (ticket #33) : jamais pendant la lecture.
+                    SettingsPage.SOUNDS -> {
+                        SettingsToggleRow(
+                            stringResource(R.string.settings_startup_sound), startupSound, vm::toggleStartupSound, on, off,
+                            Modifier.focusRequester(firstDetailFocus),
+                        )
+                        SettingsToggleRow(stringResource(R.string.settings_navigation_sound), navigationSound, vm::toggleNavigationSound, on, off)
+                    }
+
+                    SettingsPage.CATALOG -> {
+                        // Catégories masquées (ticket #85) : par source, réaffichables à tout moment.
+                        val hiddenTotal = hiddenCategories.values.sumOf { it.size }
+                        SettingsRow(
+                            label = stringResource(R.string.settings_hidden_categories),
+                            onClick = {
+                                vm.loadCategoriesToHide()
+                                hiddenPanelOpen = true
+                            },
+                            modifier = Modifier.focusRequester(firstDetailFocus),
+                        ) {
+                            SettingsValue(
+                                if (hiddenTotal > 0) {
+                                    pluralStringResource(R.plurals.hidden_categories_count, hiddenTotal, hiddenTotal)
+                                } else {
+                                    stringResource(R.string.settings_hidden_categories_manage)
+                                },
+                            )
+                        }
+                        // Langues du catalogue (ticket #108) : le français, l'anglais et l'arabe restent toujours affichés.
+                        SettingsToggleRow(
+                            label = stringResource(R.string.settings_other_languages),
+                            checked = otherLanguagesShown,
+                            onToggle = vm::toggleOtherLanguages,
+                            onText = stringResource(R.string.settings_other_languages_shown),
+                            offText = stringResource(R.string.settings_other_languages_hidden),
+                            note = stringResource(R.string.settings_other_languages_note),
+                        )
+                    }
+
+                    SettingsPage.HOME -> HomeScreenDetail(homeScreen, onPublish = vm::publishHomeScreen, firstFocus = firstDetailFocus)
+
+                    // Place occupée et vidage du cache d'images (ticket #61).
+                    SettingsPage.STORAGE -> {
+                        val usage = storage
+                        Text(
+                            if (usage == null) {
+                                stringResource(R.string.storage_usage_measuring)
+                            } else {
+                                stringResource(
+                                    R.string.storage_usage,
+                                    Formatter.formatShortFileSize(context, usage.imageCacheBytes),
+                                    Formatter.formatShortFileSize(context, usage.catalogBytes),
+                                )
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AppColors.TextMuted,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        )
+                        SettingsRow(
+                            label = stringResource(R.string.storage_clear_images),
+                            onClick = vm::clearImageCache,
+                            modifier = Modifier.focusRequester(firstDetailFocus),
+                        )
+                    }
+
+                    SettingsPage.DATA -> {
+                        SettingsRow(
+                            label = stringResource(R.string.settings_clear_progress),
+                            onClick = { confirmClearProgress = true },
+                            modifier = Modifier.focusRequester(firstDetailFocus),
+                        )
+                        SettingsRow(label = stringResource(R.string.action_exit), onClick = onRequestExit)
+                        SettingsRow(label = stringResource(R.string.account_logout), onClick = { confirmDelete = true }, danger = true)
+                    }
                 }
             }
-            Text(
-                stringResource(R.string.settings_other_languages_note),
-                style = MaterialTheme.typography.bodyMedium,
-                color = AppColors.TextMuted,
-            )
-        }
-
-        HomeScreenSection(homeScreen, onPublish = vm::publishHomeScreen)
-
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Button(onClick = { confirmClearProgress = true }, colors = marqueeButtonColors()) {
-                Text(stringResource(R.string.settings_clear_progress))
-            }
-            Button(onClick = onRequestExit, colors = marqueeButtonColors()) {
-                Text(stringResource(R.string.action_exit))
-            }
-            Button(onClick = { confirmDelete = true }, colors = marqueeButtonColors()) {
-                Text(stringResource(R.string.account_logout))
+            val message = state.messageRes?.let { stringResource(it) } ?: state.message
+            message?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = AppColors.TextMuted, modifier = Modifier.padding(horizontal = 12.dp))
             }
         }
-        val message = state.messageRes?.let { stringResource(it) } ?: state.message
-        message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = AppColors.TextMuted) }
+    }
+    if (hiddenPanelOpen) {
+        HiddenCategoriesPanel(
+            categories = categoriesToHide,
+            hidden = hiddenCategories,
+            onToggle = vm::setCategoryHidden,
+            onShowAll = vm::showAllCategories,
+            onDismiss = { hiddenPanelOpen = false },
+        )
     }
 
     if (confirmClearProgress) {
@@ -501,51 +506,54 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
     }
 }
 
-@Composable
-private fun InfoRow(label: String, value: String) {
-    Row {
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = AppColors.TextMuted, modifier = Modifier.width(160.dp))
-        Text(value, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
 /**
  * Accueil Android TV (ticket #50) : pourquoi les cartes « Continuer à regarder » de Tayef apparaissent ou non sur l'accueil
  * du système. Des états et des nombres seulement ; l'affichage final reste décidé par le lanceur.
  */
 @Composable
-private fun HomeScreenSection(status: AccountViewModel.HomeScreenStatus?, onPublish: () -> Unit) {
-    Text(stringResource(R.string.settings_home_screen), style = MaterialTheme.typography.titleMedium)
-    Column(
-        Modifier
-            .widthIn(max = 640.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(AppColors.Panel)
-            .padding(28.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+private fun HomeScreenDetail(status: AccountViewModel.HomeScreenStatus?, onPublish: () -> Unit, firstFocus: FocusRequester) {
+    run {
         val yes = stringResource(R.string.common_yes)
         val no = stringResource(R.string.common_no)
         val diagnostics = status?.diagnostics
-        InfoRow(stringResource(R.string.settings_home_screen_supported), if (status?.supported == true) yes else no)
-        InfoRow(stringResource(R.string.settings_home_screen_permission), if (status?.permission == true) yes else no)
-        InfoRow(
+        SettingsInfoRow(stringResource(R.string.settings_home_screen_supported), if (status?.supported == true) yes else no)
+        SettingsInfoRow(stringResource(R.string.settings_home_screen_permission), if (status?.permission == true) yes else no)
+        SettingsInfoRow(
             stringResource(R.string.settings_home_screen_cards),
             stringResource(R.string.settings_home_screen_cards_value, diagnostics?.planned ?: 0, diagnostics?.published ?: 0),
         )
         if ((diagnostics?.hiddenByLauncher ?: 0) > 0) {
-            InfoRow(stringResource(R.string.settings_home_screen_hidden), (diagnostics?.hiddenByLauncher ?: 0).toString())
+            SettingsInfoRow(stringResource(R.string.settings_home_screen_hidden), (diagnostics?.hiddenByLauncher ?: 0).toString())
         }
         if (diagnostics?.readable == false) {
-            InfoRow(stringResource(R.string.settings_home_screen_cards), stringResource(R.string.settings_home_screen_unreadable))
+            SettingsInfoRow(stringResource(R.string.settings_home_screen_cards), stringResource(R.string.settings_home_screen_unreadable))
         }
-        InfoRow(
+        SettingsInfoRow(
             stringResource(R.string.settings_home_screen_error),
             diagnostics?.lastError ?: stringResource(R.string.settings_home_screen_no_error),
         )
-        Text(stringResource(R.string.settings_home_screen_note), style = MaterialTheme.typography.bodyMedium, color = AppColors.TextMuted)
-    }
-    Button(onClick = onPublish, enabled = status?.busy != true, colors = marqueeButtonColors()) {
-        Text(stringResource(R.string.settings_home_screen_publish))
+        Text(
+            stringResource(R.string.settings_home_screen_note),
+            style = MaterialTheme.typography.bodyMedium,
+            color = AppColors.TextMuted,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+        SettingsRow(
+            label = stringResource(R.string.settings_home_screen_publish),
+            onClick = onPublish,
+            enabled = status?.busy != true,
+            modifier = Modifier.focusRequester(firstFocus),
+        )
     }
 }
+
+private enum class SettingsPage(val title: Int) {
+    SOURCE(R.string.settings_section_source),
+    PLAYBACK(R.string.settings_playback),
+    SOUNDS(R.string.settings_section_sounds),
+    CATALOG(R.string.settings_section_catalog),
+    HOME(R.string.settings_home_screen),
+    STORAGE(R.string.settings_section_storage),
+    DATA(R.string.settings_section_data),
+}
+

@@ -390,6 +390,12 @@
     <string name="keyboard_mode_french">Clavier français</string>
     <string name="keyboard_mode_symbols">Symboles</string>
     <string name="settings_navigation_sound">Son de navigation</string>
+    <string name="settings_section_source">Source</string>
+    <string name="settings_section_sounds">Sons</string>
+    <string name="settings_section_catalog">Catalogue</string>
+    <string name="settings_section_storage">Stockage</string>
+    <string name="settings_section_data">Données et session</string>
+    <string name="settings_threshold_hint">Gauche / Droite pour modifier</string>
     <string name="settings_hidden_categories">Catégories masquées</string>
     <string name="settings_hidden_categories_manage">Gérer</string>
     <string name="settings_hidden_categories_show_all">Tout réafficher</string>
