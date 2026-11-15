@@ -20,10 +20,6 @@
 # Routes de navigation : petites classes sérialisables résolues par leur type.
 -keep class fr.swisaif.tayef.ui.navigation.** { *; }
 
-# Focus Compose : sous R8 la navigation ↓/↑ sautait la rangée « Continuer la lecture » de l'Accueil (constaté sur la box,
-# absent en debug). La recherche de focus compare des FocusRequester spéciaux (Default, Cancel) par identité.
--keep class androidx.compose.ui.focus.** { *; }
-
 # Traces d'erreur lisibles.
 -keepattributes SourceFile, LineNumberTable
 -renamesourcefileattribute SourceFile
