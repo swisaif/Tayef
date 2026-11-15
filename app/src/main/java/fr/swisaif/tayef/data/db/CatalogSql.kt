@@ -122,10 +122,11 @@ internal object CatalogSql {
     }
 
     /**
-     * Note numérique de la source (règle de `MovieRating`) : virgule décimale acceptée, premier nombre lu par SQLite
-     * (« 8/10 » → 8), texte ou absence → 0 (non noté).
+     * Note numérique de la source (règle de `MovieRating` / `CategoryCover.ratingScore`), calculée à l'écriture dans la
+     * colonne indexée `ratingScore` (ticket #78) : virgule décimale acceptée, premier nombre (« 8/10 » → 8), texte ou
+     * absence → 0 (non noté). Avant, une expression calculée à chaque page empêchait tout index.
      */
-    internal const val RATING_EXPR = "COALESCE(CAST(REPLACE(item.rating, ',', '.') AS REAL), 0)"
+    internal const val RATING_EXPR = "item.ratingScore"
 
     private const val MAX_TOKENS = 8
 }
