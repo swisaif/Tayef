@@ -263,6 +263,7 @@
     <string name="browse_section_failed">Cette section n’a pas pu être actualisée ; vos données locales sont conservées. Les autres sections restent disponibles.</string>
     <string name="browse_filtered_favorites_empty">Aucun favori dans ce groupe.</string>
     <string name="browse_filtered_recent_empty">Aucune chaîne regardée récemment dans ce groupe.</string>
+    <string name="filters_back_hint">Retour pour fermer</string>
     <string name="filters_title">Filtres</string>
     <string name="filters_brand_notice">Regroupements d’après le nom des catégories de votre source. Aucun lien avec les marques citées.</string>
     <string name="filters_category_search_hint">Filtrer les catégories</string>

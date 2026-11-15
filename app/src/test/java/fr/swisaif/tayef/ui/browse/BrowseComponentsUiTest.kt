@@ -198,8 +198,78 @@ class BrowseComponentsUiTest {
         assertEquals(listOf("category:13"), toggled)
         assertTrue("noms d'origine conservés", otherGroup.filters.any { it.categoryName == "Western spaghetti" })
     }
+
+    // ------------------------------------------------------------ Ticket #67 : un seul OK, « Terminé » toujours visible
+
+    @Test
+    fun `picking a sub category applies it and closes the panel in one ok`() {
+        val events = mutableListOf<String>()
+        compose.setContent {
+            TayefTheme {
+                FilterPanelContent(
+                    otherGroup, BrowseSelection(GroupId.OTHER_MOVIES),
+                    onToggle = { events += "toggle:${it.id}" }, onClear = { events += "clear:$it" }, onReset = {},
+                    onDismiss = { events += "dismiss" }, onPicked = { events += "picked" },
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Western spaghetti · 3").performSemanticsAction(SemanticsActions.OnClick)
+
+        assertEquals("filtre appliqué puis panneau fermé, jamais « Terminé » nécessaire", listOf("toggle:category:13", "picked"), events)
+    }
+
+    @Test
+    fun `choosing all sub categories also closes the panel`() {
+        val events = mutableListOf<String>()
+        compose.setContent {
+            TayefTheme {
+                FilterPanelContent(
+                    otherGroup, BrowseSelection(GroupId.OTHER_MOVIES),
+                    onToggle = {}, onClear = { events += "clear:$it" }, onReset = {}, onDismiss = {}, onPicked = { events += "picked" },
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onAllNodesWithText("Tous")[0].performSemanticsAction(SemanticsActions.OnClick)
+
+        assertEquals(listOf("clear:${FilterDimension.CATEGORY}", "picked"), events)
+    }
+
+    @Test
+    fun `other dimensions keep the panel open to combine filters`() {
+        var picked = 0
+        val toggled = mutableListOf<String>()
+        compose.setContent {
+            TayefTheme {
+                FilterPanelContent(
+                    seriesGroup, BrowseSelection(GroupId.SERIES),
+                    onToggle = { toggled += it.id }, onClear = {}, onReset = {}, onDismiss = {}, onPicked = { picked++ },
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Netflix").performSemanticsAction(SemanticsActions.OnClick)
+
+        assertEquals(listOf("platform:netflix"), toggled)
+        assertEquals("le panneau reste ouvert", 0, picked)
+    }
+
+    @Test
+    fun `done is in the header, visible above a long list without scrolling`() {
+        compose.setContent {
+            TayefTheme {
+                FilterPanelContent(otherGroup, BrowseSelection(GroupId.OTHER_MOVIES), onToggle = {}, onClear = {}, onReset = {}, onDismiss = {})
+            }
+        }
+        compose.waitForIdle()
+
+        val done = compose.onNodeWithText("Terminé").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val firstChip = compose.onNodeWithText("Genre numéro 1 · 3").fetchSemanticsNode().boundsInRoot
+        assertTrue("« Terminé » au-dessus de la liste", done.bottom <= firstChip.top)
+        compose.onNodeWithText("Retour pour fermer").assertIsDisplayed()
+    }
 }
-
-
-
-
