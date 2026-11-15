@@ -105,5 +105,21 @@ class CatalogSqlTest {
         assertEquals(listOf<Any?>("in*", "s", "MOVIE", 300), args(q).map { if (it is Long) it.toInt() else it })
         assertTrue(q.sql.contains("LIMIT ?"))
     }
-}
 
+    /**
+     * Mesuré sur un catalogue synthétique : avec un simple `JOIN`, le planificateur choisit `item` comme boucle externe
+     * (pour servir `ORDER BY addedAt … LIMIT` sans tri, ou quand les catégories sont peu nombreuses) et relance la requête
+     * `MATCH` à chaque ligne : une recherche « fautes de frappe » prenait ~10 s pour 28 000 éléments. `CROSS JOIN` fige
+     * l'ordre : l'index plein texte est lu une fois, chaque correspondance l'est ensuite par son `rowid`.
+     */
+    @Test
+    fun `the full text index is always the outer loop of the join`() {
+        val join = "FROM item_fts CROSS JOIN item ON item_fts.docid = item.rowid"
+        val query = CatalogQuery("s", ContentType.MOVIE, categories = CategoryScope.Only(setOf("1")), text = "dune", collapseVariants = true)
+
+        assertTrue(CatalogSql.select(query, 60, 0).sql.contains(join))
+        assertTrue("le comptage aussi", CatalogSql.count(query).sql.contains(join))
+        assertTrue("les candidats aussi", CatalogSql.candidates("s", "MOVIE", "du", 300)!!.sql.contains(join))
+        assertFalse("sans texte, jamais de jointure plein texte", CatalogSql.select(query.copy(text = ""), 60, 0).sql.contains("item_fts"))
+    }
+}
