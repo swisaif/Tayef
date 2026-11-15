@@ -33,8 +33,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,7 +52,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -85,6 +82,8 @@ import fr.swisaif.tayef.R
 import fr.swisaif.tayef.data.initials
 import fr.swisaif.tayef.ui.theme.AppColors
 import fr.swisaif.tayef.ui.theme.marqueeButtonColors
+import androidx.compose.ui.res.painterResource
+import androidx.annotation.DrawableRes
 
 // ------------------------------------------------------------------ Focus
 
@@ -156,7 +155,7 @@ fun ErrorBox(message: String, onRetry: (() -> Unit)?, modifier: Modifier = Modif
             Text(message, style = MaterialTheme.typography.titleMedium, color = AppColors.Error, textAlign = TextAlign.Center)
             if (onRetry != null) {
                 Button(onClick = onRetry, colors = marqueeButtonColors(), modifier = Modifier.focusRequester(retryFocus)) {
-                    Icon(Icons.Default.Refresh, contentDescription = null)
+                    Icon(painterResource(R.drawable.ic_tayef_refresh), contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.retry))
                 }
@@ -426,7 +425,7 @@ fun TvTextField(
     fieldModifier: Modifier = Modifier,
     label: String = "",
     placeholder: String = "",
-    leadingIcon: ImageVector? = null,
+    @DrawableRes leadingIcon: Int? = null,
     isPassword: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text,
     imeAction: ImeAction = ImeAction.Next,
@@ -479,7 +478,7 @@ fun TvTextField(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (leadingIcon != null) {
-                        Icon(leadingIcon, contentDescription = null, tint = AppColors.TextMuted, modifier = Modifier.size(22.dp))
+                        Icon(painterResource(leadingIcon), contentDescription = null, tint = AppColors.TextMuted, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(12.dp))
                     }
                     Box(Modifier.weight(1f)) {

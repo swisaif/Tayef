@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +69,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.painterResource
 
 /**
  * Fiche d'un film. La navigation transmet une **référence stable** ([MovieRoute] : identifiant du serveur, titre, affiche,
@@ -268,7 +267,7 @@ fun MovieDetailContent(
                             colors = marqueeButtonColors(),
                             modifier = Modifier.focusRequester(playFocus),
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Icon(painterResource(R.drawable.ic_tayef_play), contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.resume_at, formatDuration(choice.positionMs)))
                         }
@@ -286,7 +285,7 @@ fun MovieDetailContent(
                             colors = marqueeButtonColors(),
                             modifier = Modifier.focusRequester(playFocus),
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Icon(painterResource(R.drawable.ic_tayef_play), contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.detail_play_movie))
                         }

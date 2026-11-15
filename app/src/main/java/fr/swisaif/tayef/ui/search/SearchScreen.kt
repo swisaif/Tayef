@@ -14,8 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -437,7 +435,7 @@ fun SearchContent(
                 value = query,
                 onValueChange = onQueryChange,
                 placeholder = stringResource(R.string.search_hint),
-                leadingIcon = Icons.Default.Search,
+                leadingIcon = R.drawable.ic_tayef_search,
                 imeAction = ImeAction.Search,
                 onImeAction = {
                     onQueryValidated()

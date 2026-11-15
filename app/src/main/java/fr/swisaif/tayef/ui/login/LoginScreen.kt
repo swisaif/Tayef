@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,6 +57,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.painterResource
 
 class LoginViewModel(
     private val repository: XtreamRepository,
@@ -161,7 +160,7 @@ fun LoginScreen(container: AppContainer, onLoggedIn: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Icon(Icons.Default.LiveTv, contentDescription = null, tint = AppColors.Marquee, modifier = Modifier.size(56.dp))
+                Icon(painterResource(R.drawable.ic_tayef_live), contentDescription = null, tint = AppColors.Marquee, modifier = Modifier.size(56.dp))
                 Spacer(Modifier.height(16.dp))
                 Text(stringResource(R.string.app_name), style = MaterialTheme.typography.displaySmall)
                 Spacer(Modifier.height(8.dp))

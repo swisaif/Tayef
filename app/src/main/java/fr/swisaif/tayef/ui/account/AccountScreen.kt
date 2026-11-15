@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,6 +58,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.painterResource
 
 class AccountViewModel(private val container: AppContainer) : ViewModel() {
 
@@ -237,7 +236,7 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Button(onClick = vm::refresh, colors = marqueeButtonColors(), modifier = Modifier.focusRequester(refreshFocus)) {
-                Icon(Icons.Default.Refresh, contentDescription = null)
+                Icon(painterResource(R.drawable.ic_tayef_refresh), contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(if (state.refreshing || sync.inProgress) R.string.account_refreshing else R.string.account_refresh))
             }
