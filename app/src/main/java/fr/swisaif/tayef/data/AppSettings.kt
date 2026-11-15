@@ -41,6 +41,7 @@ class AppSettings(private val store: DataStore<Preferences>) {
         val startupSound = booleanPreferencesKey("startup_sound_enabled")
         val navigationSound = booleanPreferencesKey("navigation_sound_enabled")
         val otherLanguagesShown = booleanPreferencesKey("catalog_other_languages_shown")
+        fun sourceOrder(type: ContentType) = booleanPreferencesKey("browse_source_order_${type.name.lowercase()}")
     }
 
     val player: Flow<PlayerPrefs> = store.data.map { it.toPlayerPrefs() }.distinctUntilChanged()
@@ -104,6 +105,15 @@ class AppSettings(private val store: DataStore<Preferences>) {
 
     suspend fun setOtherLanguagesShown(shown: Boolean) {
         store.edit { it[Keys.otherLanguagesShown] = shown }
+    }
+
+    /** Sections (films, séries) affichées dans l'ordre de la source plutôt que par ajouts récents (ticket #93). */
+    val sourceOrderTypes: Flow<Set<ContentType>> = store.data
+        .map { prefs -> ContentType.entries.filterTo(LinkedHashSet()) { prefs[Keys.sourceOrder(it)] == true } }
+        .distinctUntilChanged()
+
+    suspend fun setSourceOrder(type: ContentType, enabled: Boolean) {
+        store.edit { if (enabled) it[Keys.sourceOrder(type)] = true else it.remove(Keys.sourceOrder(type)) }
     }
 
     private fun Preferences.toPlayerPrefs(): PlayerPrefs {

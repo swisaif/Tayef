@@ -278,6 +278,7 @@
     <string name="browse_filtered_recent_empty">لا توجد قنوات شوهدت مؤخرًا في هذه المجموعة.</string>
     <string name="filters_back_hint">اضغط رجوع للإغلاق</string>
     <string name="filters_title">التصفية</string>
+    <string name="filters_order">الترتيب</string>
     <string name="filters_brand_notice">مجموعات مبنية على أسماء فئات مصدرك. لا علاقة لها بالعلامات التجارية المذكورة.</string>
     <string name="filters_category_search_hint">تصفية الفئات</string>
     <string name="filters_category_no_match">لا توجد فئة مطابقة.</string>

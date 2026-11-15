@@ -135,6 +135,8 @@ fun BrowseScreen(
             family = family,
             initialType = type,
             initialGroupKey = groupKey,
+            sourceOrderTypes = container.settings.sourceOrderTypes,
+            saveSourceOrder = container.settings::setSourceOrder,
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -249,6 +251,7 @@ fun BrowseScreen(
                 onResume = { onOpenResume(groupType) },
                 onReset = vm::resetFilters,
                 filtersModifier = Modifier.focusRequester(filtersFocus).openingTarget(opening, OPENING_SLOT_FILTERS),
+                orderChoice = state.orderChoice,
             )
             if (group?.id == GroupId.MOVIES_TOP_RATED) {
                 // Ticket #6 : périmètre explicite, jamais présenté comme un classement universel.
@@ -260,7 +263,7 @@ fun BrowseScreen(
                 )
             }
             Gap(8)
-            ActiveFilters(selection = state.selection, group = group)
+            ActiveFilters(selection = state.selection, group = group, sourceOrder = state.sourceOrder)
             if (state.sectionFailed) {
                 Gap(8)
                 Row(
@@ -338,6 +341,8 @@ fun BrowseScreen(
             onToggle = vm::toggleOption,
             onClear = vm::clearDimension,
             onReset = vm::resetFilters,
+            sourceOrder = state.sourceOrder.takeIf { state.orderChoice },
+            onSourceOrder = vm::setSourceOrder,
             onDismiss = {
                 filtersOpen = false
                 scope.launch { filtersFocus.requestFocusWhenReady() }

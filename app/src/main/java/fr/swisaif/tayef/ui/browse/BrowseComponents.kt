@@ -240,6 +240,8 @@ fun BrowseToolbar(
     modifier: Modifier = Modifier,
     searchModifier: Modifier = Modifier,
     filtersModifier: Modifier = Modifier,
+    /** Le groupe propose « Ordre de la source » (ticket #93) : le panneau « Filtres » est alors toujours accessible. */
+    orderChoice: Boolean = false,
 ) {
     Row(
         modifier.fillMaxWidth().padding(horizontal = Design.SafeH),
@@ -247,7 +249,7 @@ fun BrowseToolbar(
         horizontalArrangement = Arrangement.spacedBy(Design.ChipGap),
     ) {
         ToolbarButton(stringResource(R.string.browse_search), R.drawable.ic_tayef_search, onSearch, searchModifier)
-        if (group != null && group.filters.isNotEmpty()) {
+        if (group != null && (group.filters.isNotEmpty() || orderChoice)) {
             val count = selection.options.size
             ToolbarButton(
                 label = if (count > 0) stringResource(R.string.browse_filters_count, count) else stringResource(R.string.browse_filters),
@@ -290,12 +292,14 @@ fun BrowseToolbar(
 
 /** Filtres actifs, visibles sans ouvrir le panneau (informatifs : pas de focus, la remise à zéro est dans la barre). */
 @Composable
-fun ActiveFilters(selection: BrowseSelection, group: GroupSpec?, modifier: Modifier = Modifier) {
+fun ActiveFilters(selection: BrowseSelection, group: GroupSpec?, modifier: Modifier = Modifier, sourceOrder: Boolean = false) {
     if (group == null) return
     val active = selection.resolved(group)
-    if (active.isEmpty() && selection.subset == Subset.ALL) return
+    if (active.isEmpty() && selection.subset == Subset.ALL && !sourceOrder) return
     Row(modifier.padding(horizontal = Design.SafeH), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         active.forEach { option -> ActivePill(filterLabel(option)) }
+        // Ticket #93 : l'ordre choisi reste visible sans ouvrir le panneau.
+        if (sourceOrder) ActivePill(stringResource(R.string.sort_source_order))
         when (selection.subset) {
             Subset.FAVORITES -> ActivePill(stringResource(R.string.section_favorites))
             Subset.RECENT -> ActivePill(stringResource(R.string.browse_recent_channels))
@@ -338,9 +342,14 @@ fun FilterPanel(
     onReset: () -> Unit,
     onDismiss: () -> Unit,
     onPicked: () -> Unit = onDismiss,
+    sourceOrder: Boolean? = null,
+    onSourceOrder: (Boolean) -> Unit = {},
 ) {
     DesignDialog(onDismissRequest = onDismiss, panelWidth = 1280, horizontalPadding = 48, verticalPadding = 32) {
-        FilterPanelContent(group, selection, onToggle, onClear, onReset, onDismiss, onPicked = onPicked)
+        FilterPanelContent(
+            group, selection, onToggle, onClear, onReset, onDismiss,
+            onPicked = onPicked, sourceOrder = sourceOrder, onSourceOrder = onSourceOrder,
+        )
     }
 }
 
@@ -356,6 +365,12 @@ fun FilterPanelContent(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     onPicked: () -> Unit = onDismiss,
+    /**
+     * Ticket #93 : `null` = pas de choix d'ordre dans ce groupe ; sinon « Ordre de la source » est choisi ou non. Section
+     * placée après les filtres (elle prend le premier focus seulement s'il n'y a aucun filtre).
+     */
+    sourceOrder: Boolean? = null,
+    onSourceOrder: (Boolean) -> Unit = {},
 ) {
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { firstFocus.requestFocusWhenReady() }
@@ -416,6 +431,23 @@ fun FilterPanelContent(
                                     OptionChip(filterLabel(option), selection.options[dimension] == option.id, { onToggle(option) })
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            if (sourceOrder != null) {
+                item(key = "order") {
+                    val focusFirst = group.dimensions.isEmpty()
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(stringResource(R.string.filters_order), style = TayefType.Title, color = AppColors.TextMuted)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(Design.ChipGap)) {
+                            OptionChip(
+                                label = stringResource(R.string.section_recent),
+                                selected = !sourceOrder,
+                                onClick = { onSourceOrder(false) },
+                                modifier = if (focusFirst) Modifier.focusRequester(firstFocus) else Modifier,
+                            )
+                            OptionChip(stringResource(R.string.sort_source_order), sourceOrder, { onSourceOrder(true) })
                         }
                     }
                 }

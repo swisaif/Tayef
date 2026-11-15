@@ -79,6 +79,9 @@ class BrowseViewModel(
     val family: BrowseFamily,
     private val initialType: ContentType,
     initialGroupKey: String?,
+    /** Sections (films, séries) affichées dans l'ordre de la source (ticket #93), mémorisé par section. */
+    private val sourceOrderTypes: Flow<Set<ContentType>> = flowOf(emptySet()),
+    private val saveSourceOrder: suspend (ContentType, Boolean) -> Unit = { _, _ -> },
 ) : ViewModel() {
 
     data class UiState(
@@ -93,12 +96,17 @@ class BrowseViewModel(
         val sectionFailed: Boolean = false,
         /** Section connue mais sans aucun contenu. */
         val empty: Boolean = false,
+        /** Le groupe affiché propose « Ordre de la source » (ticket #93). */
+        val orderChoice: Boolean = false,
+        /** « Ordre de la source » choisi pour la section du groupe affiché. */
+        val sourceOrder: Boolean = false,
     )
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private val selectionFlow = MutableStateFlow(BrowseSelection())
+    private val sourceOrderState = MutableStateFlow<Set<ContentType>>(emptySet())
     private val layoutsFlow = MutableStateFlow<Map<ContentType, SectionLayout>>(emptyMap())
 
     private val _total = MutableStateFlow(0)
@@ -182,8 +190,10 @@ class BrowseViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Contenus du groupe, par pages. `cachedIn` : survit aux changements de configuration et aux retours d'écran. */
-    val items: Flow<PagingData<CatalogItem>> = combine(selectionFlow, layoutsFlow, favoriteItems, recentIds) { selection, layouts, favorites, recents ->
-        queryFor(selection, layouts, favorites, recents)
+    val items: Flow<PagingData<CatalogItem>> = combine(
+        selectionFlow, layoutsFlow, favoriteItems, recentIds, sourceOrderState,
+    ) { selection, layouts, favorites, recents, sourceOrder ->
+        queryFor(selection, layouts, favorites, recents, sourceOrder)
     }
         .distinctUntilChanged()
         .flatMapLatest { query ->
@@ -213,6 +223,12 @@ class BrowseViewModel(
         }
         viewModelScope.launch {
             syncState.collect { sync -> _state.update { it.copy(sectionFailed = sync.sectionFailures.containsKey(currentType())) } }
+        }
+        viewModelScope.launch {
+            sourceOrderTypes.collect { types ->
+                sourceOrderState.value = types
+                publish()
+            }
         }
     }
 
@@ -297,6 +313,8 @@ class BrowseViewModel(
                 selection = selection,
                 group = spec,
                 syncing = syncing,
+                orderChoice = BrowseQueries.offersOrderChoice(spec),
+                sourceOrder = BrowseQueries.chosenOrder(spec, shown in sourceOrderState.value) != null,
                 // Section connue et complète, mais sans aucun contenu : message plutôt qu'un écran vide.
                 empty = !loading && error == null && spec == null && layouts[shown]?.groups?.isEmpty() == true,
             )
@@ -309,6 +327,7 @@ class BrowseViewModel(
         layouts: Map<ContentType, SectionLayout>,
         favorites: List<FavoriteItem>,
         recents: List<String>,
+        sourceOrder: Set<ContentType>,
     ): CatalogQuery? {
         val sourceId = repository.sourceId ?: return null
         val spec = BrowseQueries.shortcuts(family, layouts).firstOrNull { it.id == selection.group }?.spec ?: return null
@@ -317,7 +336,8 @@ class BrowseViewModel(
             Subset.FAVORITES -> favorites.filter { it.type == spec.id.type && it.sourceId == sourceId }.mapTo(HashSet()) { it.id }
             Subset.RECENT -> if (spec.id.type == ContentType.LIVE) recents.toSet() else emptySet()
         }
-        return BrowseQueries.query(sourceId, selection.pruned(spec), spec, subsetIds)
+        val order = BrowseQueries.chosenOrder(spec, spec.id.type in sourceOrder)
+        return BrowseQueries.query(sourceId, selection.pruned(spec), spec, subsetIds, order)
     }
 
     // --------------------------------------------------------------- Actions
@@ -353,6 +373,25 @@ class BrowseViewModel(
     fun toggleSubset(subset: Subset) = changeFilters { it.withSubset(subset) }
 
     fun resetFilters() = changeFilters { it.reset() }
+
+    /**
+     * Ticket #93 : « Ordre de la source » (ou retour aux ajouts récents) pour la section du groupe affiché, mémorisé. La
+     * liste se relit aussitôt depuis la base, depuis le début.
+     */
+    fun setSourceOrder(enabled: Boolean) {
+        val spec = _state.value.group
+        if (!BrowseQueries.offersOrderChoice(spec)) return
+        val type = spec!!.id.type
+        val current = sourceOrderState.value
+        val next = if (enabled) current + type else current - type
+        if (next == current) return
+        lastScroll = null
+        pendingScroll = null
+        lastFocusedId = null
+        sourceOrderState.value = next
+        publish()
+        viewModelScope.launch { attempt { saveSourceOrder(type, enabled) } }
+    }
 
     private fun changeFilters(change: (BrowseSelection) -> BrowseSelection) {
         val before = selectionFlow.value
