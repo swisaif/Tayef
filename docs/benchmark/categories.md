@@ -141,15 +141,6 @@ Règle générique de rattachement chez Tayef (`NameMatcher`) :
 - Les retouches locales de listes (ajout, retrait) sont décrites telles que lues, sans certitude sur leur but.
 - Aucun essai sur Xiaomi Box.
 
+## Tickets créés
 
-
-
-
-
-
-
-
-
-
-
-
+#85 masquage de catégories · #86 verrouillage par code · #92 filtres langue / plateforme des films · #93 ordre de la source · #90 groupes du Direct dans le lecteur.

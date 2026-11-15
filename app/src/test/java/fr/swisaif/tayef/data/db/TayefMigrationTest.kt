@@ -128,5 +128,58 @@ class TayefMigrationTest {
             db.close()
         }
     }
-}
 
+    // ------------------------------------------------------------------ 2 → 3 (ticket #78)
+
+    private fun createV2(name: String) {
+        helper.createDatabase(name, 2).apply {
+            fun movie(id: String, title: String, rating: String?) = execSQL(
+                "INSERT INTO item (sourceId, type, id, categoryId, title, normTitle, image, rating, extension, num, addedAt, position, generation, variantKey, isPrimary, variantCount) " +
+                    "VALUES ('src', 'MOVIE', '$id', '10', '$title', '${title.lowercase()}', NULL, ${rating?.let { "'$it'" } ?: "NULL"}, 'mp4', NULL, NULL, $id, 1, NULL, 1, 1)",
+            )
+            movie("1", "Dune", "7,5")
+            movie("2", "Arrival", "8/10")
+            movie("3", "Sans note", null)
+            movie("4", "Texte", "bon")
+            movie("5", "Negatif", "-2")
+            execSQL("INSERT INTO item_fts(docid, normTitle) SELECT rowid, normTitle FROM item")
+            close()
+        }
+    }
+
+    @Test
+    fun `2 to 3 fills the rating score with the display rule and validates against the exported schema`() {
+        createV2("mig-23")
+
+        val db = helper.runMigrationsAndValidate("mig-23", 3, true, *TayefMigrations.ALL)
+
+        val scores = db.query("SELECT id, ratingScore FROM item ORDER BY id").use { c ->
+            buildMap { while (c.moveToNext()) put(c.getString(0), c.getDouble(1)) }
+        }
+        assertEquals(mapOf("1" to 7.5, "2" to 8.0, "3" to 0.0, "4" to 0.0, "5" to 0.0), scores)
+        for (id in listOf("1", "2", "3", "4", "5")) {
+            assertEquals("même règle que l'affichage pour $id", fr.swisaif.tayef.domain.catalog.CategoryCover.ratingScore(
+                db.query("SELECT rating FROM item WHERE id = '$id'").use { c -> c.moveToFirst(); if (c.isNull(0)) null else c.getString(0) },
+            ), scores.getValue(id), 0.0)
+        }
+        val indexes = db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'item'").use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(0)) }
+        }
+        assertTrue(indexes.contains("index_item_sourceId_type_position"))
+        assertTrue(indexes.contains("index_item_sourceId_type_ratingScore_addedAt_position"))
+    }
+
+    @Test
+    fun `2 to 3 keeps the full text index and its update triggers`() {
+        createV2("mig-23-fts")
+        val db = helper.runMigrationsAndValidate("mig-23-fts", 3, true, *TayefMigrations.ALL)
+
+        fun match(term: String): List<String> = db.query("SELECT item.id FROM item JOIN item_fts ON item_fts.docid = item.rowid WHERE item_fts MATCH '$term' ORDER BY item.id")
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+
+        assertEquals("le remplissage n'a pas cassé l'index", listOf("1"), match("dune*"))
+        db.execSQL("UPDATE item SET normTitle = 'arrakis' WHERE id = '1'")
+        assertEquals("déclencheurs de mise à jour recréés", listOf("1"), match("arrakis*"))
+        assertTrue(match("dune*").isEmpty())
+    }
+}

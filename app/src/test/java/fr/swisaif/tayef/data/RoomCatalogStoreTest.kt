@@ -482,4 +482,27 @@ class RoomCatalogStoreTest {
         assertEquals("autre source intacte", 2, store.count("b", ContentType.MOVIE, null))
         assertEquals("autre section intacte", 1, store.count("a", ContentType.SERIES, null))
     }
+
+    // ---------------------------------------------------------------- Ticket #78 : note indexée
+
+    @Test
+    fun `top rated reads the stored score, keeps the display rule and the rated only filter`() = runBlocking<Unit> {
+        fun m(id: String, rating: String?, added: Long) =
+            CatalogItem(id, "Film $id", null, ContentType.MOVIE, rating = rating, extension = "mp4", addedAt = added, categoryId = "10")
+        write("a", ContentType.MOVIE, m("1", "7,5", 10), m("2", "8/10", 20), m("3", null, 30), m("4", "9", 5), m("5", "abc", 40), m("6", "12", 50))
+
+        val query = CatalogQuery("a", ContentType.MOVIE, order = ItemOrder.RATING, ratedOnly = true)
+        assertEquals("notes de 0 à 10 seulement, de la meilleure à la moins bonne", listOf("4", "2", "1"), found(query))
+        assertEquals(3, store.queryCount(query))
+        assertEquals(7.5, db.catalogDao().item("a", "MOVIE", "1")?.ratingScore ?: -1.0, 0.0)
+        assertEquals(0.0, db.catalogDao().item("a", "MOVIE", "3")?.ratingScore ?: -1.0, 0.0)
+    }
+
+    @Test
+    fun `a changed rating updates the stored score at the next refresh`() = runBlocking<Unit> {
+        write("a", ContentType.MOVIE, CatalogItem("1", "Film", null, ContentType.MOVIE, rating = "6", categoryId = "10"), at = 10L)
+        write("a", ContentType.MOVIE, CatalogItem("1", "Film", null, ContentType.MOVIE, rating = "8,5", categoryId = "10"), at = 20L)
+
+        assertEquals(8.5, db.catalogDao().item("a", "MOVIE", "1")?.ratingScore ?: -1.0, 0.0)
+    }
 }

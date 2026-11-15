@@ -19,8 +19,8 @@ import org.robolectric.annotation.Config
  * comptage par catégorie, recherche plein texte) passent par un index, jamais par un parcours complet de la table `item`
  * (des dizaines de milliers de lignes sur la box). Garde-fou contre une régression d'index ou de requête.
  *
- * Constats, à traiter par migration dans #78 : l'ordre de la source (`ItemOrder.SOURCE`, Live) et « Les mieux notés »
- * (`ItemOrder.RATING`, note calculée) trient encore toute la section à chaque page.
+ * Depuis #78, l'ordre de la source (`ItemOrder.SOURCE`, Live) et « Les mieux notés » (`ItemOrder.RATING`, colonne
+ * `ratingScore`) passent aussi par un index, sans tri de toute la section.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -103,5 +103,19 @@ class QueryPlanTest {
         for (order in listOf(ItemOrder.SOURCE, ItemOrder.TITLE, ItemOrder.RATING)) {
             assertIndexed("ordre $order", planOf(CatalogSql.select(base.copy(order = order, ratedOnly = order == ItemOrder.RATING), 40, 0)))
         }
+    }
+
+    @Test
+    fun `source order and top rated pages no longer sort the whole section`() {
+        // Ticket #78 : index (sourceId, type, position) et (sourceId, type, ratingScore DESC, addedAt DESC, position).
+        for ((label, query) in listOf(
+            "ordre de la source" to base.copy(order = ItemOrder.SOURCE),
+            "les mieux notés" to base.copy(order = ItemOrder.RATING, ratedOnly = true),
+        )) {
+            val details = planOf(CatalogSql.select(query, 40, 0))
+            assertIndexed(label, details)
+            assertNoFullSort(label, details)
+        }
+        assertIndexed("comptage des films notés", planOf(CatalogSql.count(base.copy(ratedOnly = true))))
     }
 }
