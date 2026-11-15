@@ -19,6 +19,7 @@ import fr.swisaif.tayef.domain.session.FocusNeighbor
 import fr.swisaif.tayef.domain.session.ScrollPosition
 import fr.swisaif.tayef.domain.session.SessionSnapshot
 import fr.swisaif.tayef.domain.session.SessionStateManager
+import fr.swisaif.tayef.ui.common.reloadOnEachUpdate
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -117,13 +118,8 @@ class CatalogViewModel(
         lastFocusedId = restore?.focusKey
         load(initial = true)
         viewModelScope.launch {
-            var seen = repository.updates(type).value
-            repository.updates(type).collect { version ->
-                if (version != seen) {
-                    seen = version
-                    load(initial = false)
-                }
-            }
+            // Ticket #66 : un chargement en cours n'est jamais annulé par la mise à jour suivante (voir reloadOnEachUpdate).
+            reloadOnEachUpdate(repository.updates(type), current = { loadJob }) { load(initial = false) }
         }
     }
 

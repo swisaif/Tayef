@@ -35,6 +35,7 @@ import fr.swisaif.tayef.domain.session.ScrollPosition
 import fr.swisaif.tayef.domain.session.SessionSnapshot
 import fr.swisaif.tayef.domain.session.SessionStateManager
 import fr.swisaif.tayef.ui.live.ChannelEpg
+import fr.swisaif.tayef.ui.common.reloadOnEachUpdate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -203,13 +204,10 @@ class BrowseViewModel(
         // Une actualisation de la base ne relance jamais un téléchargement : elle recharge seulement ce qui est affiché.
         family.types.forEach { type ->
             viewModelScope.launch {
-                var seen = repository.updates(type).value
-                repository.updates(type).collect { version ->
-                    if (version != seen) {
-                        seen = version
-                        loadLayouts(initial = false)
-                        if (_state.value.group?.id?.type == type) activeSource?.invalidate()
-                    }
+                // Ticket #66 : un chargement en cours n'est jamais annulé par la mise à jour suivante (voir reloadOnEachUpdate).
+                reloadOnEachUpdate(repository.updates(type), current = { loadJob }) {
+                    loadLayouts(initial = false)
+                    if (_state.value.group?.id?.type == type) activeSource?.invalidate()
                 }
             }
         }
