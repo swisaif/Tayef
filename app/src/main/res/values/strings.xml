@@ -201,6 +201,10 @@
     <!-- Introduction de démarrage -->
     <string name="splash_credit">Créé par Saif Souilmi</string>
     <string name="splash_reload_in_progress">Rechargement du catalogue…</string>
+    <string name="reload_progress_step">%1$s · étape %2$d sur %3$d</string>
+    <string name="reload_progress_percent">%1$d %%</string>
+    <string name="reload_items_loaded">%1$s éléments reçus</string>
+    <string name="reload_waiting_server">En attente de la réponse du serveur…</string>
     <string name="splash_error_title">Chargement impossible</string>
     <string name="splash_error_body">Votre source et vos données locales sont conservées.</string>
     <string name="splash_continue_local">Continuer avec les données locales</string>

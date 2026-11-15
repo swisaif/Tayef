@@ -14,10 +14,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,7 +43,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import java.text.NumberFormat
 import fr.swisaif.tayef.R
+import fr.swisaif.tayef.data.ContentType
+import fr.swisaif.tayef.domain.refresh.SyncState
+import kotlinx.coroutines.flow.StateFlow
 import fr.swisaif.tayef.domain.refresh.SyncFailure
 import fr.swisaif.tayef.domain.splash.SplashReason
 import fr.swisaif.tayef.domain.splash.SplashTimeline
@@ -70,6 +78,8 @@ private const val DECIDING_SPINNER_DELAY_MS = 800L
 @Composable
 fun StartupHost(
     coordinator: StartupCoordinator,
+    syncState: StateFlow<SyncState>,
+    loadedItems: StateFlow<Int>,
     onRetryInit: () -> Unit,
     onRetryData: () -> Unit,
     onRetryReload: () -> Unit,
@@ -123,7 +133,7 @@ fun StartupHost(
                 HostScreen.APP -> appContent()
             }
         }
-        ReloadOverlay(phase, coordinator, onRetryReload)
+        ReloadOverlay(phase, coordinator, syncState, loadedItems, onRetryReload)
     }
 }
 
@@ -189,7 +199,7 @@ private fun StartupStatus(phase: StartupPhase, onRetry: () -> Unit, onOpen: () -
 
 
 @Composable
-private fun ReloadOverlay(phase: StartupPhase, coordinator: StartupCoordinator, onRetry: () -> Unit) {
+private fun ReloadOverlay(phase: StartupPhase, coordinator: StartupCoordinator, syncState: StateFlow<SyncState>, loadedItems: StateFlow<Int>, onRetry: () -> Unit) {
     when (phase) {
         is StartupPhase.Intro -> if (phase.reason == SplashReason.FULL_RELOAD) {
             Dialog(
@@ -204,6 +214,7 @@ private fun ReloadOverlay(phase: StartupPhase, coordinator: StartupCoordinator, 
             }
         }
         is StartupPhase.Loading -> if (phase.reason == SplashReason.FULL_RELOAD) {
+            val sync by syncState.collectAsStateWithLifecycle()
             TvDialog(onDismissRequest = coordinator::dismiss) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Spinner()
@@ -211,6 +222,41 @@ private fun ReloadOverlay(phase: StartupPhase, coordinator: StartupCoordinator, 
                         stringResource(R.string.splash_reload_in_progress),
                         style = MaterialTheme.typography.titleMedium,
                         color = AppColors.Text,
+                    )
+                }
+                if (sync.totalSections > 0) {
+                    val percent = sync.doneSections * 100 / sync.totalSections
+                    val step = (sync.doneSections + 1).coerceAtMost(sync.totalSections)
+                    val name = when (sync.currentSection) {
+                        ContentType.LIVE -> stringResource(R.string.nav_live)
+                        ContentType.MOVIE -> stringResource(R.string.nav_movies)
+                        ContentType.SERIES -> stringResource(R.string.nav_series)
+                        null -> ""
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            stringResource(R.string.reload_progress_step, name, step, sync.totalSections),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = AppColors.TextMuted,
+                        )
+                        Text(
+                            stringResource(R.string.reload_progress_percent, percent),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = AppColors.Text,
+                        )
+                    }
+                    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(AppColors.Text.copy(alpha = 0.15f))) {
+                        Box(Modifier.fillMaxWidth(sync.doneSections.toFloat() / sync.totalSections).fillMaxHeight().background(AppColors.Marquee))
+                    }
+                    val items by loadedItems.collectAsStateWithLifecycle()
+                    Text(
+                        if (items > 0) {
+                            stringResource(R.string.reload_items_loaded, NumberFormat.getIntegerInstance().format(items))
+                        } else {
+                            stringResource(R.string.reload_waiting_server)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AppColors.TextMuted,
                     )
                 }
             }

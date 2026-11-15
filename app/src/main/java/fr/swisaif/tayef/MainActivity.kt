@@ -135,6 +135,8 @@ class MainActivity : ComponentActivity() {
                 }
                 StartupHost(
                     coordinator = container.startup,
+                    syncState = container.sync.state,
+                    loadedItems = container.repository.loadedItems,
                     onRetryInit = {
                         container.startup.retryInit()
                         initAttempt++

@@ -76,6 +76,11 @@ class XtreamRepository(
 
     private val credentialsState = MutableStateFlow<Credentials?>(null)
 
+    private val _loadedItems = MutableStateFlow(0)
+
+    /** Éléments reçus pour la section en cours d'actualisation (le serveur n'annonce pas de total). */
+    val loadedItems: StateFlow<Int> = _loadedItems.asStateFlow()
+
     val credentials: Credentials? get() = credentialsState.value
 
     /** Identifiant interne stable de la source courante (UUID), `null` sans source. */
@@ -656,6 +661,7 @@ class XtreamRepository(
             // l'appareil fausse) ne compte jamais comme récent.
             if (previous != null && previous.fetchedAtMs in requestedAt..clock.nowMs()) return@withLock
             val writer = store.beginSync(c.sourceId, type)
+            _loadedItems.value = 0
             try {
                 val categories = api.list(c, section.categoriesAction, Category.serializer())
                     .filter { it.id.isNotBlank() }
@@ -673,6 +679,7 @@ class XtreamRepository(
                 section.items(c).collect { batch ->
                     ensureSameSource(c)
                     writer.putItems(batch)
+                    _loadedItems.value = writer.itemCount
                     section.dataVersion.incrementAndGet()
                     if (progressive) notifyChanged(section, force = false)
                 }
