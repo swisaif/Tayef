@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -159,6 +160,8 @@ fun BrowseScreen(
     val filtersFocus = remember { FocusRequester() }
     val carouselFocus = remember { FocusRequester() }
     var filtersOpen by remember { mutableStateOf(false) }
+    // Ticket #67 : une sous-catégorie choisie ferme le panneau ; le focus va alors au premier contenu filtré.
+    var filterPicks by remember { mutableIntStateOf(0) }
 
     // Focus d'ouverture (tickets #4, #42, #47), une garde par changement de mode (ouverture, OK sur une carte, Retour) : le
     // carrousel en mode groupes, sinon le dernier contenu survolé (ou le premier), sinon « Filtres » si le groupe est vide.
@@ -169,6 +172,7 @@ fun BrowseScreen(
     BrowseOpeningFocus(
         opening = opening,
         groupsMode = groupsMode,
+        refocusKey = filterPicks,
         carouselReady = { state.shortcuts.isNotEmpty() },
         content = { contentReadiness(state, items) },
         carouselFocus = carouselFocus,
@@ -342,6 +346,10 @@ fun BrowseScreen(
             onDismiss = {
                 filtersOpen = false
                 scope.launch { filtersFocus.requestFocusWhenReady() }
+            },
+            onPicked = {
+                filtersOpen = false
+                filterPicks++
             },
         )
     }

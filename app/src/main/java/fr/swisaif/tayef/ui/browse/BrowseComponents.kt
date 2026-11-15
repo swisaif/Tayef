@@ -324,6 +324,10 @@ private fun ActivePill(text: String) {
  * Panneau de filtres sobre (fenêtre modale) : une section par dimension (langue, plateforme, pays, compétition, thème), avec
  * « Toutes » pour l'effacer ; pour les catégories (genres), une **liste recherchable** (jamais des dizaines de cartes).
  * Le premier filtre prend le focus à l'ouverture ; Retour ou « Terminé » ferme (le focus revient sur « Filtres »).
+ *
+ * Ticket #67 : un filtre s'applique dès qu'il est choisi. Choisir une **sous-catégorie** (ou « Toutes » parmi elles)
+ * applique **et ferme** le panneau en un seul OK ([onPicked]) ; les autres dimensions laissent le panneau ouvert pour les
+ * combiner. « Terminé » est dans l'en-tête, toujours visible, sans défiler jusqu'en bas.
  */
 @Composable
 fun FilterPanel(
@@ -333,9 +337,10 @@ fun FilterPanel(
     onClear: (FilterDimension) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
+    onPicked: () -> Unit = onDismiss,
 ) {
     DesignDialog(onDismissRequest = onDismiss, panelWidth = 1280, horizontalPadding = 48, verticalPadding = 32) {
-        FilterPanelContent(group, selection, onToggle, onClear, onReset, onDismiss)
+        FilterPanelContent(group, selection, onToggle, onClear, onReset, onDismiss, onPicked = onPicked)
     }
 }
 
@@ -350,11 +355,30 @@ fun FilterPanelContent(
     onReset: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    onPicked: () -> Unit = onDismiss,
 ) {
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { firstFocus.requestFocusWhenReady() }
     Column(modifier.fillMaxWidth()) {
-        Text(stringResource(R.string.filters_title), style = TayefType.Headline, color = AppColors.Text, modifier = Modifier.fillMaxWidth())
+        // En-tête : titre, rappel « Retour pour fermer », puis les actions, toujours visibles (ticket #67).
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.filters_title), style = TayefType.Headline, color = AppColors.Text)
+            Text(
+                stringResource(R.string.filters_back_hint),
+                style = TayefType.Label,
+                color = AppColors.TextDim,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            if (selection.options.isNotEmpty()) {
+                DesignButton(stringResource(R.string.browse_filters_reset), primary = false, onClick = onReset, modifier = Modifier.width(260.dp).height(64.dp))
+            }
+            DesignButton(stringResource(R.string.browse_filters_done), primary = true, onClick = onDismiss, modifier = Modifier.width(260.dp).height(64.dp))
+        }
         Spacer(Modifier.height(16.dp))
         LazyColumn(
             Modifier.fillMaxWidth().heightIn(max = 620.dp),
@@ -369,8 +393,15 @@ fun FilterPanelContent(
                             CategoryPicker(
                                 options = options,
                                 selectedId = selection.options[dimension],
-                                onToggle = onToggle,
-                                onClear = { onClear(dimension) },
+                                // Ticket #67 : une sous-catégorie choisie s'applique et ferme le panneau, en un seul OK.
+                                onToggle = { option ->
+                                    onToggle(option)
+                                    onPicked()
+                                },
+                                onClear = {
+                                    onClear(dimension)
+                                    onPicked()
+                                },
                                 firstFocus = if (dimensionIndex == 0) firstFocus else null,
                             )
                         } else {
@@ -394,13 +425,6 @@ fun FilterPanelContent(
                     Text(stringResource(R.string.filters_brand_notice), style = TayefType.Label, color = AppColors.TextDim)
                 }
             }
-        }
-        Spacer(Modifier.height(20.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.End)) {
-            if (selection.options.isNotEmpty()) {
-                DesignButton(stringResource(R.string.browse_filters_reset), primary = false, onClick = onReset, modifier = Modifier.width(300.dp).height(72.dp))
-            }
-            DesignButton(stringResource(R.string.browse_filters_done), primary = true, onClick = onDismiss, modifier = Modifier.width(300.dp).height(72.dp))
         }
     }
 }

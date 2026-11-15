@@ -30,11 +30,14 @@ enum class ContentReadiness {
  * tant que l'utilisateur n'a appuyé sur aucune touche.
  *
  * [carouselReady] et [content] lisent des **états Compose** (jamais un `StateFlow.value`, que la garde ne suivrait pas).
+ * [refocusKey] relance la même garde sans changer de mode (ticket #67 : sous-catégorie choisie dans les filtres, le focus
+ * va au premier contenu filtré dès qu'il est chargé).
  */
 @Composable
 internal fun BrowseOpeningFocus(
     opening: OpeningFocus,
     groupsMode: Boolean,
+    refocusKey: Int = 0,
     carouselReady: () -> Boolean,
     content: () -> ContentReadiness,
     carouselFocus: FocusRequester,
@@ -43,7 +46,7 @@ internal fun BrowseOpeningFocus(
 ) {
     val carouselReadyNow by rememberUpdatedState(carouselReady)
     val contentNow by rememberUpdatedState(content)
-    LaunchedEffect(groupsMode) {
+    LaunchedEffect(groupsMode, refocusKey) {
         if (groupsMode) {
             opening.hold(
                 windowMs = OPENING_FOCUS_WINDOW_MS,
