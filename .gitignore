@@ -61,3 +61,10 @@ id_ed25519*
 .iptv-dev/
 dev-source*.json
 !dev-source.example.json
+
+# --- Analyse locale d'une application tierce : jamais versionnée ---
+# Code décompilé d'une application commerciale : protégé, et peut contenir des adresses de serveurs, clés ou identifiants.
+# Il reste sur le poste du propriétaire ; seules des idées (fonctions, organisation des catégories), décrites avec nos mots,
+# entrent dans le dépôt (docs/benchmark/).
+/reverse/
+reverse/
