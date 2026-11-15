@@ -346,6 +346,10 @@
     <string name="account_refreshing">جارٍ التحديث…</string>
     <string name="account_clear_cache">مسح ذاكرة التخزين المؤقت</string>
     <string name="account_cache_cleared">تم مسح ذاكرة التخزين المؤقت. ستُعاد تحميل القوائم من الخادم.</string>
+    <string name="storage_usage">المساحة المستخدمة: الصور %1$s · الفهرس %2$s</string>
+    <string name="storage_usage_measuring">المساحة المستخدمة: جارٍ الحساب…</string>
+    <string name="storage_clear_images">مسح ذاكرة الصور المؤقتة</string>
+    <string name="storage_images_cleared">تم مسح ذاكرة الصور المؤقتة. ستُعاد تحميل الصور عند الحاجة.</string>
     <string name="account_logout">تسجيل الخروج</string>
     <string name="live_badge">مباشر</string>
     <string name="detail_director">إخراج</string>

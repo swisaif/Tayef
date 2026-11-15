@@ -2,6 +2,8 @@ package fr.swisaif.tayef.data
 
 import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
+import coil.imageLoader
+import fr.swisaif.tayef.data.db.DatabaseMaintenance
 import fr.swisaif.tayef.data.db.RoomCatalogStore
 import fr.swisaif.tayef.data.db.TayefDatabase
 import fr.swisaif.tayef.data.watchnext.DataStoreWatchNextStore
@@ -28,6 +30,7 @@ import fr.swisaif.tayef.domain.splash.StartupCoordinator
 import fr.swisaif.tayef.domain.splash.StartupDataProbe
 import fr.swisaif.tayef.domain.splash.StartupPreparation
 import fr.swisaif.tayef.domain.splash.StartupVisuals
+import fr.swisaif.tayef.domain.storage.StorageUpkeep
 import fr.swisaif.tayef.domain.watchnext.ContentAvailability
 import fr.swisaif.tayef.domain.watchnext.ResumeInbox
 import fr.swisaif.tayef.domain.watchnext.ResumeResolver
@@ -91,7 +94,10 @@ class AppContainer(context: Context) {
 
     /** Base locale (Room) : le catalogue y est écrit par lots et lu par pages, jamais chargé en entier en mémoire. */
     val database: TayefDatabase by lazy { TayefDatabase.open(appContext) }
-    private val catalogStore: CatalogStore = RoomCatalogStore(database)
+
+    /** Entretien de la base (ticket #61) : journal WAL vidé après chaque actualisation validée, compactage conditionnel. */
+    val databaseMaintenance = DatabaseMaintenance(database)
+    private val catalogStore: CatalogStore = RoomCatalogStore(database, afterCommit = { databaseMaintenance.checkpoint() })
     val repository = XtreamRepository(XtreamApi(httpClient, json), json, catalogStore, clock)
     val playback = PlaybackQueue()
 
@@ -121,6 +127,21 @@ class AppContainer(context: Context) {
 
     /** Vrai pendant qu'une vidéo est à l'écran : la mise à jour régulière du catalogue attend la fin de la lecture. */
     val playbackActive = MutableStateFlow(false)
+
+    /**
+     * Entretien du stockage hors navigation (ticket #61) : à la fin d'une actualisation, la base est compactée si les
+     * pages libres le justifient ; jamais pendant une lecture ni une actualisation (voir [StorageUpkeep]).
+     */
+    val storageUpkeep = StorageUpkeep(appScope, sync.state.map { it.inProgress }, playbackActive) {
+        databaseMaintenance.compactIfNeeded(syncInProgress = sync.state.value.inProgress, playbackActive = playbackActive.value)
+    }
+
+    /** Place occupée (cache d'images, catalogue) et vidage du cache d'images, pour l'écran Compte (ticket #61). */
+    val storageUsage = StorageUsage(
+        imageCache = { appContext.imageLoader.diskCache },
+        clearMemoryCache = { ImageStorage.clearMemory(appContext.imageLoader) },
+        catalogBytes = { databaseMaintenance.fileBytes() },
+    )
 
     /** Vérification régulière (15 min) de l'âge du catalogue tant que Tayef est visible ; voir [PeriodicRefresh]. */
     val periodicRefresh = PeriodicRefresh(sync, playbackActive, canRefresh = { repository.sourceId != null })
