@@ -96,6 +96,23 @@ class DatabaseMaintenanceTest {
         assertEquals(StoragePolicy.JOURNAL_SIZE_LIMIT_BYTES, pragma("journal_size_limit"))
     }
 
+    /** Réglage lu **sur la connexion d'écriture** : une transaction la retient (une simple requête peut aller ailleurs). */
+    private fun writerPragma(name: String): Long {
+        val sqlite = db.openHelper.writableDatabase
+        sqlite.beginTransaction()
+        try {
+            return sqlite.query("PRAGMA $name").use { if (it.moveToFirst()) it.getLong(0) else -1L }
+        } finally {
+            sqlite.endTransaction()
+        }
+    }
+
+    @Test
+    fun `the writing connection syncs less often and checkpoints every 4000 pages`() {
+        assertEquals("synchronous = NORMAL (1)", 1L, writerPragma("synchronous"))
+        assertEquals(DatabaseMaintenance.WAL_AUTOCHECKPOINT_PAGES.toLong(), writerPragma("wal_autocheckpoint"))
+    }
+
     @Test
     fun `a checkpoint moves every page of the journal into the database without conflict`() = runBlocking<Unit> {
         write("a", List(300) { movie("$it") })
