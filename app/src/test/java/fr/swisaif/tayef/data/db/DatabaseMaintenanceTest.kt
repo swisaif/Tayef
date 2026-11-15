@@ -66,6 +66,22 @@ class DatabaseMaintenanceTest {
     /** Taille lue sur un descripteur ouvert : `File.length()` peut être périmé sous Windows pour un fichier que SQLite garde ouvert. */
     private fun walBytes(): Long = walFile().let { if (it.exists()) RandomAccessFile(it, "r").use { f -> f.length() } else 0L }
 
+    /** Recrée la base vide avec `auto_vacuum = NONE`, posé avant toute table (seul moment où SQLite l'accepte en WAL). */
+    private fun reopenWithoutAutoVacuum() {
+        db.close()
+        context.deleteDatabase(TayefDatabase.FILE_NAME)
+        val file = context.getDatabasePath(TayefDatabase.FILE_NAME).apply { parentFile?.mkdirs() }
+        // NO_LOCALIZED_COLLATORS : Android ne crée pas sa table android_metadata à l'ouverture, qui figerait auto_vacuum.
+        val flags = android.database.sqlite.SQLiteDatabase.CREATE_IF_NECESSARY or android.database.sqlite.SQLiteDatabase.NO_LOCALIZED_COLLATORS
+        android.database.sqlite.SQLiteDatabase.openDatabase(file.path, null, flags).use { raw ->
+            raw.execSQL("PRAGMA auto_vacuum = NONE")
+            raw.execSQL("CREATE TABLE IF NOT EXISTS test_auto_vacuum_marker (id INTEGER)")
+        }
+        db = TayefDatabase.open(context)
+        maintenance = DatabaseMaintenance(db)
+        store = RoomCatalogStore(db, afterCommit = { commits++ })
+    }
+
     private fun pragma(name: String): Long =
         db.openHelper.writableDatabase.query("PRAGMA $name").use { if (it.moveToFirst()) it.getLong(0) else -1L }
 
@@ -88,8 +104,10 @@ class DatabaseMaintenanceTest {
         val result = checkNotNull(maintenance.checkpoint())
 
         assertFalse("aucun lecteur n'a empêché le checkpoint d'aboutir", result.busy)
-        assertTrue("le journal avait des pages à recopier", result.logFrames > 0)
+        // Le SQLite d'Android recopie déjà le journal toutes les 100 pages (wal_autocheckpoint, ticket #98) : le nombre de
+        // pages restantes au moment du checkpoint dépend de ce rythme, seul le résultat compte.
         assertEquals("toutes les pages du journal sont dans la base", result.logFrames, result.checkpointedFrames)
+        assertEquals("journal ramené à zéro octet (TRUNCATE)", 0L, walBytes())
         assertEquals("aucune donnée perdue", 300, store.count("a", ContentType.MOVIE, null))
     }
 
@@ -128,6 +146,11 @@ class DatabaseMaintenanceTest {
 
     @Test
     fun `a database emptied by a purge is compacted, outside synchronisation and playback only, and keeps the other data`() = runBlocking<Unit> {
+        // Le SQLite d'Android rend l'espace libéré automatiquement (auto_vacuum = FULL, voir le test suivant) : on se place
+        // ici dans une base créée sans auto_vacuum (réglage fixé avant la première table, ticket #98), la seule où des pages
+        // libres s'accumulent.
+        reopenWithoutAutoVacuum()
+        assertEquals(0L, pragma("auto_vacuum"))
         write("b", listOf(movie("keep")))
         // ~21 Mo de lignes, puis suppression : de nombreuses pages libres que SQLite ne rend pas au système.
         val heavy = "x".repeat(3_000)
@@ -149,11 +172,22 @@ class DatabaseMaintenanceTest {
         assertEquals("les données conservées sont intactes", "Film keep", store.item("b", ContentType.MOVIE, "keep")?.title)
         assertEquals(0, store.count("a", ContentType.MOVIE, null))
     }
+
+    @Test
+    fun `with the Android defaults a purge gives the space back at once, without any compaction`() = runBlocking<Unit> {
+        // Défauts du SQLite d'Android (comme sur la box) : auto_vacuum = FULL. Le compactage conditionnel de #61 n'a donc
+        // presque jamais à agir : les pages libérées par une suppression sont rendues à la validation.
+        assertEquals("auto_vacuum = FULL par défaut", 1L, pragma("auto_vacuum"))
+        val heavy = "x".repeat(3_000)
+        write("a", List(2_000) { movie("$it", image = heavy) })
+        maintenance.checkpoint()
+        val full = maintenance.fileBytes()
+
+        store.clear("a")
+        maintenance.checkpoint()
+
+        assertTrue("espace rendu sans compactage : $full -> ${maintenance.fileBytes()} octets", maintenance.fileBytes() < full / 4)
+        assertEquals("aucune page libre à compacter", 0L, pragma("freelist_count"))
+        assertFalse(maintenance.compactIfNeeded(syncInProgress = false, playbackActive = false, diskFreeBytes = Long.MAX_VALUE))
+    }
 }
-
-
-
-
-
-
-
