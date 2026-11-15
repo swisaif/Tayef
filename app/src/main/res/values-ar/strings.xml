@@ -392,6 +392,12 @@
     <string name="keyboard_mode_french">لوحة مفاتيح فرنسية</string>
     <string name="keyboard_mode_symbols">رموز</string>
     <string name="settings_navigation_sound">صوت التنقّل</string>
+    <string name="settings_section_source">المصدر</string>
+    <string name="settings_section_sounds">الأصوات</string>
+    <string name="settings_section_catalog">الفهرس</string>
+    <string name="settings_section_storage">التخزين</string>
+    <string name="settings_section_data">البيانات والجلسة</string>
+    <string name="settings_threshold_hint">يسار / يمين للتعديل</string>
     <string name="settings_hidden_categories">الفئات المخفية</string>
     <string name="settings_hidden_categories_manage">إدارة</string>
     <string name="settings_hidden_categories_show_all">إظهار الكل</string>
