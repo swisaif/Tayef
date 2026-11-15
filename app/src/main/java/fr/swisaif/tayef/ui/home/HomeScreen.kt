@@ -219,7 +219,6 @@ fun HomeScreen(
                     Spacer(Modifier.height(78.dp))
                     RowTitle(stringResource(R.string.continue_watching))
                     LazyRow(
-                        modifier = Modifier.safeFocusRestorer(),
                         contentPadding = PaddingValues(horizontal = Design.SafeH, vertical = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(Design.CardGap),
                         verticalAlignment = Alignment.Top,
@@ -245,7 +244,6 @@ fun HomeScreen(
                     Spacer(Modifier.height(40.dp))
                     RowTitle(stringResource(R.string.section_favorites))
                     LazyRow(
-                        modifier = Modifier.safeFocusRestorer(),
                         contentPadding = PaddingValues(horizontal = Design.SafeH, vertical = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(Design.CardGap),
                         verticalAlignment = Alignment.Top,
