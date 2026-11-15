@@ -424,8 +424,62 @@ class RoomCatalogStoreTest {
         assertEquals(900L, store.lastFetchedAt("a"))
         assertEquals("7", store.item("a", ContentType.LIVE, "c")?.num)
     }
+
+    // ---------------------------------------------------------------- Ticket #60 : n'écrire que ce qui change
+
+    private suspend fun generationOf(id: String, type: ContentType = ContentType.MOVIE) =
+        db.catalogDao().item("a", type.name, id)?.generation
+
+    @Test
+    fun `a refresh rewrites only new or changed items and leaves identical ones untouched`() = runBlocking<Unit> {
+        write("a", ContentType.MOVIE, movie("1", "Identique"), movie("2", "Ancien titre"), movie("3", "Retiré"), at = 10L)
+        val first = generationOf("1")!!
+
+        write("a", ContentType.MOVIE, movie("1", "Identique"), movie("2", "Nouveau titre"), movie("4", "Arrivée"), at = 20L)
+
+        assertEquals("ligne identique jamais réécrite (ni son index plein texte)", first, generationOf("1"))
+        assertTrue("ligne modifiée réécrite", generationOf("2")!! > first)
+        assertTrue("ligne nouvelle écrite", generationOf("4")!! > first)
+        assertEquals(null, generationOf("3"))
+        assertEquals("Nouveau titre", store.item("a", ContentType.MOVIE, "2")?.title)
+        assertEquals(listOf("1"), found(text("identique")))
+        assertEquals(CatalogMeta(20L, 3), store.meta("a", ContentType.MOVIE))
+    }
+
+    @Test
+    fun `an item that moves in the source order is rewritten, an unchanged one keeps its place`() = runBlocking<Unit> {
+        write("a", ContentType.MOVIE, movie("1", "Un"), movie("2", "Deux"), at = 10L)
+        val first = generationOf("2")!!
+
+        write("a", ContentType.MOVIE, movie("2", "Deux"), movie("1", "Un"), at = 20L)
+
+        assertTrue("ordre de la source changé : position réécrite", generationOf("2")!! > first)
+        assertEquals(listOf("2", "1"), ids("a", ContentType.MOVIE, null, ItemOrder.SOURCE))
+    }
+
+    @Test
+    fun `items missing from a large refresh are removed, beyond the variable limit of old Android`() = runBlocking<Unit> {
+        val all = (1..1_500).map { movie("$it", "Film $it") }
+        write("a", ContentType.MOVIE, *all.toTypedArray(), at = 10L)
+
+        val kept = all.take(1_400)
+        write("a", ContentType.MOVIE, *kept.toTypedArray(), at = 20L)
+
+        assertEquals(1_400, store.count("a", ContentType.MOVIE, null))
+        assertEquals(null, store.item("a", ContentType.MOVIE, "1500"))
+        assertEquals("Film 1400", store.item("a", ContentType.MOVIE, "1400")?.title)
+    }
+
+    @Test
+    fun `the removal of unseen items stays within its source and section`() = runBlocking<Unit> {
+        write("a", ContentType.MOVIE, movie("1", "Film A"), at = 10L)
+        write("b", ContentType.MOVIE, movie("1", "Film B"), movie("2", "Film B2"), at = 10L)
+        write("a", ContentType.SERIES, CatalogItem(id = "1", title = "Série A", image = null, type = ContentType.SERIES), at = 10L)
+
+        write("a", ContentType.MOVIE, movie("9", "Nouveau"), at = 20L)
+
+        assertEquals(setOf("9"), ids("a", ContentType.MOVIE, null, ItemOrder.SOURCE).toSet())
+        assertEquals("autre source intacte", 2, store.count("b", ContentType.MOVIE, null))
+        assertEquals("autre section intacte", 1, store.count("a", ContentType.SERIES, null))
+    }
 }
-
-
-
-

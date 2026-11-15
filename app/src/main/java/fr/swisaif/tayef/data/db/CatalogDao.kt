@@ -69,9 +69,6 @@ interface CatalogDao {
     @Query("SELECT MAX(generation) FROM item WHERE sourceId = :sourceId AND type = :type")
     suspend fun maxGeneration(sourceId: String, type: String): Long?
 
-    @Query("DELETE FROM item WHERE sourceId = :sourceId AND type = :type AND generation < :generation")
-    suspend fun deleteOlderThan(sourceId: String, type: String, generation: Long): Int
-
     @Query("UPDATE item SET variantCount = :count WHERE sourceId = :sourceId AND type = :type AND id = :id")
     suspend fun setVariantCount(sourceId: String, type: String, id: String, count: Int)
 
