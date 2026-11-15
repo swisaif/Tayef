@@ -33,6 +33,13 @@ interface CatalogDao {
     @Query("SELECT categoryId AS categoryId, COUNT(*) AS n FROM item WHERE sourceId = :sourceId AND type = :type GROUP BY categoryId")
     suspend fun countsByCategory(sourceId: String, type: String): List<CategoryCount>
 
+    /** Comme [countsByCategory], en ne comptant que les [languages] et les éléments de langue inconnue (ticket #108). */
+    @Query(
+        "SELECT categoryId AS categoryId, COUNT(*) AS n FROM item WHERE sourceId = :sourceId AND type = :type " +
+            "AND (language IS NULL OR language IN (:languages)) GROUP BY categoryId",
+    )
+    suspend fun countsByCategoryIn(sourceId: String, type: String, languages: List<String>): List<CategoryCount>
+
     /**
      * Élément représentatif d'une catégorie (miniature de sa carte) : l'élément **avec image** le mieux noté, puis le plus
      * récemment ajouté (dates absentes en dernier : SQLite classe NULL avant toute valeur), puis l'ordre de la source.
@@ -49,6 +56,19 @@ interface CatalogDao {
         """,
     )
     suspend fun bestCover(sourceId: String, type: String, categoryId: String): ItemEntity?
+
+    /** Comme [bestCover], parmi les [languages] et les éléments de langue inconnue (ticket #108). */
+    @Query(
+        """
+        SELECT * FROM item
+        WHERE sourceId = :sourceId AND type = :type AND categoryId = :categoryId
+          AND image IS NOT NULL AND TRIM(image) <> ''
+          AND (language IS NULL OR language IN (:languages))
+        ORDER BY ratingScore DESC, addedAt DESC, position ASC
+        LIMIT 1
+        """,
+    )
+    suspend fun bestCoverIn(sourceId: String, type: String, categoryId: String, languages: List<String>): ItemEntity?
 
     // -------------------------------------------------------------- Éléments
 

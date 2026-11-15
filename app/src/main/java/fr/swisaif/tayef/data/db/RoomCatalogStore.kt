@@ -12,6 +12,7 @@ import fr.swisaif.tayef.data.ItemOrder
 import fr.swisaif.tayef.data.SectionWriter
 import fr.swisaif.tayef.domain.catalog.CategoryCover
 import fr.swisaif.tayef.domain.catalog.ChannelVariants
+import fr.swisaif.tayef.domain.catalog.ContentLanguage
 import fr.swisaif.tayef.domain.catalog.CoverCandidate
 import fr.swisaif.tayef.domain.catalog.SearchTextNormalizer
 import kotlinx.coroutines.CancellationException
@@ -37,13 +38,20 @@ class RoomCatalogStore(
     override suspend fun categories(sourceId: String, type: ContentType): List<Category> =
         dao.categories(sourceId, type.name).map { Category(id = it.id, name = it.name, parentId = it.parentId) }
 
-    override suspend fun categoryCounts(sourceId: String, type: ContentType): Map<String?, Int> =
-        dao.countsByCategory(sourceId, type.name).associate { it.categoryId to it.n }
+    override suspend fun categoryCounts(sourceId: String, type: ContentType, languages: Set<String>?): Map<String?, Int> =
+        (if (languages == null) dao.countsByCategory(sourceId, type.name) else dao.countsByCategoryIn(sourceId, type.name, languages.toList()))
+            .associate { it.categoryId to it.n }
 
-    override suspend fun categoryCovers(sourceId: String, type: ContentType, categoryIds: Collection<String>): Map<String, CoverCandidate> {
+    override suspend fun categoryCovers(
+        sourceId: String,
+        type: ContentType,
+        categoryIds: Collection<String>,
+        languages: Set<String>?,
+    ): Map<String, CoverCandidate> {
         val covers = HashMap<String, CoverCandidate>()
+        val kept = languages?.toList()
         for (id in categoryIds.distinct()) {
-            val best = dao.bestCover(sourceId, type.name, id) ?: continue
+            val best = (if (kept == null) dao.bestCover(sourceId, type.name, id) else dao.bestCoverIn(sourceId, type.name, id, kept)) ?: continue
             val image = best.image?.trim().orEmpty()
             if (image.isNotEmpty()) covers[id] = CoverCandidate(id, image, best.rating, best.addedAt, best.position)
         }
@@ -89,8 +97,14 @@ class RoomCatalogStore(
 
     override suspend fun queryCount(query: CatalogQuery): Int = dao.rawCount(CatalogSql.count(query))
 
-    override suspend fun candidates(sourceId: String, type: ContentType, prefix: String, limit: Int): List<CatalogItem> {
-        val sql = CatalogSql.candidates(sourceId, type.name, prefix, limit) ?: return emptyList()
+    override suspend fun candidates(
+        sourceId: String,
+        type: ContentType,
+        prefix: String,
+        limit: Int,
+        languages: Set<String>?,
+    ): List<CatalogItem> {
+        val sql = CatalogSql.candidates(sourceId, type.name, prefix, limit, languages) ?: return emptyList()
         return dao.rawItems(sql).map { it.toItem() }
     }
 
@@ -193,6 +207,7 @@ class RoomCatalogStore(
                     variantKey = variantKey,
                     isPrimary = primary,
                     ratingScore = CategoryCover.ratingScore(item.rating),
+                    language = if (type == ContentType.LIVE) null else ContentLanguage.of(item.title),
                 )
             }
             // Une transaction par lot : insertion des nouvelles lignes, puis mise à jour des seules lignes déjà présentes

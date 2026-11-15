@@ -387,4 +387,8 @@
     <string name="keyboard_mode_french">Clavier français</string>
     <string name="keyboard_mode_symbols">Symboles</string>
     <string name="settings_navigation_sound">Son de navigation</string>
+    <string name="settings_other_languages">Films et séries dans d’autres langues</string>
+    <string name="settings_other_languages_hidden">Masqués</string>
+    <string name="settings_other_languages_shown">Affichés</string>
+    <string name="settings_other_languages_note">Le français, l’anglais et l’arabe restent toujours affichés, comme les contenus dont le titre n’indique pas la langue.</string>
 </resources>

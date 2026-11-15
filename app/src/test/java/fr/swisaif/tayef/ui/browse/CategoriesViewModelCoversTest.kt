@@ -164,7 +164,12 @@ class CategoriesViewModelCoversTest {
     @Test
     fun `a failing cover lookup never removes a card`() = runBlocking<Unit> {
         class FailingCovers(private val inner: CatalogStore) : CatalogStore by inner {
-            override suspend fun categoryCovers(sourceId: String, type: ContentType, categoryIds: Collection<String>): Map<String, CoverCandidate> =
+            override suspend fun categoryCovers(
+                sourceId: String,
+                type: ContentType,
+                categoryIds: Collection<String>,
+                languages: Set<String>?,
+            ): Map<String, CoverCandidate> =
                 throw IOException("lecture impossible")
         }
         server.setContent(XtreamFixtures.contentA())

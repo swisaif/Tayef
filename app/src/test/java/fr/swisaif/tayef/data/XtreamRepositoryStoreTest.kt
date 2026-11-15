@@ -53,6 +53,46 @@ class XtreamRepositoryStoreTest {
     private suspend fun XtreamRepository.ids(type: ContentType, categoryId: String? = null): List<String> =
         catalogPage(type, categoryId, ItemOrder.SOURCE, Int.MAX_VALUE, 0).map { it.id }
 
+    // ---------------------------------------------------------------- Langues du catalogue (ticket #108)
+
+    @Test
+    fun `films and series show only the chosen languages and unknown ones, channels are never filtered`() = runBlocking<Unit> {
+        val repo = repository()
+        for (type in listOf(ContentType.MOVIE, ContentType.LIVE)) {
+            val writer = store.beginSync(Fixtures.SOURCE_A, type)
+            writer.putCategories(listOf(Category("1", "Catégorie fictive")))
+            writer.putItems(
+                listOf(
+                    CatalogItem("1", "DE - Titre fictif", null, type, categoryId = "1"),
+                    CatalogItem("2", "FR - Titre fictif", null, type, categoryId = "1"),
+                    CatalogItem("3", "Titre fictif", null, type, categoryId = "1"),
+                ),
+            )
+            writer.commit(NOW)
+        }
+        assertEquals("sans réglage : tout", listOf("1", "2", "3"), repo.ids(ContentType.MOVIE))
+
+        val before = repo.updates(ContentType.MOVIE).value
+        val version = repo.dataVersion(ContentType.MOVIE)
+        repo.setShownLanguages(setOf("fr", "en", "ar"))
+
+        assertEquals(listOf("2", "3"), repo.ids(ContentType.MOVIE))
+        assertEquals(listOf("2", "3"), repo.ids(ContentType.MOVIE, "1"))
+        assertEquals(2, repo.catalogCount(ContentType.MOVIE, null))
+        assertEquals(mapOf<String?, Int>("1" to 2), repo.categoryCounts(ContentType.MOVIE))
+        assertEquals(2, repo.queryCount(CatalogQuery(Fixtures.SOURCE_A, ContentType.MOVIE)))
+        assertEquals("le Direct n'est jamais filtré", listOf("1", "2", "3"), repo.ids(ContentType.LIVE))
+        assertTrue("les écrans des films se rechargent", repo.updates(ContentType.MOVIE).value > before)
+        assertTrue("les pages déjà lues sont invalidées", repo.dataVersion(ContentType.MOVIE) > version)
+
+        val unchanged = repo.updates(ContentType.MOVIE).value
+        repo.setShownLanguages(setOf("fr", "en", "ar"))
+        assertEquals("même réglage : aucun rechargement", unchanged, repo.updates(ContentType.MOVIE).value)
+
+        repo.setShownLanguages(null)
+        assertEquals("autres langues réaffichées sans resynchroniser", listOf("1", "2", "3"), repo.ids(ContentType.MOVIE))
+    }
+
     // ---------------------------------------------------------------- Première actualisation et lecture locale
 
     @Test

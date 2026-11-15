@@ -61,7 +61,13 @@ class XtreamRepository(
     private val clock: Clock = SystemWallClock,
     /** Portée des premières actualisations, qui doivent survivre à l'écran qui les a déclenchées. */
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    /** Langues affichées au départ dans les Films et les Séries (ticket #108) ; `null` = toutes. */
+    languages: Set<String>? = null,
 ) : SectionRefresher, CatalogReader {
+
+    /** Langues affichées dans les Films et les Séries (ticket #108) ; langue inconnue toujours affichée ; `null` = toutes. */
+    @Volatile
+    private var shownLanguages: Set<String>? = languages
 
     private val credentialsState = MutableStateFlow<Credentials?>(null)
 
@@ -287,13 +293,32 @@ class XtreamRepository(
         return store.categories(id, type)
     }
 
-    /** Nombre d'éléments par catégorie (clé `null` : sans catégorie), depuis l'index local. */
-    suspend fun categoryCounts(type: ContentType): Map<String?, Int> = store.categoryCounts(creds().sourceId, type)
+    /**
+     * Langues affichées dans les Films et les Séries (ticket #108) : [shown] `null` = toutes. Un changement réel invalide
+     * les pages déjà lues et prévient les écrans de ces deux sections, qui se rechargent depuis la base, sans réseau.
+     */
+    fun setShownLanguages(shown: Set<String>?) {
+        if (shown == shownLanguages) return
+        shownLanguages = shown
+        for (section in listOf(vod, series)) {
+            section.dataVersion.incrementAndGet()
+            notifyChanged(section, force = true)
+        }
+    }
+
+    /** Filtre de langue d'une section : jamais pour les chaînes (le Direct a ses propres filtres). */
+    private fun languagesOf(type: ContentType): Set<String>? = if (type == ContentType.LIVE) null else shownLanguages
+
+    private fun CatalogQuery.withShownLanguages(): CatalogQuery = copy(languages = languages ?: languagesOf(type))
+
+    /** Nombre d'éléments par catégorie (clé `null` : sans catégorie), depuis l'index local, dans les langues affichées. */
+    suspend fun categoryCounts(type: ContentType): Map<String?, Int> =
+        store.categoryCounts(creds().sourceId, type, languagesOf(type))
 
     /** Comme [categoryCounts] mais sans compte connecté : vide plutôt qu'une exception (raccourcis, restauration). */
     suspend fun localCategoryCounts(type: ContentType): Map<String?, Int> {
         val id = sourceId ?: return emptyMap()
-        return store.categoryCounts(id, type)
+        return store.categoryCounts(id, type, languagesOf(type))
     }
 
     /**
@@ -301,7 +326,7 @@ class XtreamRepository(
      * depuis l'index local, sans réseau. Les catégories sans élément illustré sont absentes.
      */
     suspend fun categoryCovers(type: ContentType, categoryIds: Collection<String>): Map<String, CoverCandidate> =
-        store.categoryCovers(creds().sourceId, type, categoryIds)
+        store.categoryCovers(creds().sourceId, type, categoryIds, languagesOf(type))
 
     /** Une page d'éléments d'une catégorie (ou de toute la section si [categoryId] est `null`). */
     suspend fun catalogPage(
@@ -310,9 +335,20 @@ class XtreamRepository(
         order: ItemOrder = ItemOrder.RECENT,
         limit: Int = PAGE_SIZE,
         offset: Int = 0,
-    ): List<CatalogItem> = store.page(creds().sourceId, type, categoryId, order, limit, offset)
+    ): List<CatalogItem> {
+        val id = creds().sourceId
+        val languages = languagesOf(type) ?: return store.page(id, type, categoryId, order, limit, offset)
+        return store.query(CatalogQuery(id, type, scopeOf(categoryId), order = order, languages = languages), limit, offset)
+    }
 
-    suspend fun catalogCount(type: ContentType, categoryId: String?): Int = store.count(creds().sourceId, type, categoryId)
+    suspend fun catalogCount(type: ContentType, categoryId: String?): Int {
+        val id = creds().sourceId
+        val languages = languagesOf(type) ?: return store.count(id, type, categoryId)
+        return store.queryCount(CatalogQuery(id, type, scopeOf(categoryId), languages = languages))
+    }
+
+    private fun scopeOf(categoryId: String?): CategoryScope =
+        categoryId?.let { CategoryScope.Only(setOf(it)) } ?: CategoryScope.All
 
     /** Une page de chaînes d'une catégorie, dans l'ordre de la source. */
     suspend fun liveStreams(categoryId: String?, limit: Int = PAGE_SIZE, offset: Int = 0): List<LiveStream> =
@@ -397,7 +433,14 @@ class XtreamRepository(
         categories: CategoryScope,
     ): List<CatalogItem> {
         val exact = store.query(
-            CatalogQuery(sourceId, type, categories = categories, text = normalized, collapseVariants = type == ContentType.LIVE),
+            CatalogQuery(
+                sourceId,
+                type,
+                categories = categories,
+                text = normalized,
+                collapseVariants = type == ContentType.LIVE,
+                languages = languagesOf(type),
+            ),
             MAX_RESULTS,
             0,
         )
@@ -405,7 +448,7 @@ class XtreamRepository(
         val longest = tokens.maxByOrNull { it.length } ?: return exact
         if (exact.size >= FUZZY_BELOW || longest.length < FUZZY_MIN_LENGTH) return exact
         val known = exact.mapTo(HashSet()) { it.id }
-        val approximate = store.candidates(sourceId, type, longest.take(CANDIDATE_PREFIX), CANDIDATES)
+        val approximate = store.candidates(sourceId, type, longest.take(CANDIDATE_PREFIX), CANDIDATES, languagesOf(type))
             .filter { it.id !in known && categories.accepts(it.categoryId) && FuzzyMatcher.matches(tokens, SearchTextNormalizer.normalize(it.title)) }
         return (exact + approximate).take(MAX_RESULTS)
     }
@@ -413,11 +456,12 @@ class XtreamRepository(
     // ----------------------------------------------- Lectures composées (écrans)
 
     /** Une page de [query] ; la source de la requête doit être la source courante. */
-    override suspend fun queryPage(query: CatalogQuery, limit: Int, offset: Int): List<CatalogItem> = store.query(query, limit, offset)
+    override suspend fun queryPage(query: CatalogQuery, limit: Int, offset: Int): List<CatalogItem> =
+        store.query(query.withShownLanguages(), limit, offset)
 
     override fun dataVersion(type: ContentType): Long = section(type).dataVersion.get()
 
-    override suspend fun queryCount(query: CatalogQuery): Int = store.queryCount(query)
+    override suspend fun queryCount(query: CatalogQuery): Int = store.queryCount(query.withShownLanguages())
 
     /** Variantes (comprise la chaîne elle-même) d'une chaîne LIVE, dans l'ordre de la source. */
     suspend fun channelVariants(streamId: String): List<CatalogItem> = store.variants(creds().sourceId, streamId)

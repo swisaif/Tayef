@@ -11,13 +11,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * actualisations. Aucune donnée utilisateur (favoris, progression, préférences, source) : elles vivent dans leurs propres
  * stockages et ne sont jamais touchées par une migration ni une actualisation du catalogue.
  *
- * Versions : 1 = catalogue ; 2 = index d'ordre, variantes LIVE et plein texte FTS4 ([TayefMigrations.MIGRATION_1_2]).
+ * Versions : 1 = catalogue ; 2 = index d'ordre, variantes LIVE et plein texte FTS4 ([TayefMigrations.MIGRATION_1_2]) ;
+ * 3 = note indexée (#78) ; 4 = langue des contenus (#108).
  * Le schéma est exporté dans `app/schemas` ; toute évolution passe par une migration explicite et testée, jamais par une
  * migration destructive (`fallbackToDestructiveMigration` est volontairement absent).
  */
 @Database(
     entities = [CategoryEntity::class, ItemEntity::class, ItemFtsEntity::class, SyncStateEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class TayefDatabase : RoomDatabase() {

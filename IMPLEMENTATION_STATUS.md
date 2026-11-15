@@ -6,7 +6,7 @@ Garder ce fichier sous ~60 lignes : l'état actuel seulement. Le suivi des tâch
 |---|---|---|
 | Navigation (D22) | `BrowseScreen` par grands groupes + filtres, Paging 3 ; focus d'ouverture gardé (`OpeningFocus` : carrousel, premier contenu, « Filtres » si vide ; jamais après un appui, #47, JVM) | Xiaomi Box : focus d'ouverture (#47, #42), défilement, restauration |
 | Visuels des groupes (#8) | `GroupCovers` (domaine, testé) : un visuel par groupe, tiré de la base locale (catégories, plus récents, mieux notés), sans réseau ni fiche détaillée ; choisi une fois, stable ; repli local | Rendu réel du carrousel sur Xiaomi Box |
-| Catalogue | Room `tayef.db` v2, FTS4, `CatalogSync` par section | Mémoire et premier affichage sur appareil |
+| Catalogue | Room `tayef.db` v4, FTS4, `CatalogSync` par section ; langue des films et séries (étiquette du titre, `ContentLanguage`), autres que FR/EN/AR masquées par défaut (#108) | Mémoire et premier affichage sur appareil ; effet du filtre de langue sur la box |
 | Stockage (#61) | Cache d'images borné à 64 Mo (`ImageStorage`) ; journal WAL : `journal_size_limit` 512 Ko + `wal_checkpoint(TRUNCATE)` après chaque actualisation validée ; compactage `VACUUM` conditionnel hors synchro et hors lecture (`StoragePolicy`, `StorageUpkeep`) ; place occupée et « Vider le cache d'images » dans Compte (JVM) | Mesure réelle sur Xiaomi Box (`adb shell run-as fr.swisaif.tayef du -h -d 1`) ; `-wal` ramené à 0 octet sur appareil |
 | Lecteur (D13) | Barre à 4 contrôles, panneau audio / sous-titres, repli HLS → TS ; Retour en un seul appui (#12, JVM) | Retour réel sur Xiaomi Box (#12) ; bug #13 (focus épisodes) |
 | Progression / reprise (D14) | `ProgressRepository`, `WatchedPolicy` 92 % | Épisodes et statut de série sur appareil |

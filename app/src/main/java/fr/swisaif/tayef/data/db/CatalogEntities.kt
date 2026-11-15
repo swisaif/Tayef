@@ -85,6 +85,8 @@ data class ItemEntity(
     @ColumnInfo(defaultValue = "1") val isPrimary: Boolean = true,
     @ColumnInfo(defaultValue = "1") val variantCount: Int = 1,
     @ColumnInfo(defaultValue = "0") val ratingScore: Double = 0.0,
+    /** Langue reconnue à l'écriture (`ContentLanguage`, ticket #108) : `fr`, `en`, `ar`, `de`… ; `null` si inconnue. */
+    val language: String? = null,
 )
 
 /**

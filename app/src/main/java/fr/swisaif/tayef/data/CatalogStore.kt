@@ -64,6 +64,11 @@ data class CatalogQuery(
     val priorityCategoryIds: Set<String> = emptySet(),
     /** Seulement les éléments dont la note de la source est exploitable (`MovieRating`) : « Les mieux notés ». */
     val ratedOnly: Boolean = false,
+    /**
+     * Langues gardées (ticket #108) : un élément de langue inconnue est **toujours** gardé ; `null` = aucune restriction.
+     * Codes de `ContentLanguage` (`fr`, `en`, `ar`…).
+     */
+    val languages: Set<String>? = null,
 )
 
 /** Périmètre d'une recherche limitée à un groupe : une seule section, et les catégories de ce groupe. */
@@ -90,15 +95,23 @@ interface CatalogStore {
 
     suspend fun categories(sourceId: String, type: ContentType): List<Category>
 
-    /** Nombre d'éléments par catégorie ; la clé `null` regroupe les éléments sans catégorie. */
-    suspend fun categoryCounts(sourceId: String, type: ContentType): Map<String?, Int>
+    /**
+     * Nombre d'éléments par catégorie ; la clé `null` regroupe les éléments sans catégorie. [languages] : comme
+     * [CatalogQuery.languages] (langue inconnue toujours comptée ; `null` = toutes).
+     */
+    suspend fun categoryCounts(sourceId: String, type: ContentType, languages: Set<String>? = null): Map<String?, Int>
 
     /**
      * Miniature candidate de chacune des catégories [categoryIds] : l'élément avec image le mieux noté, puis le plus
      * récent ([fr.swisaif.tayef.domain.catalog.CategoryCover]). Les catégories sans élément illustré sont absentes du
      * résultat. Lecture ponctuelle : une requête indexée par catégorie, rien n'est chargé en mémoire au-delà du résultat.
      */
-    suspend fun categoryCovers(sourceId: String, type: ContentType, categoryIds: Collection<String>): Map<String, CoverCandidate>
+    suspend fun categoryCovers(
+        sourceId: String,
+        type: ContentType,
+        categoryIds: Collection<String>,
+        languages: Set<String>? = null,
+    ): Map<String, CoverCandidate>
 
     /** Une page d'éléments d'une catégorie, ou de toute la section si [categoryId] est `null`. */
     suspend fun page(
@@ -123,7 +136,13 @@ interface CatalogStore {
      * normalisé, 2 caractères ou plus), du plus récent au plus ancien. Ensemble **borné** sur lequel l'appelant calcule
      * une distance d'édition : jamais un parcours de la section.
      */
-    suspend fun candidates(sourceId: String, type: ContentType, prefix: String, limit: Int): List<CatalogItem>
+    suspend fun candidates(
+        sourceId: String,
+        type: ContentType,
+        prefix: String,
+        limit: Int,
+        languages: Set<String>? = null,
+    ): List<CatalogItem>
 
     /** Variantes (LIVE) de la chaîne [id], elle comprise, dans l'ordre de la source. Vide si la chaîne est inconnue. */
     suspend fun variants(sourceId: String, id: String): List<CatalogItem>
