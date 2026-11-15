@@ -119,6 +119,8 @@ fun ControlsBar(
                         if (durationMs > 0) formatDuration(durationMs) else "--:--",
                     ),
                     onSeekKey = onSeekKey,
+                    focus = focus,
+                    onFocused = onControlFocused,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
@@ -244,6 +246,8 @@ private fun SeekBar(
     fraction: Float,
     description: String,
     onSeekKey: (direction: Int, repeatCount: Int) -> Unit,
+    focus: ControlsFocus,
+    onFocused: (BarControl) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -251,7 +255,12 @@ private fun SeekBar(
     BoxWithConstraints(
         modifier
             .height(28.dp)
-            .onFocusChanged { focused = it.isFocused }
+            // Ticket #62 : élément le plus haut de la barre ; ▲ y masque la barre (voir `PlayerKeyRouter`).
+            .focusRequester(focus.requester(BarControl.SEEK_BAR))
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused(BarControl.SEEK_BAR)
+            }
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (event.key) {

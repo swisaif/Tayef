@@ -72,7 +72,8 @@ class PlayerKeyPolicyTest {
 
     @Test
     fun `up and down only reveal the bar for a movie or an episode`() {
-        assertEquals(RemoteAction.SHOW_BAR, resolve(RemoteKey.UP, live = false, bar = false))
+        // Ticket #62 : ▲ l'affiche avec le focus sur la barre de progression, d'où un second ▲ la masque.
+        assertEquals(RemoteAction.SHOW_BAR_ON_PROGRESS, resolve(RemoteKey.UP, live = false, bar = false))
         assertEquals(RemoteAction.SHOW_BAR, resolve(RemoteKey.DOWN, live = false, bar = false))
         assertEquals(RemoteAction.PASS_THROUGH, resolve(RemoteKey.UP, live = false, bar = true))
         assertEquals(RemoteAction.PASS_THROUGH, resolve(RemoteKey.DOWN, live = false, bar = true))

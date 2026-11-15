@@ -20,8 +20,11 @@ object PlayerSurfaces {
     }
 }
 
-/** Les quatre contrôles de la barre d'un film ou d'un épisode (D13), de gauche à droite. */
-enum class BarControl { SKIP_BACK, PLAY_PAUSE, SKIP_FORWARD, AUDIO_SUBTITLES }
+/**
+ * Éléments focalisables de la barre d'un film ou d'un épisode : la barre de progression (en haut, ticket #62), puis les
+ * quatre contrôles (D13), de gauche à droite.
+ */
+enum class BarControl { SEEK_BAR, SKIP_BACK, PLAY_PAUSE, SKIP_FORWARD, AUDIO_SUBTITLES }
 
 /** Élément qui doit porter le focus pour une surface donnée. */
 sealed interface FocusTarget {
@@ -60,6 +63,8 @@ data class RouterContext(
     val rootFocused: Boolean,
     /** Un numéro de chaîne est en cours de saisie au pavé. */
     val channelEntryActive: Boolean = false,
+    /** Élément de la barre qui a le focus (`null` : aucun) ; Haut sur la barre de progression masque la barre (#62). */
+    val focusedControl: BarControl? = null,
 )
 
 /**
@@ -104,8 +109,13 @@ class PlayerKeyRouter {
 
     private fun decide(key: RemoteKey, context: RouterContext): RemoteAction = when (context.surface) {
         PlayerSurface.MODAL, PlayerSurface.PANEL -> RemoteAction.PASS_THROUGH
-        // Contrôles visibles : ils gèrent leurs touches. Seul le focus resté sur l'image est ramené sur la barre.
-        PlayerSurface.CONTROLS -> if (context.rootFocused) RemoteAction.FOCUS_CONTROLS else RemoteAction.PASS_THROUGH
+        // Contrôles visibles : ils gèrent leurs touches. Seul le focus resté sur l'image est ramené sur la barre, et Haut
+        // sur l'élément le plus haut (la barre de progression : rien au-dessus) masque la barre (ticket #62).
+        PlayerSurface.CONTROLS -> when {
+            context.rootFocused -> RemoteAction.FOCUS_CONTROLS
+            key == RemoteKey.UP && context.focusedControl == BarControl.SEEK_BAR -> RemoteAction.HIDE_BAR
+            else -> RemoteAction.PASS_THROUGH
+        }
         PlayerSurface.PLAYER -> if (context.isLive && context.channelEntryActive && key == RemoteKey.CENTER) {
             RemoteAction.COMMIT_CHANNEL_ENTRY
         } else {

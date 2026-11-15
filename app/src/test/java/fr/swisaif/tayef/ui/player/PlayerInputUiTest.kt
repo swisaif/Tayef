@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.LayoutDirection
 import fr.swisaif.tayef.R
+import fr.swisaif.tayef.domain.player.BarControl
 import fr.swisaif.tayef.domain.player.ControlsReducer
 import fr.swisaif.tayef.domain.player.PlayerControlsPolicy
 import fr.swisaif.tayef.domain.player.QualityLevel
@@ -530,6 +531,57 @@ abstract class PlayerInputUiTestBase {
         assertTrue(chrome.controls.visible)
         playPause().assertIsFocused()
         assertEquals("le relâchement de l'appui ne doit pas activer le bouton", 0, state.count("play_pause"))
+    }
+
+    // ---------------------------------------------------------------- Ticket #62 : ▲ affiche, ▲ masque
+
+    @Test
+    fun movie_up_shows_the_bar_on_the_progress_bar_and_a_second_up_hides_it() {
+        start(live = false)
+        assertRootFocused()
+
+        tap(Key.DirectionUp)
+        assertTrue("1er ▲ : barre affichée", chrome.controls.visible)
+        assertEquals("focus sur la barre de progression", BarControl.SEEK_BAR, chrome.lastControl)
+
+        tap(Key.DirectionUp)
+        assertFalse("2e ▲ : barre masquée", chrome.controls.visible)
+        assertRootFocused()
+
+        tap(Key.DirectionUp)
+        assertTrue("3e ▲ : barre de nouveau affichée", chrome.controls.visible)
+        assertEquals(BarControl.SEEK_BAR, chrome.lastControl)
+        assertEquals("aucun bouton activé", 0, state.count("play_pause"))
+    }
+
+    @Test
+    fun movie_up_from_play_pause_climbs_to_the_progress_bar_then_hides_the_bar() {
+        start(live = false)
+        ok()
+        playPause().assertIsFocused()
+
+        tap(Key.DirectionUp)
+        assertTrue(chrome.controls.visible)
+        assertEquals(BarControl.SEEK_BAR, chrome.lastControl)
+
+        tap(Key.DirectionUp)
+        assertFalse(chrome.controls.visible)
+        assertRootFocused()
+
+        ok()
+        playPause().assertIsFocused()
+    }
+
+    @Test
+    fun movie_down_from_the_progress_bar_reaches_the_buttons_and_keeps_the_bar() {
+        start(live = false)
+        tap(Key.DirectionUp)
+        assertEquals(BarControl.SEEK_BAR, chrome.lastControl)
+
+        tap(Key.DirectionDown)
+
+        assertTrue(chrome.controls.visible)
+        assertTrue("un bouton de la barre a le focus", chrome.lastControl != null && chrome.lastControl != BarControl.SEEK_BAR)
     }
 
     @Test
