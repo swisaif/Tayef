@@ -76,8 +76,9 @@ class PlayerSurfacesTest {
 
     @Test
     fun `the four controls are exactly skip back, play pause, skip forward, audio and subtitles`() {
+        // D13 : quatre boutons, inchangés ; la barre de progression (ticket #62) est l'élément focalisable au-dessus.
         assertEquals(
-            listOf(BarControl.SKIP_BACK, BarControl.PLAY_PAUSE, BarControl.SKIP_FORWARD, BarControl.AUDIO_SUBTITLES),
+            listOf(BarControl.SEEK_BAR, BarControl.SKIP_BACK, BarControl.PLAY_PAUSE, BarControl.SKIP_FORWARD, BarControl.AUDIO_SUBTITLES),
             BarControl.entries.toList(),
         )
     }

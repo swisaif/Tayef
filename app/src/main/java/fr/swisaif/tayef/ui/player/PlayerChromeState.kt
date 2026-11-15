@@ -168,6 +168,16 @@ class PlayerChromeState(val isLive: Boolean, private val nowMs: () -> Long) {
             showBar()
             true
         }
+        RemoteAction.SHOW_BAR_ON_PROGRESS -> {
+            // Ticket #62 : le focus part de la barre de progression, d'où un second ▲ masque la barre.
+            lastControl = BarControl.SEEK_BAR
+            showBar()
+            true
+        }
+        RemoteAction.HIDE_BAR -> {
+            controls = ControlsReducer.hide(controls)
+            true
+        }
         RemoteAction.OPEN_CHANNELS -> {
             openPanel(PlayerPanel.Channels)
             true
@@ -219,6 +229,7 @@ class PlayerChromeState(val isLive: Boolean, private val nowMs: () -> Long) {
                 barVisible = controls.visible,
                 rootFocused = rootFocused,
                 channelEntryActive = channelEntryActive,
+                focusedControl = lastControl,
             ),
         )
         if (decision.action != RemoteAction.PASS_THROUGH) {

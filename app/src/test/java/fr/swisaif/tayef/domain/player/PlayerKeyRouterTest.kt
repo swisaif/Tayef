@@ -176,8 +176,43 @@ class PlayerKeyRouterTest {
     @Test
     fun `movie - up and down reveal the bar once per press`() {
         val c = ctx(live = false)
-        assertEquals(RemoteAction.SHOW_BAR, down(RemoteKey.UP, c).action)
+        assertEquals(RemoteAction.SHOW_BAR_ON_PROGRESS, down(RemoteKey.UP, c).action)
         assertEquals(RemoteAction.PASS_THROUGH, down(RemoteKey.UP, c, repeat = 1).action)
+    }
+
+    // ---------------------------------------------------------------- Ticket #62 : ▲ affiche, ▲ masque
+
+    private fun controls(focused: BarControl?) =
+        RouterContext(isLive = false, surface = PlayerSurface.CONTROLS, barVisible = true, rootFocused = false, focusedControl = focused)
+
+    @Test
+    fun `movie - up on the progress bar hides the bar, once per press`() {
+        val c = controls(BarControl.SEEK_BAR)
+        val d = down(RemoteKey.UP, c)
+        assertEquals(RemoteAction.HIDE_BAR, d.action)
+        assertTrue(d.consume)
+        assertTrue("répétition absorbée", down(RemoteKey.UP, c, repeat = 1).consume)
+        assertTrue("relâchement absorbé", router.route(RemoteKey.UP, KeyPhase.UP, 0, c).consume)
+    }
+
+    @Test
+    fun `movie - up on a button of the bar still moves the focus up to the progress bar`() {
+        for (control in BarControl.entries - BarControl.SEEK_BAR) {
+            assertEquals("$control", RemoteAction.PASS_THROUGH, down(RemoteKey.UP, controls(control)).action)
+        }
+    }
+
+    @Test
+    fun `movie - the other keys on the progress bar keep their role`() {
+        for (key in listOf(RemoteKey.DOWN, RemoteKey.LEFT, RemoteKey.RIGHT, RemoteKey.CENTER)) {
+            assertEquals("$key", RemoteAction.PASS_THROUGH, down(key, controls(BarControl.SEEK_BAR)).action)
+        }
+    }
+
+    @Test
+    fun `an open panel never hides the bar on up`() {
+        val c = RouterContext(isLive = false, surface = PlayerSurface.PANEL, barVisible = true, rootFocused = false, focusedControl = BarControl.SEEK_BAR)
+        assertEquals(RemoteAction.PASS_THROUGH, down(RemoteKey.UP, c).action)
     }
 
     // ---------------------------------------------------------------- Direct : zapping, bannière
