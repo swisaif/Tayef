@@ -16,6 +16,18 @@
         android:name="android.hardware.touchscreen"
         android:required="false" />
 
+    <!-- Ticket #89 : savoir si une application de la box ouvre une bande-annonce YouTube (sinon, pas de bouton). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="vnd.youtube" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" android:host="www.youtube.com" />
+        </intent>
+    </queries>
+
     <application
         android:name=".TayefApp"
         android:allowBackup="false"

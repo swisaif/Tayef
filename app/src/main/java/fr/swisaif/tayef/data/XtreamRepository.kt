@@ -8,6 +8,7 @@ import fr.swisaif.tayef.domain.SystemWallClock
 import fr.swisaif.tayef.domain.catalog.AddedDate
 import fr.swisaif.tayef.domain.catalog.ContentLanguage
 import fr.swisaif.tayef.domain.catalog.CoverCandidate
+import fr.swisaif.tayef.domain.catalog.DetailExtras
 import fr.swisaif.tayef.domain.catalog.FuzzyMatcher
 import fr.swisaif.tayef.domain.catalog.SearchTextNormalizer
 import fr.swisaif.tayef.domain.progress.DurationHint
@@ -864,8 +865,14 @@ class XtreamRepository(
             duration = info.str("duration"),
             rating = info.str("rating"),
             extension = data.str("container_extension"),
+            trailer = DetailExtras.trailerId(info.str("youtube_trailer") ?: info.str("trailer")),
+            badges = DetailExtras.techBadges(info.fields("video"), info.fields("audio")),
         )
     }
+
+    /** Champs simples d'un sous-objet de la fiche (`info.video`, `info.audio`) ; vide s'il est absent ou d'une autre forme. */
+    private fun JsonObject.fields(key: String): Map<String, String?> =
+        (this[key] as? JsonObject)?.mapValues { (_, v) -> (v as? JsonPrimitive)?.contentOrNull } ?: emptyMap()
 
     private fun parseSeries(id: String, element: JsonElement): SeriesDetail {
         val root = element as? JsonObject ?: throw IOException("Fiche de la série introuvable.")
@@ -916,6 +923,9 @@ class XtreamRepository(
             year = (info.str("releaseDate") ?: info.str("release_date"))?.take(4),
             rating = info.str("rating"),
             seasons = seasons,
+            trailer = DetailExtras.trailerId(info.str("youtube_trailer")),
+            director = info.str("director"),
+            episodeMinutes = DetailExtras.episodeMinutes(info.str("episode_run_time")),
         )
     }
 

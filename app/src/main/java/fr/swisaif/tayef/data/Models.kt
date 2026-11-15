@@ -113,6 +113,10 @@ data class MovieDetail(
     val duration: String?,
     val rating: String?,
     val extension: String?,
+    /** Bande-annonce YouTube fournie par le serveur (identifiant), ticket #89. */
+    val trailer: String? = null,
+    /** Badges techniques d'après les informations vidéo et audio du serveur (« 4K », « HDR », « 5.1 »), ticket #89. */
+    val badges: List<String> = emptyList(),
 )
 
 data class Episode(
@@ -137,6 +141,10 @@ data class SeriesDetail(
     val year: String?,
     val rating: String?,
     val seasons: Map<Int, List<Episode>>,
+    /** Ticket #89 : bande-annonce YouTube (identifiant), réalisation, durée moyenne d'un épisode en minutes. */
+    val trailer: String? = null,
+    val director: String? = null,
+    val episodeMinutes: Int? = null,
 )
 
 data class EpgEntry(
