@@ -139,7 +139,12 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
     // Jamais de bip de navigation par-dessus une vidéo (ticket #33).
     DisposableEffect(Unit) {
         val release = container.navigationSound.suppress()
-        onDispose { release() }
+        // Ticket #54 : pas de mise à jour régulière du catalogue pendant la lecture.
+        container.playbackActive.value = true
+        onDispose {
+            release()
+            container.playbackActive.value = false
+        }
     }
     val appScope = container.appScope
     val clock = container.clock

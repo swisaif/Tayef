@@ -11,28 +11,36 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Origine d'une demande d'actualisation ; les demandes « forcées » ignorent l'anti-rebond (maître 3.17). */
+/**
+ * Origine d'une demande d'actualisation. Ticket #54 : **Room d'abord**. Seules les demandes explicites de l'utilisateur
+ * (« Réessayer », rechargement complet) sont « forcées » ; le démarrage à froid, l'absence longue et le retour au premier
+ * plan n'actualisent qu'un catalogue plus vieux que [RefreshPolicy.maxAgeMs].
+ */
 enum class RefreshReason(val forced: Boolean) {
-    COLD_START(true),
+    COLD_START(false),
     FOREGROUND(false),
     USER_RETRY(true),
-    LONG_ABSENCE(true),
+    LONG_ABSENCE(false),
 
     /** Rechargement complet demandé explicitement (introduction puis indicateur sobre, voir `FullReload`). */
     FULL_RELOAD(true),
 }
 
-/** Anti-rebond : pas de nouvelle actualisation de premier plan avant [minForegroundIntervalMs] après un succès. */
-class RefreshPolicy(val minForegroundIntervalMs: Long = MIN_FOREGROUND_INTERVAL_MS) {
+/**
+ * Âge maximal du catalogue local (ticket #54) : une section n'est retéléchargée que si sa dernière actualisation réussie
+ * date de plus de [maxAgeMs] (2 h par défaut), ou si elle n'a jamais réussi. Entre deux, tout vient de Room.
+ */
+class RefreshPolicy(val maxAgeMs: Long = MAX_AGE_MS) {
 
     fun isDue(reason: RefreshReason, lastSuccessAtMs: Long?, nowMs: Long): Boolean {
         if (reason.forced || lastSuccessAtMs == null) return true
+        // Horloge reculée (succès « dans le futur ») : on préfère actualiser plutôt que de bloquer l'actualisation.
         if (lastSuccessAtMs > nowMs) return true
-        return nowMs - lastSuccessAtMs >= minForegroundIntervalMs
+        return nowMs - lastSuccessAtMs >= maxAgeMs
     }
 
     companion object {
-        const val MIN_FOREGROUND_INTERVAL_MS = 60_000L
+        const val MAX_AGE_MS = 2L * 60 * 60 * 1000
     }
 }
 
@@ -63,7 +71,9 @@ enum class RequestOutcome { STARTED, ATTACHED, SKIPPED }
  * - une seule actualisation en vol : une demande pendant qu'une autre est en cours s'y rattache (une demande forcée
  *   pendant une actualisation non forcée déclenche un seul passage forcé ensuite) ;
  * - sections traitées l'une après l'autre, chacune remplaçant son cache en une transaction ;
- * - anti-rebond par section, ignoré pour les demandes forcées (démarrage à froid, « Réessayer », absence longue) ;
+ * - âge maximal par section ([RefreshPolicy]), ignoré pour les demandes forcées (« Réessayer », rechargement complet) ;
+ *   après un redémarrage du processus, l'âge vient de la base ([storedSuccessAt]) : un catalogue récent n'est pas
+ *   retéléchargé au démarrage ;
  * - en cas d'échec, les données locales sont conservées : seul [SyncState.failure] change, sans boucle de nouvelle
  *   tentative.
  */
@@ -74,6 +84,8 @@ class CatalogSync(
     private val policy: RefreshPolicy = RefreshPolicy(),
     private val classify: (Throwable) -> SyncFailure = { SyncFailure.NETWORK },
     private val sections: List<ContentType> = listOf(ContentType.LIVE, ContentType.MOVIE, ContentType.SERIES),
+    /** Date de la dernière actualisation réussie enregistrée en base (Room), lue quand elle n'est pas connue en mémoire. */
+    private val storedSuccessAt: suspend (ContentType) -> Long? = { null },
 ) {
     private val lock = Any()
     private val lastSuccess = HashMap<ContentType, Long>()
@@ -126,14 +138,40 @@ class CatalogSync(
         toCancel?.cancel()
     }
 
+    /**
+     * Section dont la date de succès n'est pas connue en mémoire (processus redémarré) : la date enregistrée en base
+     * décide. Récente → rien n'est téléchargé et la date est retenue en mémoire (les demandes suivantes sont décidées
+     * sans relire la base). Lecture impossible → on actualise, comme sans cache.
+     */
+    private suspend fun isFreshInStore(type: ContentType, token: Int): Boolean {
+        if (synchronized(lock) { lastSuccess[type] } != null) return false
+        val stored = try {
+            storedSuccessAt(type)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        if (policy.isDue(RefreshReason.FOREGROUND, stored, clock.nowMs())) return false
+        synchronized(lock) {
+            if (token == generation) {
+                lastSuccess[type] = stored
+                _state.update { state -> state.copy(lastSuccessAtMs = maxOf(state.lastSuccessAtMs ?: stored, stored)) }
+            }
+        }
+        return true
+    }
+
     private suspend fun run(initial: List<ContentType>, order: List<ContentType>, token: Int) {
         var finished = false
         try {
             var todo = initial
             while (true) {
                 var failure: SyncFailure? = null
+                val forcedPass = synchronized(lock) { runningForced }
                 for (type in todo) {
                     try {
+                        if (!forcedPass && isFreshInStore(type, token)) continue
                         refresher.refresh(type)
                         val now = clock.nowMs()
                         // Une exécution annulée qui se termine après la remise à zéro n'écrit plus rien.
