@@ -184,11 +184,17 @@ class RoomCatalogStore(private val db: TayefDatabase) : CatalogStore {
                     isPrimary = primary,
                 )
             }
-            // Une transaction par lot : insertion des nouvelles lignes, mise à jour des lignes déjà présentes (voir le DAO).
+            // Une transaction par lot : insertion des nouvelles lignes, puis mise à jour des seules lignes déjà présentes
+            // **qui ont changé** (ticket #60). Chaque mise à jour réécrit aussi la ligne dans l'index plein texte : une
+            // ligne identique n'est donc jamais réécrite (avant, tout le catalogue et son index l'étaient à chaque synchro).
             db.withTransaction {
                 val inserted = dao.insertIgnoring(rows)
                 val existing = rows.filterIndexed { index, _ -> inserted[index] == ALREADY_PRESENT }
-                if (existing.isNotEmpty()) dao.updateItems(existing)
+                for (chunk in existing.chunked(ID_CHUNK)) {
+                    val stored = dao.itemsByIds(sourceId, type.name, chunk.map { it.id }).associateBy { it.id }
+                    val changed = chunk.filter { row -> stored[row.id]?.sameContentAs(row) != true }
+                    if (changed.isNotEmpty()) dao.updateItems(changed)
+                }
             }
             itemCount += rows.size
         }
@@ -197,7 +203,7 @@ class RoomCatalogStore(private val db: TayefDatabase) : CatalogStore {
             check(!closed) { "Actualisation déjà terminée." }
             closed = true
             db.withTransaction {
-                dao.deleteOlderThan(sourceId, type.name, generation)
+                deleteNotSeen()
                 variantGroups.values.filter { it.count > 1 }.forEach { dao.setVariantCount(sourceId, type.name, it.primaryId, it.count) }
                 val kept = dao.countAll(sourceId, type.name)
                 dao.putSyncState(SyncStateEntity(sourceId, type.name, generation, fetchedAtMs, kept))
@@ -207,7 +213,32 @@ class RoomCatalogStore(private val db: TayefDatabase) : CatalogStore {
         override suspend fun abort() {
             closed = true
         }
+
+        /**
+         * Retire les éléments que la source ne liste plus (ticket #60) : ceux que cette actualisation n'a pas vus. Les
+         * identifiants vus passent par une table **temporaire** (propre à la connexion, sans index plein texte), jamais
+         * par une liste de variables (limite de 999 sur les anciens Android). À appeler dans la transaction de validation.
+         */
+        private fun deleteNotSeen() {
+            val sql = db.openHelper.writableDatabase
+            sql.execSQL("CREATE TEMP TABLE IF NOT EXISTS $SEEN_TABLE (id TEXT NOT NULL PRIMARY KEY)")
+            sql.execSQL("DELETE FROM temp.$SEEN_TABLE")
+            for (chunk in seen.chunked(ID_CHUNK)) {
+                sql.execSQL(
+                    "INSERT OR IGNORE INTO temp.$SEEN_TABLE (id) VALUES " + chunk.joinToString(",") { "(?)" },
+                    chunk.toTypedArray(),
+                )
+            }
+            sql.execSQL(
+                "DELETE FROM item WHERE sourceId = ? AND type = ? AND id NOT IN (SELECT id FROM temp.$SEEN_TABLE)",
+                arrayOf(sourceId, type.name),
+            )
+            sql.execSQL("DELETE FROM temp.$SEEN_TABLE")
+        }
     }
+
+    /** Même contenu, quelle que soit l'actualisation qui l'a écrit : une ligne identique n'est jamais réécrite (#60). */
+    private fun ItemEntity.sameContentAs(other: ItemEntity): Boolean = copy(generation = other.generation) == other
 
     private fun ItemEntity.toItem() = CatalogItem(
         id = id,
@@ -224,6 +255,9 @@ class RoomCatalogStore(private val db: TayefDatabase) : CatalogStore {
 
     private companion object {
         const val ID_CHUNK = 500
+
+        /** Table temporaire des identifiants vus pendant une actualisation (ticket #60). */
+        const val SEEN_TABLE = "sync_seen"
         const val NO_CATEGORY = "\u0001"
 
         /** Identifiant de ligne rendu par une insertion ignorée (la ligne existe déjà). */

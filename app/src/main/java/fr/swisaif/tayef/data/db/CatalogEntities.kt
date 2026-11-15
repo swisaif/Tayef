@@ -29,9 +29,10 @@ data class CategoryEntity(
  * - [normTitle] : titre normalisé (casse, accents, harakat, tatweel…) pour la recherche ; le titre d'affichage n'est
  *   jamais modifié. Indexé en texte intégral par [ItemFtsEntity].
  * - [position] : ordre de la source (unique par source et type : départage stable des tris).
- * - [generation] : numéro de l'actualisation qui a écrit la ligne. Une actualisation réécrit les lignes par lots avec une
- *   nouvelle génération, puis supprime en une transaction celles de générations plus anciennes (éléments retirés de la
- *   source) : l'ancien contenu reste lisible pendant toute l'actualisation, et un échec ne le détruit jamais.
+ * - [generation] : numéro de la dernière actualisation qui a **modifié** la ligne. Une actualisation n'écrit que les
+ *   lignes nouvelles ou changées (ticket #60 : une ligne identique, et donc son index plein texte, n'est jamais
+ *   réécrite), puis supprime en une transaction les éléments qu'elle n'a pas vus (retirés de la source) : l'ancien
+ *   contenu reste lisible pendant toute l'actualisation, et un échec ne le détruit jamais.
  * - [variantKey], [isPrimary], [variantCount] (LIVE) : variantes d'une même chaîne (« X », « X HD », « X FHD ») d'une même
  *   catégorie. Seule l'entrée principale (la première de l'ordre de la source) est [isPrimary] ; les autres restent en
  *   base, accessibles par [CatalogDao.variants]. Aucune chaîne n'est supprimée.
