@@ -50,10 +50,17 @@ fun HiddenCategoriesPanel(
     onToggle: (ContentType, String, Boolean) -> Unit,
     onShowAll: (ContentType) -> Unit,
     onDismiss: () -> Unit,
+    marks: CategoryMarks = CategoryMarks.HIDDEN,
 ) {
     DesignDialog(onDismissRequest = onDismiss, panelWidth = 1280, horizontalPadding = 48, verticalPadding = 32) {
-        HiddenCategoriesContent(categories, hidden, onToggle, onShowAll, onDismiss)
+        HiddenCategoriesContent(categories, hidden, onToggle, onShowAll, onDismiss, marks = marks)
     }
+}
+
+/** Ce que la fenêtre marque : catégories masquées (ticket #85) ou verrouillées par le code PIN (ticket #86). */
+enum class CategoryMarks(val title: Int, val marked: Int, val clearAll: Int) {
+    HIDDEN(R.string.settings_hidden_categories, R.string.settings_hidden_category_hidden, R.string.settings_hidden_categories_show_all),
+    LOCKED(R.string.parental_locked_categories, R.string.parental_locked_category, R.string.parental_unlock_all),
 }
 
 /** Contenu du réglage, sans fenêtre (testable sans fenêtre Android). */
@@ -65,6 +72,7 @@ fun HiddenCategoriesContent(
     onShowAll: (ContentType) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    marks: CategoryMarks = CategoryMarks.HIDDEN,
 ) {
     var section by rememberSaveable { mutableStateOf(ContentType.LIVE) }
     var query by remember(section) { mutableStateOf("") }
@@ -80,7 +88,7 @@ fun HiddenCategoriesContent(
 
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.settings_hidden_categories), style = TayefType.Headline, color = AppColors.Text)
+            Text(stringResource(marks.title), style = TayefType.Headline, color = AppColors.Text)
             Text(
                 stringResource(R.string.filters_back_hint),
                 style = TayefType.Label,
@@ -90,7 +98,7 @@ fun HiddenCategoriesContent(
             )
             if (hiddenHere.isNotEmpty()) {
                 DesignButton(
-                    stringResource(R.string.settings_hidden_categories_show_all),
+                    stringResource(marks.clearAll),
                     primary = false,
                     onClick = { onShowAll(section) },
                     modifier = Modifier.width(300.dp).height(64.dp),
@@ -129,7 +137,7 @@ fun HiddenCategoriesContent(
                 items(visible, key = { "${section.name}:${it.id}" }) { category ->
                     val isHidden = category.id in hiddenHere
                     FilterChip(
-                        label = if (isHidden) stringResource(R.string.settings_hidden_category_hidden, category.name) else category.name,
+                        label = if (isHidden) stringResource(marks.marked, category.name) else category.name,
                         selected = isHidden,
                         onClick = { onToggle(section, category.id, !isHidden) },
                     )

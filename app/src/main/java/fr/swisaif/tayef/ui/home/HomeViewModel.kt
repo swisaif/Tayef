@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformWhile
 
@@ -92,6 +93,8 @@ class HomeViewModel(
         entriesOf(map, policy, hiddenMarks) to policy
     }
         .flatMapLatest { (entries, policy) -> cardsFlow(entries, policy) }
+        .combine(repository.activeLocks) { cards, locks -> cards to locks }
+        .mapLatest { (cards, locks) -> withoutLocked(cards, locks) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -124,7 +127,21 @@ class HomeViewModel(
 
     val favoriteCards: StateFlow<List<HomeCard>> = favoriteItems
         .map { list -> list.map { it.toCard() } }
+        .combine(repository.activeLocks) { cards, locks -> cards to locks }
+        .mapLatest { (cards, locks) -> withoutLocked(cards, locks) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * Ticket #86 : tant que la session n'est pas déverrouillée, une carte d'une catégorie verrouillée (favori, reprise)
+     * n'apparaît pas : un OK ne doit jamais ouvrir ce contenu sans le code. Lecture locale seulement s'il y a des verrous.
+     */
+    private suspend fun withoutLocked(cards: List<HomeCard>, locks: Map<ContentType, Set<String>>): List<HomeCard> {
+        if (locks.values.all { it.isEmpty() }) return cards
+        val locked = cards.groupBy { it.type }.flatMap { (type, group) ->
+            attempt { repository.lockedAmong(type, group.map { it.id }) }.getOrDefault(emptySet()).map { type to it }
+        }.toSet()
+        return if (locked.isEmpty()) cards else cards.filterNot { (it.type to it.id) in locked }
+    }
 
     /** Entrées d'historique visibles : films commencés et, par série, l'épisode à reprendre ou suivant (la carte ouvre la série). */
     private fun entriesOf(map: Map<ProgressKey, ProgressRecord>, policy: WatchedPolicy, hidden: Map<HistoryKey, Long>): List<HistoryEntry> {

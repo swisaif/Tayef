@@ -74,6 +74,15 @@ class XtreamRepository(
     @Volatile
     private var hiddenCategories: Map<ContentType, Set<String>> = emptyMap()
 
+    /** Catégories verrouillées par le code PIN **et** session non déverrouillée (ticket #86) ; vide sinon. */
+    @Volatile
+    private var lockedCategories: Map<ContentType, Set<String>> = emptyMap()
+
+    private val _locks = MutableStateFlow<Map<ContentType, Set<String>>>(emptyMap())
+
+    /** Verrous actifs (ticket #86) : les écrans qui ne passent pas par le catalogue (Accueil) s'y abonnent. */
+    val activeLocks: StateFlow<Map<ContentType, Set<String>>> = _locks.asStateFlow()
+
     private val credentialsState = MutableStateFlow<Credentials?>(null)
 
     private val _loadedItems = MutableStateFlow(0)
@@ -333,8 +342,25 @@ class XtreamRepository(
         val previous = hiddenCategories
         if (hidden == previous) return
         hiddenCategories = hidden
+        reloadChanged(previous, hidden)
+    }
+
+    /**
+     * Catégories verrouillées actives (ticket #86) : celles de la source courante tant que la session n'est pas déverrouillée
+     * par le code, vide sinon. Elles sortent du catalogue comme les masquées, **et** des lectures par identifiant
+     * ([findItem], [findItems]) : un favori, l'historique ou un lien de reprise ne les ouvrent pas sans le code.
+     */
+    fun setLockedCategories(locked: Map<ContentType, Set<String>>) {
+        val previous = lockedCategories
+        if (locked == previous) return
+        lockedCategories = locked
+        _locks.value = locked
+        reloadChanged(previous, locked)
+    }
+
+    private fun reloadChanged(previous: Map<ContentType, Set<String>>, next: Map<ContentType, Set<String>>) {
         for (type in ContentType.entries) {
-            if (previous[type].orEmpty() == hidden[type].orEmpty()) continue
+            if (previous[type].orEmpty() == next[type].orEmpty()) continue
             val section = section(type)
             section.dataVersion.incrementAndGet()
             notifyChanged(section, force = true)
@@ -344,21 +370,33 @@ class XtreamRepository(
     /** Catégories masquées d'une section (ticket #85). */
     fun hiddenCategories(type: ContentType): Set<String> = hiddenCategories[type].orEmpty()
 
-    private fun isHidden(type: ContentType, categoryId: String?): Boolean = categoryId != null && categoryId in hiddenCategories(type)
+    /** Catégories verrouillées actives d'une section (ticket #86). */
+    fun lockedCategories(type: ContentType): Set<String> = lockedCategories[type].orEmpty()
+
+    /** Ce que le catalogue n'affiche pas : catégories masquées (#85) et verrouillées actives (#86). */
+    private fun excludedOf(type: ContentType): Set<String> {
+        val hidden = hiddenCategories(type)
+        val locked = lockedCategories(type)
+        return if (locked.isEmpty()) hidden else hidden + locked
+    }
+
+    private fun isHidden(type: ContentType, categoryId: String?): Boolean = categoryId != null && categoryId in excludedOf(type)
+
+    private fun isLocked(type: ContentType, categoryId: String?): Boolean = categoryId != null && categoryId in lockedCategories(type)
 
     private fun List<Category>.withoutHidden(type: ContentType): List<Category> {
-        val hidden = hiddenCategories[type].orEmpty()
-        return if (hidden.isEmpty()) this else filter { it.id !in hidden }
+        val excluded = excludedOf(type)
+        return if (excluded.isEmpty()) this else filter { it.id !in excluded }
     }
 
     private fun Map<String?, Int>.withoutHidden(type: ContentType): Map<String?, Int> {
-        val hidden = hiddenCategories[type].orEmpty()
-        return if (hidden.isEmpty()) this else filterKeys { it == null || it !in hidden }
+        val excluded = excludedOf(type)
+        return if (excluded.isEmpty()) this else filterKeys { it == null || it !in excluded }
     }
 
-    /** Filtres de l'utilisateur appliqués à une lecture : langues affichées (#108) et catégories masquées (#85). */
+    /** Filtres de l'utilisateur appliqués à une lecture : langues affichées (#108), catégories masquées (#85) et verrouillées (#86). */
     private fun CatalogQuery.withShownLanguages(): CatalogQuery =
-        copy(languages = languages ?: languagesOf(type), excludedCategories = excludedCategories + hiddenCategories(type))
+        copy(languages = languages ?: languagesOf(type), excludedCategories = excludedCategories + excludedOf(type))
 
     /** Nombre d'éléments par catégorie (clé `null` : sans catégorie), depuis l'index local, dans les langues affichées. */
     suspend fun categoryCounts(type: ContentType): Map<String?, Int> =
@@ -386,7 +424,7 @@ class XtreamRepository(
         offset: Int = 0,
     ): List<CatalogItem> {
         val id = creds().sourceId
-        val hidden = hiddenCategories(type)
+        val hidden = excludedOf(type)
         // Chaînes : toutes les entrées ; films et séries : une carte par œuvre (#109), dans les langues affichées (#108).
         if (type == ContentType.LIVE && hidden.isEmpty()) return store.page(id, type, categoryId, order, limit, offset)
         val query = CatalogQuery(
@@ -398,7 +436,7 @@ class XtreamRepository(
 
     suspend fun catalogCount(type: ContentType, categoryId: String?): Int {
         val id = creds().sourceId
-        val hidden = hiddenCategories(type)
+        val hidden = excludedOf(type)
         if (type == ContentType.LIVE && hidden.isEmpty()) return store.count(id, type, categoryId)
         return store.queryCount(
             CatalogQuery(
@@ -416,11 +454,22 @@ class XtreamRepository(
         store.page(creds().sourceId, ContentType.LIVE, categoryId, ItemOrder.SOURCE, limit, offset).map { it.toLiveStream() }
 
     /** Un élément du catalogue par identifiant (validation de la restauration), `null` s'il n'est pas (encore) connu. */
-    suspend fun findItem(type: ContentType, id: String): CatalogItem? = store.item(creds().sourceId, type, id)
+    suspend fun findItem(type: ContentType, id: String): CatalogItem? =
+        store.item(creds().sourceId, type, id)?.takeUnless { isLocked(type, it.categoryId) }
 
-    /** Éléments par identifiants (cartes « Continuer la lecture »), sans rien charger d'autre. */
+    /** Éléments par identifiants (cartes « Continuer la lecture »), sans rien charger d'autre ; jamais un contenu verrouillé (#86). */
     suspend fun findItems(type: ContentType, ids: Collection<String>): List<CatalogItem> =
-        if (ids.isEmpty()) emptyList() else store.itemsByIds(creds().sourceId, type, ids)
+        if (ids.isEmpty()) emptyList() else store.itemsByIds(creds().sourceId, type, ids).filterNot { isLocked(type, it.categoryId) }
+
+    /**
+     * Parmi [ids], ceux d'une catégorie verrouillée active (ticket #86) : l'Accueil retire ces cartes (favoris, reprise) tant
+     * que la session n'est pas déverrouillée. Une lecture locale seulement s'il y a des verrous.
+     */
+    suspend fun lockedAmong(type: ContentType, ids: Collection<String>): Set<String> {
+        if (ids.isEmpty() || lockedCategories(type).isEmpty()) return emptySet()
+        val id = sourceId ?: return emptySet()
+        return store.itemsByIds(id, type, ids).filter { isLocked(type, it.categoryId) }.mapTo(HashSet()) { it.id }
+    }
 
     /**
      * Actualisation d'une section (métadonnées seulement), écrite par lots ; lève en cas d'échec, le contenu valide
@@ -501,7 +550,7 @@ class XtreamRepository(
                 text = normalized,
                 collapseVariants = true,
                 languages = languagesOf(type),
-                excludedCategories = hiddenCategories(type),
+                excludedCategories = excludedOf(type),
             ),
             MAX_RESULTS,
             0,

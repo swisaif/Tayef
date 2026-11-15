@@ -209,6 +209,8 @@ class MainActivity : ComponentActivity() {
         // Home, autre application ou recréation : son libéré tout de suite, introduction jamais rejouée au retour.
         container.startup.interrupt()
         container.sessionState.onStop()
+        // Ticket #86 : fin de session du contrôle parental ; au retour, les catégories verrouillées redemandent le code.
+        container.parental.lock()
         // Passage en arrière-plan : la carte de l'accueil système reflète la dernière progression écrite.
         container.watchNext.request()
     }

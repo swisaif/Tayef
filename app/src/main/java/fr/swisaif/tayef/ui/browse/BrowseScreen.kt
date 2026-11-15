@@ -53,6 +53,7 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import fr.swisaif.tayef.R
+import fr.swisaif.tayef.ui.common.ParentalUnlockDialog
 import fr.swisaif.tayef.data.AppContainer
 import fr.swisaif.tayef.data.CatalogItem
 import fr.swisaif.tayef.data.ContentType
@@ -163,6 +164,8 @@ fun BrowseScreen(
     val filtersFocus = remember { FocusRequester() }
     val carouselFocus = remember { FocusRequester() }
     var filtersOpen by remember { mutableStateOf(false) }
+    // Ticket #86 : saisie du code pour afficher les catégories verrouillées pendant la session.
+    var unlockOpen by remember { mutableStateOf(false) }
     // Ticket #67 : une sous-catégorie choisie ferme le panneau ; le focus va alors au premier contenu filtré.
     var filterPicks by remember { mutableIntStateOf(0) }
 
@@ -254,6 +257,8 @@ fun BrowseScreen(
                 orderChoice = state.orderChoice,
                 hiddenCategories = state.hiddenCategories,
                 onHiddenCategories = onSettings,
+                lockedCategories = state.lockedCategories,
+                onUnlock = { unlockOpen = true },
             )
             if (group?.id == GroupId.MOVIES_TOP_RATED) {
                 // Ticket #6 : périmètre explicite, jamais présenté comme un classement universel.
@@ -334,6 +339,13 @@ fun BrowseScreen(
     // Le contenu survolé a disparu (actualisation) ou une fenêtre est fermée : le focus revient sur le dernier contenu survolé.
     LaunchedEffect(refocus) {
         if (refocus > 0) contentFocus.requestFocusWhenReady()
+    }
+
+    if (unlockOpen) {
+        ParentalUnlockDialog(container.parental) {
+            unlockOpen = false
+            scope.launch { filtersFocus.requestFocusWhenReady() }
+        }
     }
 
     if (filtersOpen && group != null) {

@@ -126,6 +126,14 @@ class AppContainer(context: Context) {
     /** Catégories masquées par l'utilisateur, par source (ticket #85) : donnée utilisateur, hors catalogue. */
     val hiddenCategories = HiddenCategoriesStore(appContext.settingsDataStore)
 
+    /** Code PIN de l'appareil, catégories verrouillées par source et déverrouillage de session (ticket #86). */
+    val parental = ParentalControl(appContext.settingsDataStore, LockedCategoriesStore(appContext.settingsDataStore), clock)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val locksOfSource = repository.sourceIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(emptyMap()) else parental.effectiveLocks(id)
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private val hiddenOfSource = repository.sourceIdFlow.flatMapLatest { id ->
         if (id == null) flowOf(emptyMap()) else hiddenCategories.observe(id)
@@ -134,6 +142,8 @@ class AppContainer(context: Context) {
     init {
         // Ticket #85 : les écrans se rechargent depuis la base quand un masque change, sans réseau.
         appScope.launch { hiddenOfSource.collect { repository.setHiddenCategories(it) } }
+        // Ticket #86 : catégories verrouillées actives (code défini, session non déverrouillée) exclues du catalogue.
+        appScope.launch { locksOfSource.collect { repository.setLockedCategories(it) } }
     }
     /** Démarrage actuel de l'appareil, lu une fois par processus (il ne change qu'au redémarrage de la box). */
     private val bootId: Long? by lazy { DeviceBoot.id(appContext) }
@@ -308,6 +318,7 @@ class AppContainer(context: Context) {
         history.clearAll()
         recentChannels.clearAll()
         hiddenCategories.clearAll()
+        parental.lockedCategories.clearAll()
         searchHistory.clearAll()
         // Plus aucune carte à l'accueil système, plus aucune correspondance : un lien déjà publié se résout en « indisponible ».
         attempt { watchNext.clearAll() }
