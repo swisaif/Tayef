@@ -10,6 +10,7 @@ import fr.swisaif.tayef.data.CategoryScope
 import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.data.ItemOrder
 import fr.swisaif.tayef.data.SectionWriter
+import fr.swisaif.tayef.data.WriteCounts
 import fr.swisaif.tayef.domain.catalog.CategoryCover
 import fr.swisaif.tayef.domain.catalog.ChannelVariants
 import fr.swisaif.tayef.domain.catalog.ContentLanguage
@@ -166,6 +167,9 @@ class RoomCatalogStore(
         override var itemCount: Int = 0
             private set
 
+        override var counts: WriteCounts = WriteCounts()
+            private set
+
         override suspend fun putCategories(categories: List<Category>) {
             check(!closed) { "Actualisation déjà terminée." }
             val rows = categories.mapIndexed { index, c ->
@@ -226,25 +230,45 @@ class RoomCatalogStore(
             // Une transaction par lot : insertion des nouvelles lignes, puis mise à jour des seules lignes déjà présentes
             // **qui ont changé** (ticket #60). Chaque mise à jour réécrit aussi la ligne dans l'index plein texte : une
             // ligne identique n'est donc jamais réécrite (avant, tout le catalogue et son index l'étaient à chaque synchro).
-            db.withTransaction {
+            val batch = db.withTransaction {
                 val inserted = dao.insertIgnoring(rows)
                 val existing = rows.filterIndexed { index, _ -> inserted[index] == ALREADY_PRESENT }
+                var changedCount = 0
+                var positionOnly = 0
                 for (chunk in existing.chunked(ID_CHUNK)) {
                     val stored = dao.itemsByIds(sourceId, type.name, chunk.map { it.id }).associateBy { it.id }
-                    val changed = chunk.filter { row -> stored[row.id]?.sameContentAs(row) != true }
+                    val changed = chunk.filter { row ->
+                        val old = stored[row.id]
+                        val differs = old?.sameContentAs(row) != true
+                        if (differs && old != null && old.sameContentAs(row, ignoringPosition = true)) positionOnly++
+                        differs
+                    }
                     if (changed.isNotEmpty()) dao.updateItems(changed)
+                    changedCount += changed.size
                 }
                 // Cartes remplacées par une meilleure version arrivée dans ce lot, écrites par un lot précédent.
                 for (chunk in earlier.chunked(ID_CHUNK)) dao.setNotPrimary(sourceId, type.name, chunk)
+                WriteCounts(
+                    inserted = rows.size - existing.size,
+                    changed = changedCount,
+                    positionOnly = positionOnly,
+                    unchanged = existing.size - changedCount,
+                )
             }
             itemCount += rows.size
+            counts = counts.copy(
+                inserted = counts.inserted + batch.inserted,
+                changed = counts.changed + batch.changed,
+                positionOnly = counts.positionOnly + batch.positionOnly,
+                unchanged = counts.unchanged + batch.unchanged,
+            )
         }
 
         override suspend fun commit(fetchedAtMs: Long) {
             check(!closed) { "Actualisation déjà terminée." }
             closed = true
             db.withTransaction {
-                deleteNotSeen()
+                counts = counts.copy(removed = deleteNotSeen())
                 dao.recountVariants(sourceId, type.name)
                 val kept = dao.countAll(sourceId, type.name)
                 dao.putSyncState(SyncStateEntity(sourceId, type.name, generation, fetchedAtMs, kept))
@@ -267,8 +291,9 @@ class RoomCatalogStore(
          * Retire les éléments que la source ne liste plus (ticket #60) : ceux que cette actualisation n'a pas vus. Les
          * identifiants vus passent par une table **temporaire** (propre à la connexion, sans index plein texte), jamais
          * par une liste de variables (limite de 999 sur les anciens Android). À appeler dans la transaction de validation.
+         * Rend le nombre de lignes supprimées.
          */
-        private fun deleteNotSeen() {
+        private fun deleteNotSeen(): Int {
             val sql = db.openHelper.writableDatabase
             sql.execSQL("CREATE TEMP TABLE IF NOT EXISTS $SEEN_TABLE (id TEXT NOT NULL PRIMARY KEY)")
             sql.execSQL("DELETE FROM temp.$SEEN_TABLE")
@@ -278,11 +303,15 @@ class RoomCatalogStore(
                     chunk.toTypedArray(),
                 )
             }
-            sql.execSQL(
+            val removed = sql.compileStatement(
                 "DELETE FROM item WHERE sourceId = ? AND type = ? AND id NOT IN (SELECT id FROM temp.$SEEN_TABLE)",
-                arrayOf(sourceId, type.name),
-            )
+            ).use { statement ->
+                statement.bindString(1, sourceId)
+                statement.bindString(2, type.name)
+                statement.executeUpdateDelete()
+            }
             sql.execSQL("DELETE FROM temp.$SEEN_TABLE")
+            return removed
         }
     }
 
@@ -292,8 +321,12 @@ class RoomCatalogStore(
      * porte donc toujours la valeur par défaut. Le comparer rendait « modifiée » toute entrée principale d'un groupe de
      * variantes, qui était réécrite (et réindexée) à chaque actualisation.
      */
-    private fun ItemEntity.sameContentAs(other: ItemEntity): Boolean =
-        copy(generation = other.generation, variantCount = other.variantCount) == other
+    private fun ItemEntity.sameContentAs(other: ItemEntity, ignoringPosition: Boolean = false): Boolean =
+        copy(
+            generation = other.generation,
+            variantCount = other.variantCount,
+            position = if (ignoringPosition) other.position else position,
+        ) == other
 
     private fun ItemEntity.toItem() = CatalogItem(
         id = id,

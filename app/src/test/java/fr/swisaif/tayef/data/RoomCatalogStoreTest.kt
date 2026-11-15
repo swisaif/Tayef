@@ -458,6 +458,24 @@ class RoomCatalogStoreTest {
     }
 
     @Test
+    fun `the writer counts new, rewritten, position only, unchanged and removed rows across batches`() = runBlocking<Unit> {
+        val first = store.beginSync("a", ContentType.MOVIE)
+        first.putItems(listOf(movie("1", "Un"), movie("2", "Deux"), movie("3", "Trois"), movie("4", "Retiré"), movie("5", "Cinq")))
+        first.commit(10L)
+        assertEquals(WriteCounts(inserted = 5), first.counts)
+
+        // Positions : 1 reste en tête, 9 arrive, 2 glisse d'un rang, 3 glisse et change de titre, 5 retrouve sa place.
+        val second = store.beginSync("a", ContentType.MOVIE)
+        second.putItems(listOf(movie("1", "Un"), movie("9", "Nouveau"), movie("2", "Deux")))
+        second.putItems(listOf(movie("3", "Trois modifié"), movie("5", "Cinq")))
+        assertEquals(WriteCounts(inserted = 1, changed = 2, positionOnly = 1, unchanged = 2), second.counts)
+        second.commit(20L)
+
+        assertEquals("ligne retirée comptée à la validation", 1, second.counts?.removed)
+        assertEquals(5, store.count("a", ContentType.MOVIE, null))
+    }
+
+    @Test
     fun `items missing from a large refresh are removed, beyond the variable limit of old Android`() = runBlocking<Unit> {
         val all = (1..1_500).map { movie("$it", "Film $it") }
         write("a", ContentType.MOVIE, *all.toTypedArray(), at = 10L)

@@ -76,6 +76,52 @@ class SyncDiagnosticsTest {
     }
 
     @Test
+    fun `the row counts of the store follow every batch and the commit`() = runBlocking<Unit> {
+        val inner = InMemoryCatalogStore()
+        val counting = object : CatalogStore by inner {
+            override suspend fun beginSync(sourceId: String, type: ContentType): SectionWriter {
+                val writer = inner.beginSync(sourceId, type)
+                var committed = false
+                return object : SectionWriter by writer {
+                    override val counts: WriteCounts
+                        get() = WriteCounts(inserted = writer.itemCount, removed = if (committed) 2 else 0)
+
+                    override suspend fun commit(fetchedAtMs: Long) {
+                        writer.commit(fetchedAtMs)
+                        committed = true
+                    }
+                }
+            }
+        }
+        val repo = XtreamRepository(XtreamApi(server.client, json), json, counting, clock, diagnostics = diagnostics).also {
+            it.restore(Fixtures.credentials())
+        }
+
+        repo.refresh(ContentType.MOVIE)
+
+        val d = diagnostics.sections.value.getValue(ContentType.MOVIE)
+        assertEquals(WriteCounts(inserted = d.items, removed = 2), d.rows)
+    }
+
+    @Test
+    fun `a store that does not count keeps the row counts empty`() = runBlocking<Unit> {
+        repository().refresh(ContentType.MOVIE)
+
+        assertNull(diagnostics.sections.value.getValue(ContentType.MOVIE).rows)
+    }
+
+    @Test
+    fun `a batch without counts keeps the previous ones`() {
+        val recorder = diagnostics.begin(ContentType.LIVE)
+        recorder.wrote(5L, 3, WriteCounts(inserted = 3))
+        recorder.wrote(5L, 4)
+
+        val d = diagnostics.sections.value.getValue(ContentType.LIVE)
+        assertEquals(WriteCounts(inserted = 3), d.rows)
+        assertEquals(10L, d.writeMs)
+    }
+
+    @Test
     fun `the compaction time is kept`() {
         assertNull(diagnostics.lastCompactMs.value)
         diagnostics.recordCompact(1_234L)
