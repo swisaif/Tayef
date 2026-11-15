@@ -2,7 +2,14 @@ package fr.swisaif.tayef.domain.session
 
 import fr.swisaif.tayef.domain.Clock
 
-enum class FreshReason { FIRST_LAUNCH, EXIT_CONFIRMED, LONG_ABSENCE }
+enum class FreshReason {
+    FIRST_LAUNCH,
+    EXIT_CONFIRMED,
+    LONG_ABSENCE,
+
+    /** L'appareil a redémarré depuis l'écriture de l'instantané (ticket #56) : on ouvre comme la première fois. */
+    DEVICE_REBOOT,
+}
 
 /** Ce que l'application doit faire à l'ouverture ou au retour au premier plan (maître 3.16 et 3.19). */
 sealed interface StartDecision {
@@ -43,10 +50,15 @@ class SessionPolicy(
         return now - lastStopAtMs >= longAbsenceMs
     }
 
-    /** Démarrage à froid (ou nouvelle tâche) : décision à partir de l'instantané persistant. */
-    fun decideColdStart(snapshot: SessionSnapshot?): StartDecision = when {
+    /**
+     * Démarrage à froid (ou nouvelle tâche) : décision à partir de l'instantané persistant. [currentBootId] : démarrage
+     * actuel de l'appareil ; s'il est connu et différent de celui de l'instantané (ou si l'instantané n'en a pas), la box
+     * a redémarré : Accueil, comme une première ouverture (ticket #56). Inconnu : règle des 2 h seule.
+     */
+    fun decideColdStart(snapshot: SessionSnapshot?, currentBootId: Long? = null): StartDecision = when {
         snapshot == null -> StartDecision.Fresh(FreshReason.FIRST_LAUNCH)
         snapshot.exitConfirmed -> StartDecision.Fresh(FreshReason.EXIT_CONFIRMED)
+        currentBootId != null && snapshot.bootId != currentBootId -> StartDecision.Fresh(FreshReason.DEVICE_REBOOT)
         isLongAbsence(snapshot.savedAtMs) -> StartDecision.Fresh(FreshReason.LONG_ABSENCE)
         else -> StartDecision.Restore(snapshot)
     }
