@@ -584,6 +584,46 @@ abstract class PlayerInputUiTestBase {
         assertTrue("un bouton de la barre a le focus", chrome.lastControl != null && chrome.lastControl != BarControl.SEEK_BAR)
     }
 
+    // ---------------------------------------------------------------- Ticket #64 : OK sur la barre de progression
+
+    @Test
+    fun movie_ok_on_the_progress_bar_toggles_play_and_pause_once_per_press() {
+        start(live = false)
+        tap(Key.DirectionUp) // barre affichée, focus sur la progression (ticket #62)
+        assertEquals(BarControl.SEEK_BAR, chrome.lastControl)
+
+        ok()
+        assertEquals("1er OK : pause", 1, state.count("play_pause"))
+        assertTrue("la barre reste affichée", chrome.controls.visible)
+        assertEquals("le focus reste sur la progression", BarControl.SEEK_BAR, chrome.lastControl)
+
+        ok()
+        assertEquals("2e OK : lecture", 2, state.count("play_pause"))
+    }
+
+    @Test
+    fun movie_ok_after_moving_on_the_progress_bar_toggles_play_and_pause() {
+        start(live = false)
+        tap(Key.DirectionUp)
+        tap(Key.DirectionLeft) // recul sur la barre
+        tap(Key.DirectionRight)
+
+        ok()
+
+        assertEquals(1, state.count("play_pause"))
+        assertEquals(BarControl.SEEK_BAR, chrome.lastControl)
+    }
+
+    @Test
+    fun movie_holding_ok_on_the_progress_bar_acts_once() {
+        start(live = false)
+        tap(Key.DirectionUp)
+
+        holdWithMenu(Key.DirectionCenter, repeats = 6)
+
+        assertEquals("un appui maintenu = une seule action", 1, state.count("play_pause"))
+    }
+
     @Test
     fun movie_ok_on_visible_controls_activates_the_focused_button() {
         start(live = false)

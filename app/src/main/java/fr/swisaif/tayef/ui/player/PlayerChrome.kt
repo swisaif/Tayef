@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -119,6 +120,8 @@ fun ControlsBar(
                         if (durationMs > 0) formatDuration(durationMs) else "--:--",
                     ),
                     onSeekKey = onSeekKey,
+                    // Ticket #64 : OK sur la barre de progression = lecture / pause, comme le bouton.
+                    onActivate = onPlayPause,
                     focus = focus,
                     onFocused = onControlFocused,
                     modifier = Modifier.weight(1f),
@@ -239,18 +242,22 @@ private fun ControlButton(
 
 /**
  * Barre de progression focalisable : ◀ ▶ déplacent la position ; maintenir la touche accélère le pas (le pas est
- * calculé par l'appelant à partir de [onSeekKey]).
+ * calculé par l'appelant à partir de [onSeekKey]). OK met en pause ou reprend ([onActivate], ticket #64) : au
+ * relâchement, comme les boutons, et seulement pour un appui commencé ici (une seule action par appui).
  */
 @Composable
 private fun SeekBar(
     fraction: Float,
     description: String,
     onSeekKey: (direction: Int, repeatCount: Int) -> Unit,
+    onActivate: () -> Unit,
     focus: ControlsFocus,
     onFocused: (BarControl) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
+    // Appui sur OK commencé sur la barre : seul son relâchement l'active (jamais un relâchement venu d'ailleurs).
+    var okPressed by remember { mutableStateOf(false) }
     val trackHeight = if (focused) 10.dp else 6.dp
     BoxWithConstraints(
         modifier
@@ -262,6 +269,17 @@ private fun SeekBar(
                 if (it.isFocused) onFocused(BarControl.SEEK_BAR)
             }
             .onKeyEvent { event ->
+                if (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter) {
+                    when {
+                        event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0 -> okPressed = true
+                        event.type == KeyEventType.KeyUp && okPressed -> {
+                            okPressed = false
+                            onActivate()
+                        }
+                        event.type == KeyEventType.KeyUp -> return@onKeyEvent false
+                    }
+                    return@onKeyEvent true
+                }
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (event.key) {
                     Key.DirectionLeft -> {
@@ -276,7 +294,13 @@ private fun SeekBar(
                 }
             }
             .focusable()
-            .semantics { contentDescription = description },
+            .semantics {
+                contentDescription = description
+                onClick {
+                    onActivate()
+                    true
+                }
+            },
         contentAlignment = Alignment.CenterStart,
     ) {
         val clamped = fraction.coerceIn(0f, 1f)
