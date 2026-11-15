@@ -72,6 +72,38 @@ class MovieGroupsTest {
         assertEquals(CategoryScope.Only(setOf("4", "8")), layout().group(GroupId.MOVIES_ANIMATION)!!.scope)
     }
 
+    // ---------------------------------------------------- Filtres langue et plateforme (ticket #92)
+
+    private fun dims(spec: GroupSpec?) = spec!!.filters.groupBy { it.dimension }.mapValues { (_, o) -> o.map { it.key } }
+
+    @Test
+    fun `latest and other films offer language and platform filters from the category names`() {
+        val cats = cats("1" to "AR | Films", "2" to "FR | Films", "3" to "Netflix Films", "4" to "Disney+ Films", "5" to "Action")
+        val n: Map<String?, Int> = mapOf("1" to 5, "2" to 6, "3" to 7, "4" to 8, "5" to 9)
+        val layout = CatalogLayoutBuilder.build(ContentType.MOVIE, cats, n)
+
+        val latest = dims(layout.group(GroupId.MOVIES_LATEST))
+        assertEquals(listOf(FilterKey.LANG_FRENCH, FilterKey.LANG_ARABIC), latest[FilterDimension.LANGUAGE])
+        assertEquals(listOf(FilterKey.PLATFORM_NETFLIX, FilterKey.PLATFORM_DISNEY), latest[FilterDimension.PLATFORM])
+
+        val other = layout.group(GroupId.OTHER_MOVIES)!!
+        val otherDims = dims(other)
+        assertNull("une seule langue parmi les autres catégories : aucun filtre de langue", otherDims[FilterDimension.LANGUAGE])
+        assertEquals(listOf(FilterKey.PLATFORM_NETFLIX, FilterKey.PLATFORM_DISNEY), otherDims[FilterDimension.PLATFORM])
+        assertEquals("les catégories restent proposées, après langue et plateforme", FilterDimension.CATEGORY, other.filters.last().dimension)
+        val netflix = other.filters.first { it.key == FilterKey.PLATFORM_NETFLIX }
+        assertEquals(setOf("3"), netflix.categoryIds)
+        assertEquals(7, netflix.itemCount)
+    }
+
+    @Test
+    fun `a dimension with a single value is not offered`() {
+        val cats = cats("1" to "AR | Films", "2" to "Netflix Films", "3" to "Action")
+        val layout = CatalogLayoutBuilder.build(ContentType.MOVIE, cats, mapOf("1" to 5, "2" to 6, "3" to 7))
+
+        assertTrue(layout.group(GroupId.MOVIES_LATEST)!!.filters.isEmpty())
+    }
+
     @Test
     fun `other categories keep unrecognised and uncategorised films`() {
         val other = layout().group(GroupId.OTHER_MOVIES)!!
