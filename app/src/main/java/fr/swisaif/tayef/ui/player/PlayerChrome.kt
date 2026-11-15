@@ -75,9 +75,12 @@ class ControlsFocus {
 }
 
 /**
- * Barre de contrôles d'un film ou d'un épisode : titre, progression avec temps écoulé et restant, puis exactement quatre
- * contrôles — retour (saut arrière), lecture/pause, avance (saut avant), audio et sous-titres. Elle n'existe qu'à la
- * demande (D13) et n'est composée que visible : un contrôle masqué n'existe plus, donc ne garde ni le focus ni OK.
+ * Barre de contrôles d'un film ou d'un épisode : titre, progression avec temps écoulé et restant, puis les contrôles —
+ * retour (saut arrière), lecture/pause, avance (saut avant), audio et sous-titres ; pour une série, épisode précédent et
+ * suivant de part et d'autre des sauts, seulement s'ils existent ([onPreviousEpisode] / [onNextEpisode] non nuls, ticket
+ * #65). Elle n'existe qu'à la demande (D13) et n'est composée que visible : un contrôle masqué n'existe plus, donc ne
+ * garde ni le focus ni OK ; si le contrôle focalisé disparaît (premier ou dernier épisode atteint), le focus passe à
+ * lecture/pause.
  * Les icônes de transport et la barre de progression ne sont jamais retournées en RTL (convention média).
  *
  * [focus] porte les demandeurs de focus (le focus initial est placé par le lecteur) ; [onControlFocused] mémorise le
@@ -100,7 +103,22 @@ fun ControlsBar(
     focus: ControlsFocus,
     onControlFocused: (BarControl) -> Unit,
     modifier: Modifier = Modifier,
+    onPreviousEpisode: (() -> Unit)? = null,
+    onNextEpisode: (() -> Unit)? = null,
 ) {
+    // Contrôle qui a le focus dans cette barre : s'il disparaît (bouton d'épisode aux extrémités de la série), le focus
+    // ne se perd jamais, il passe à lecture/pause.
+    var focusedHere by remember { mutableStateOf<BarControl?>(null) }
+    val onFocusedHere: (BarControl) -> Unit = {
+        focusedHere = it
+        onControlFocused(it)
+    }
+    val hasPrevious = onPreviousEpisode != null
+    val hasNext = onNextEpisode != null
+    LaunchedEffect(hasPrevious, hasNext) {
+        val lost = (!hasPrevious && focusedHere == BarControl.PREVIOUS_EPISODE) || (!hasNext && focusedHere == BarControl.NEXT_EPISODE)
+        if (lost) focus.requester(BarControl.PLAY_PAUSE).requestFocusWhenReady()
+    }
     Column(
         modifier
             .fillMaxWidth()
@@ -123,7 +141,7 @@ fun ControlsBar(
                     // Ticket #64 : OK sur la barre de progression = lecture / pause, comme le bouton.
                     onActivate = onPlayPause,
                     focus = focus,
-                    onFocused = onControlFocused,
+                    onFocused = onFocusedHere,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
@@ -137,16 +155,29 @@ fun ControlsBar(
                 horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (onPreviousEpisode != null) {
+                    ControlButton(
+                        control = BarControl.PREVIOUS_EPISODE,
+                        focus = focus,
+                        onFocused = onFocusedHere,
+                        onClick = onPreviousEpisode,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_tayef_episode_previous),
+                            contentDescription = stringResource(R.string.player_previous_episode),
+                        )
+                    }
+                }
                 ControlButton(
                     control = BarControl.SKIP_BACK,
                     focus = focus,
-                    onFocused = onControlFocused,
+                    onFocused = onFocusedHere,
                     onClick = onSkipBack,
                     label = stringResource(R.string.player_skip_back_label, skipBackSeconds),
                 ) {
                     Icon(painterResource(R.drawable.ic_tayef_rewind), contentDescription = stringResource(R.string.player_rewind))
                 }
-                ControlButton(control = BarControl.PLAY_PAUSE, focus = focus, onFocused = onControlFocused, onClick = onPlayPause) {
+                ControlButton(control = BarControl.PLAY_PAUSE, focus = focus, onFocused = onFocusedHere, onClick = onPlayPause) {
                     Icon(
                         painterResource(if (playing) R.drawable.ic_tayef_pause else R.drawable.ic_tayef_play),
                         contentDescription = stringResource(if (playing) R.string.player_pause else R.string.player_play),
@@ -155,16 +186,29 @@ fun ControlsBar(
                 ControlButton(
                     control = BarControl.SKIP_FORWARD,
                     focus = focus,
-                    onFocused = onControlFocused,
+                    onFocused = onFocusedHere,
                     onClick = onSkipForward,
                     label = stringResource(R.string.player_skip_forward_label, skipForwardSeconds),
                 ) {
                     Icon(painterResource(R.drawable.ic_tayef_forward), contentDescription = stringResource(R.string.player_forward))
                 }
+                if (onNextEpisode != null) {
+                    ControlButton(
+                        control = BarControl.NEXT_EPISODE,
+                        focus = focus,
+                        onFocused = onFocusedHere,
+                        onClick = onNextEpisode,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_tayef_episode_next),
+                            contentDescription = stringResource(R.string.player_next_episode),
+                        )
+                    }
+                }
                 ControlButton(
                     control = BarControl.AUDIO_SUBTITLES,
                     focus = focus,
-                    onFocused = onControlFocused,
+                    onFocused = onFocusedHere,
                     onClick = onAudioSubtitles,
                     label = stringResource(R.string.player_audio_subtitles),
                 ) {

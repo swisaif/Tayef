@@ -47,6 +47,9 @@ class PlayerHarnessState(val live: Boolean, channelCount: Int, startIndex: Int, 
     var now = 0L
     var currentIndex by mutableIntStateOf(startIndex)
     var modal by mutableStateOf(false)
+
+    /** Ticket #65 : les éléments sont les épisodes d'une série (boutons « Épisode précédent / suivant »). */
+    var series by mutableStateOf(false)
     val chrome = PlayerChromeState(live) { now }
 
     fun count(prefix: String) = log.count { it == prefix }
@@ -120,6 +123,22 @@ fun PlayerInputHarness(state: PlayerHarnessState, qualityLevels: List<QualityLev
                     focus = chrome.controlsFocus,
                     onControlFocused = { chrome.lastControl = it },
                     modifier = Modifier.align(Alignment.BottomCenter),
+                    onPreviousEpisode = if (state.series && state.currentIndex > 0) {
+                        {
+                            state.log += "previous_episode"
+                            state.currentIndex--
+                        }
+                    } else {
+                        null
+                    },
+                    onNextEpisode = if (state.series && state.currentIndex < state.items.lastIndex) {
+                        {
+                            state.log += "next_episode"
+                            state.currentIndex++
+                        }
+                    } else {
+                        null
+                    },
                 )
             }
         }

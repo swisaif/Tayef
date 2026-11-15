@@ -22,9 +22,10 @@ object PlayerSurfaces {
 
 /**
  * Éléments focalisables de la barre d'un film ou d'un épisode : la barre de progression (en haut, ticket #62), puis les
- * quatre contrôles (D13), de gauche à droite.
+ * contrôles de gauche à droite (D13). Épisode précédent / suivant (ticket #65) : série seulement, et seulement s'ils
+ * existent.
  */
-enum class BarControl { SEEK_BAR, SKIP_BACK, PLAY_PAUSE, SKIP_FORWARD, AUDIO_SUBTITLES }
+enum class BarControl { SEEK_BAR, PREVIOUS_EPISODE, SKIP_BACK, PLAY_PAUSE, SKIP_FORWARD, NEXT_EPISODE, AUDIO_SUBTITLES }
 
 /** Élément qui doit porter le focus pour une surface donnée. */
 sealed interface FocusTarget {

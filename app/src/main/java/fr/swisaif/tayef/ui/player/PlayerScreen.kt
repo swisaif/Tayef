@@ -888,6 +888,10 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
                     onSeekKey = ::seekFromBar,
                     focus = chrome.controlsFocus,
                     onControlFocused = { chrome.lastControl = it },
+                    // Ticket #65 : série seulement, et seulement s'ils existent ; l'épisode démarre comme à l'enchaînement
+                    // automatique (début, ou sa position s'il était commencé), la progression du précédent est écrite.
+                    onPreviousEpisode = if (isSeries && safeIndex > 0) ({ goTo(safeIndex - 1); showBar() }) else null,
+                    onNextEpisode = if (isSeries && safeIndex < queue.items.lastIndex) ({ goTo(safeIndex + 1); showBar() }) else null,
                 )
             }
         }

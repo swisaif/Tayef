@@ -624,6 +624,82 @@ abstract class PlayerInputUiTestBase {
         assertEquals("un appui maintenu = une seule action", 1, state.count("play_pause"))
     }
 
+    // ---------------------------------------------------------------- Ticket #65 : épisode précédent / suivant
+
+    private fun previousEpisodeButton() = rule.onNodeWithContentDescription(str(R.string.player_previous_episode))
+
+    private fun nextEpisodeButton() = rule.onNodeWithContentDescription(str(R.string.player_next_episode))
+
+    private fun startSeries(episodes: Int, startIndex: Int) {
+        start(live = false, channels = episodes, startIndex = startIndex)
+        rule.runOnUiThread { state.series = true }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun series_middle_episode_offers_previous_and_next() {
+        startSeries(episodes = 3, startIndex = 1)
+        ok()
+
+        previousEpisodeButton().assertExists()
+        nextEpisodeButton().assertExists()
+        playPause().assertIsFocused()
+    }
+
+    @Test
+    fun series_first_episode_has_no_previous_and_last_has_no_next() {
+        startSeries(episodes = 3, startIndex = 0)
+        ok()
+        rule.onAllNodesWithContentDescription(str(R.string.player_previous_episode)).assertCountEquals(0)
+        nextEpisodeButton().assertExists()
+
+        rule.runOnUiThread { state.currentIndex = 2 }
+        rule.waitForIdle()
+        previousEpisodeButton().assertExists()
+        rule.onAllNodesWithContentDescription(str(R.string.player_next_episode)).assertCountEquals(0)
+    }
+
+    @Test
+    fun a_movie_has_no_episode_buttons() {
+        start(live = false)
+        ok()
+
+        rule.onAllNodesWithContentDescription(str(R.string.player_previous_episode)).assertCountEquals(0)
+        rule.onAllNodesWithContentDescription(str(R.string.player_next_episode)).assertCountEquals(0)
+    }
+
+    @Test
+    fun series_next_plays_the_next_episode_and_the_focus_survives_the_last_one() {
+        startSeries(episodes = 3, startIndex = 1)
+        ok()
+        tap(Key.DirectionRight) // +30 s
+        tap(Key.DirectionRight) // épisode suivant
+        nextEpisodeButton().assertIsFocused()
+
+        ok()
+
+        assertEquals(1, state.count("next_episode"))
+        assertEquals(2, state.currentIndex)
+        // Dernier épisode : le bouton disparaît, le focus passe à lecture/pause (jamais perdu).
+        rule.onAllNodesWithContentDescription(str(R.string.player_next_episode)).assertCountEquals(0)
+        playPause().assertIsFocused()
+    }
+
+    @Test
+    fun series_previous_plays_the_previous_episode() {
+        startSeries(episodes = 3, startIndex = 2)
+        ok()
+        tap(Key.DirectionLeft) // −10 s
+        tap(Key.DirectionLeft) // épisode précédent
+        previousEpisodeButton().assertIsFocused()
+
+        ok()
+
+        assertEquals(1, state.count("previous_episode"))
+        assertEquals(1, state.currentIndex)
+        previousEpisodeButton().assertExists()
+    }
+
     @Test
     fun movie_ok_on_visible_controls_activates_the_focused_button() {
         start(live = false)
