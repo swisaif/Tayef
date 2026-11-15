@@ -167,9 +167,29 @@ interface CatalogStore {
 }
 
 /** Écriture d'une actualisation de section, à usage unique : [commit] ou [abort]. */
+/**
+ * Bilan d'écriture d'une actualisation de section (ticket #130) : ce que la base a réellement fait des éléments reçus.
+ * Seulement des nombres, jamais de titre ni d'identifiant.
+ */
+data class WriteCounts(
+    /** Lignes absentes de la base, ajoutées. */
+    val inserted: Int = 0,
+    /** Lignes présentes mais différentes, réécrites (avec tous leurs index). */
+    val changed: Int = 0,
+    /** Parmi [changed] : lignes dont seule la position dans la liste de la source a changé. */
+    val positionOnly: Int = 0,
+    /** Lignes présentes et identiques, laissées telles quelles. */
+    val unchanged: Int = 0,
+    /** Lignes que la source ne liste plus, supprimées à la validation. */
+    val removed: Int = 0,
+)
+
 interface SectionWriter {
     /** Éléments écrits jusqu'ici (hors doublons éventuels de la source). */
     val itemCount: Int
+
+    /** Bilan des lignes écrites jusqu'ici (ticket #130), ou `null` si ce magasin ne le compte pas. */
+    val counts: WriteCounts? get() = null
 
     /** Remplace les catégories de la section ; visibles immédiatement. */
     suspend fun putCategories(categories: List<Category>)

@@ -834,6 +834,14 @@ private fun SyncDiagnosticDetail(sections: Map<ContentType, SectionDiagnostics>,
                 color = AppColors.TextMuted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
+            d.rows?.let { rows ->
+                Text(
+                    stringResource(R.string.sync_diag_rows, rows.inserted, rows.changed, rows.positionOnly, rows.unchanged, rows.removed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppColors.TextMuted,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
         }
     }
     SettingsInfoRow(
