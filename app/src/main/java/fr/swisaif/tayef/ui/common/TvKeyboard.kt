@@ -1,5 +1,6 @@
 package fr.swisaif.tayef.ui.common
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -56,7 +58,15 @@ fun TvKeyboard(
 ) {
     var mode by remember { mutableStateOf(KeyboardMode.FRENCH) }
     val rows = TvKeyboardLayout.rows(mode)
-    Column(modifier.fillMaxWidth().testTag(TV_KEYBOARD_TAG), verticalArrangement = Arrangement.spacedBy(KeyGap)) {
+    // Le focus reste dans le clavier : les bords ne laissent plus passer vers les éléments situés dessous ; Retour le ferme.
+    Column(
+        modifier
+            .fillMaxWidth()
+            .focusProperties { exit = { FocusRequester.Cancel } }
+            .focusGroup()
+            .testTag(TV_KEYBOARD_TAG),
+        verticalArrangement = Arrangement.spacedBy(KeyGap),
+    ) {
         rows.forEachIndexed { rowIndex, row ->
             val letters = rowIndex in 1 until rows.lastIndex
             val direction = if (letters && mode == KeyboardMode.ARABIC) LayoutDirection.Rtl else LayoutDirection.Ltr
