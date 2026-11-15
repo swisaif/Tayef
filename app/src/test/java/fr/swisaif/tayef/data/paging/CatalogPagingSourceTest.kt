@@ -24,6 +24,9 @@ class CatalogPagingSourceTest {
         var pages = 0
         var counts = 0
         var failNext = false
+        var version = 0L
+
+        override fun dataVersion(type: ContentType): Long = version
 
         override suspend fun queryPage(query: CatalogQuery, limit: Int, offset: Int): List<CatalogItem> {
             if (failNext) throw java.io.IOException("base indisponible")
@@ -176,5 +179,39 @@ class CatalogPagingSourceTest {
         assertTrue(config.enablePlaceholders)
         assertTrue("mémoire bornée", config.maxSize in 1 until 1_000)
     }
-}
 
+    // ------------------------------------------------------------ Écriture pendant la lecture (ticket #54)
+
+    @Test
+    fun `a page asked after a write is not read and the source asks for a reload`() = runBlocking<Unit> {
+        val source = source()
+        val first = source.refresh()
+        val pagesBefore = reader.pages
+
+        reader.version++ // un lot vient d'être écrit par une mise à jour en arrière-plan
+        val next = source.load(PagingSource.LoadParams.Append(first.nextKey!!, 40, placeholdersEnabled = true))
+
+        assertTrue(next is PagingSource.LoadResult.Invalid)
+        assertEquals("aucune lecture incohérente", pagesBefore, reader.pages)
+    }
+
+    @Test
+    fun `without any write every page is read normally`() = runBlocking<Unit> {
+        val source = source()
+        val first = source.refresh()
+        val second = source.append(first.nextKey!!)
+
+        assertEquals(40, second.data.size)
+        assertTrue((first.data + second.data).map { it.id }.toSet().size == 120)
+    }
+
+    @Test
+    fun `a new source after a write reads normally`() = runBlocking<Unit> {
+        source().refresh()
+        reader.version += 5
+
+        val again = source()
+        val page = again.refresh()
+        assertEquals(40, again.append(page.nextKey!!).data.size)
+    }
+}

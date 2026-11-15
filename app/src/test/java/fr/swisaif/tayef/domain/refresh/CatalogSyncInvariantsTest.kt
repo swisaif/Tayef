@@ -23,7 +23,7 @@ import kotlin.random.Random
 
 /**
  * Invariants de [CatalogSync] sur des scénarios ALÉATOIRES en temps virtuel (graines fixes) : jamais deux sections en
- * même temps, anti-rebond de 60 s respecté pour chaque section entre un succès et la tentative suivante, état final
+ * même temps, âge maximal (ici 60 s) respecté pour chaque section entre un succès et la tentative suivante, état final
  * inactif, aucune tentative automatique après un échec (une demande = au plus un appel par section et par passage).
  */
 class CatalogSyncInvariantsTest {
@@ -57,7 +57,7 @@ class CatalogSyncInvariantsTest {
             }
             val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
             try {
-                val sync = CatalogSync(scope, refresher, clock)
+                val sync = CatalogSync(scope, refresher, clock, RefreshPolicy(maxAgeMs = 60_000))
                 repeat(60) {
                     advanceTimeBy(random.nextLong(0, 30_000))
                     sync.request(RefreshReason.FOREGROUND)

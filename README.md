@@ -72,7 +72,7 @@ La position est enregistrée pendant la lecture, à la pause, à la sortie et en
 
 - **Retour** à la racine ouvre « Quitter Tayef ? » (Annuler par défaut) ; la touche Home n'est jamais interceptée.
 - L'application reprend là où elle a été laissée (section, catégorie, défilement, focus, fiche) sans jamais relancer de lecture. Après **2 h ou plus** d'absence, elle repart de l'Accueil.
-- À chaque ouverture, le cache s'affiche d'abord puis les catalogues sont actualisés en arrière-plan (métadonnées seulement, une seule requête en vol, anti-rebond de 60 s). Films et séries sont triés par ajouts récents ; les catégories LIVE suivent l'ordre tunisiennes, beIN Sports, événements, autres.
+- Room d'abord : le catalogue local s'affiche toujours ; il n'est retéléchargé en arrière-plan que s'il a plus de 2 h (vérifié au démarrage, au retour et toutes les 15 min, jamais pendant une lecture), ou sur « Réessayer » / rechargement complet. Métadonnées seulement, une seule requête en vol ; les fiches de films et séries sont chargées à l'ouverture. Films et séries sont triés par ajouts récents ; les catégories LIVE suivent l'ordre tunisiennes, beIN Sports, événements, autres.
 - Détails et seuils : `ARCHITECTURE_DECISIONS.md`.
 
 ## Structure

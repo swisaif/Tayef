@@ -20,7 +20,7 @@ Une ligne par décision. Détail historique : `docs/archive/COPILOT_MASTER_ANDRO
 | D14 | Progression par film/épisode, « Reprendre à … », coche / barre, seuil `WatchedPolicy` 92 %. |
 | D15 | Sortie confirmée « Quitter Tayef ? » (Annuler par défaut), Home jamais intercepté. |
 | D16 | Continuité de session (section, catégorie, défilement, focus), jamais de lecture auto avec son. |
-| D17 | Catalogues actualisés à chaque ouverture : cache d'abord, une requête en vol, anti-rebond 60 s ; tri par ajouts récents. |
+| D17 | Room d'abord : catalogue local affiché, retéléchargé seulement au-delà de 2 h (ou « Réessayer » / rechargement), une requête en vol ; tri par ajouts récents. (#54) |
 | D18 | Ordre LIVE : tunisiennes, beIN Sports, événements, autres ; regroupements locaux marqués « Local ». |
 | D19 | Absence ≥ 2 h : retour Accueil + actualisation forcée ; données utilisateur conservées. |
 | D20 | Introduction animée ≈ 2 s + son `tayef_startup_v2`, seulement au nouveau démarrage ou « Tout recharger ». |

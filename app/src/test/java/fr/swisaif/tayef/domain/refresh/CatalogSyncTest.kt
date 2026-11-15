@@ -27,8 +27,8 @@ import java.io.IOException
 
 /**
  * Actualisation des catalogues (D17) avec un `SectionRefresher` factice, une horloge factice et le temps virtuel de
- * `TestScope` : une seule actualisation en vol, sections l'une après l'autre (LIVE, MOVIE, SERIES), anti-rebond de
- * 60 s par section, demandes forcées, échecs sans nouvelle tentative automatique, `cancelAndReset`.
+ * `TestScope` : une seule actualisation en vol, sections l'une après l'autre (LIVE, MOVIE, SERIES), âge maximal par
+ * section (60 s ici pour des scénarios courts ; 2 h en production), demandes forcées, échecs sans nouvelle tentative automatique, `cancelAndReset`.
  */
 class CatalogSyncTest {
 
@@ -65,7 +65,7 @@ class CatalogSyncTest {
         refresher: SectionRefresher,
         clockToUse: Clock = clock,
         classify: (Throwable) -> SyncFailure = classifier,
-    ) = CatalogSync(syncScope(), refresher, clockToUse, RefreshPolicy(), classify)
+    ) = CatalogSync(syncScope(), refresher, clockToUse, RefreshPolicy(maxAgeMs = 60_000), classify)
 
     private val allSections = listOf(ContentType.LIVE, ContentType.MOVIE, ContentType.SERIES)
 
@@ -82,13 +82,14 @@ class CatalogSyncTest {
         val refresher = FakeRefresher()
         val sync = newSync(refresher)
 
-        assertEquals(RequestOutcome.STARTED, sync.request(RefreshReason.COLD_START))
+        assertEquals(RequestOutcome.STARTED, sync.request(RefreshReason.USER_RETRY))
         assertEquals("avant même le démarrage de la coroutine", RequestOutcome.ATTACHED, sync.request(RefreshReason.FOREGROUND))
 
         runCurrent() // la section LIVE est en cours (suspendue dans delay)
         assertEquals(listOf(ContentType.LIVE), refresher.calls)
         assertEquals("en cours d'exécution", RequestOutcome.ATTACHED, sync.request(RefreshReason.FOREGROUND))
-        assertEquals("forcée pendant une forcée", RequestOutcome.ATTACHED, sync.request(RefreshReason.COLD_START))
+        assertEquals("forcée pendant une forcée", RequestOutcome.ATTACHED, sync.request(RefreshReason.FULL_RELOAD))
+        assertEquals("démarrage pendant une forcée", RequestOutcome.ATTACHED, sync.request(RefreshReason.COLD_START))
         assertEquals(RequestOutcome.ATTACHED, sync.request(RefreshReason.USER_RETRY))
 
         advanceUntilIdle()
@@ -162,7 +163,7 @@ class CatalogSyncTest {
     fun `a custom section list restricts the refresh`() = runTest {
         val refresher = FakeRefresher { }
         val sync = CatalogSync(
-            syncScope(), refresher, clock, RefreshPolicy(), classifier,
+            syncScope(), refresher, clock, RefreshPolicy(maxAgeMs = 60_000), classifier,
             sections = listOf(ContentType.MOVIE, ContentType.LIVE),
         )
         sync.request(RefreshReason.COLD_START)
@@ -202,21 +203,94 @@ class CatalogSyncTest {
     }
 
     @Test
-    fun `cold start, user retry and long absence ignore the debounce`() = runTest {
+    fun `only user retry and full reload ignore the maximum age, cold start and long absence respect it`() = runTest {
         val refresher = FakeRefresher { }
         val sync = newSync(refresher)
         sync.request(RefreshReason.COLD_START)
         advanceUntilIdle()
         refresher.calls.clear()
-        assertEquals("contrôle : FOREGROUND est bien bloquée", RequestOutcome.SKIPPED, sync.request(RefreshReason.FOREGROUND))
 
-        for (reason in listOf(RefreshReason.COLD_START, RefreshReason.USER_RETRY, RefreshReason.LONG_ABSENCE)) {
+        // Ticket #54 : Room d'abord. Un catalogue récent n'est retéléchargé ni au démarrage ni après une absence.
+        for (reason in listOf(RefreshReason.FOREGROUND, RefreshReason.COLD_START, RefreshReason.LONG_ABSENCE)) {
+            clock.advance(1_000)
+            assertEquals("$reason", RequestOutcome.SKIPPED, sync.request(reason))
+        }
+        advanceUntilIdle()
+        assertEquals(emptyList<ContentType>(), refresher.calls)
+
+        for (reason in listOf(RefreshReason.USER_RETRY, RefreshReason.FULL_RELOAD)) {
             clock.advance(1_000) // 1 s après le dernier succès
             assertEquals("$reason", RequestOutcome.STARTED, sync.request(reason))
             advanceUntilIdle()
             assertEquals("$reason : toutes les sections", allSections, refresher.calls)
             refresher.calls.clear()
         }
+    }
+
+    // ---------------------------------------------------------------- Date de succès enregistrée en base (ticket #54)
+
+    @Test
+    fun `after a restart a catalog stored less than the maximum age ago is not downloaded again`() = runTest {
+        val refresher = FakeRefresher { }
+        val stored = mapOf(ContentType.LIVE to NOW - 30_000, ContentType.MOVIE to NOW - 59_999, ContentType.SERIES to NOW - 10)
+        val sync = CatalogSync(
+            syncScope(), refresher, clock, RefreshPolicy(maxAgeMs = 60_000), classifier,
+            storedSuccessAt = { stored[it] },
+        )
+
+        sync.request(RefreshReason.COLD_START)
+        advanceUntilIdle()
+
+        assertEquals(emptyList<ContentType>(), refresher.calls)
+        assertFalse(sync.state.value.inProgress)
+        assertNull(sync.state.value.failure)
+        assertEquals("date la plus récente retenue", NOW - 10, sync.state.value.lastSuccessAtMs)
+        // Les dates sont désormais connues en mémoire : la demande suivante est décidée tout de suite.
+        assertEquals(RequestOutcome.SKIPPED, sync.request(RefreshReason.FOREGROUND))
+    }
+
+    @Test
+    fun `after a restart only the sections older than the maximum age or never stored are downloaded`() = runTest {
+        val refresher = FakeRefresher { }
+        val stored = mapOf(ContentType.LIVE to NOW - 60_000, ContentType.MOVIE to NOW - 1_000)
+        val sync = CatalogSync(
+            syncScope(), refresher, clock, RefreshPolicy(maxAgeMs = 60_000), classifier,
+            storedSuccessAt = { stored[it] },
+        )
+
+        sync.request(RefreshReason.COLD_START)
+        advanceUntilIdle()
+
+        assertEquals(listOf(ContentType.LIVE, ContentType.SERIES), refresher.calls)
+    }
+
+    @Test
+    fun `a forced request downloads even a fresh stored catalog`() = runTest {
+        val refresher = FakeRefresher { }
+        val sync = CatalogSync(
+            syncScope(), refresher, clock, RefreshPolicy(maxAgeMs = 60_000), classifier,
+            storedSuccessAt = { NOW },
+        )
+
+        sync.request(RefreshReason.USER_RETRY)
+        advanceUntilIdle()
+
+        assertEquals(allSections, refresher.calls)
+    }
+
+    @Test
+    fun `an unreadable stored date downloads the section as without cache`() = runTest {
+        val refresher = FakeRefresher { }
+        val sync = CatalogSync(
+            syncScope(), refresher, clock, RefreshPolicy(maxAgeMs = 60_000), classifier,
+            storedSuccessAt = { if (it == ContentType.MOVIE) throw IOException("base illisible (simulé)") else NOW },
+        )
+
+        sync.request(RefreshReason.COLD_START)
+        advanceUntilIdle()
+
+        assertEquals(listOf(ContentType.MOVIE), refresher.calls)
+        assertNull(sync.state.value.failure)
     }
 
     @Test
@@ -623,7 +697,7 @@ class CatalogSyncTest {
         assertEquals(listOf(ContentType.SERIES, ContentType.LIVE, ContentType.MOVIE), refresher.calls)
 
         refresher.calls.clear()
-        sync.request(RefreshReason.COLD_START, priority = ContentType.MOVIE)
+        sync.request(RefreshReason.USER_RETRY, priority = ContentType.MOVIE)
         advanceUntilIdle()
         assertEquals(listOf(ContentType.MOVIE, ContentType.LIVE, ContentType.SERIES), refresher.calls)
     }
@@ -652,7 +726,7 @@ class CatalogSyncTest {
     @Test
     fun `a priority that is not a known section changes nothing`() = runTest {
         val refresher = FakeRefresher { }
-        val sync = CatalogSync(syncScope(), refresher, clock, RefreshPolicy(), classifier, sections = listOf(ContentType.LIVE, ContentType.MOVIE))
+        val sync = CatalogSync(syncScope(), refresher, clock, RefreshPolicy(maxAgeMs = 60_000), classifier, sections = listOf(ContentType.LIVE, ContentType.MOVIE))
 
         sync.request(RefreshReason.COLD_START, priority = ContentType.SERIES)
         advanceUntilIdle()
@@ -665,7 +739,7 @@ class CatalogSyncTest {
         val refresher = FakeRefresher()
         val sync = newSync(refresher)
 
-        assertEquals(RequestOutcome.STARTED, sync.request(RefreshReason.COLD_START, priority = ContentType.MOVIE))
+        assertEquals(RequestOutcome.STARTED, sync.request(RefreshReason.FULL_RELOAD, priority = ContentType.MOVIE))
         assertEquals(RequestOutcome.ATTACHED, sync.request(RefreshReason.USER_RETRY, priority = ContentType.SERIES))
         advanceUntilIdle()
 

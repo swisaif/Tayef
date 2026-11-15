@@ -24,7 +24,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import fr.swisaif.tayef.data.AppContainer
 import fr.swisaif.tayef.data.AppLanguage
 import fr.swisaif.tayef.data.NavigationSound
@@ -95,6 +97,8 @@ class MainActivity : ComponentActivity() {
         // Lien de reprise de l'accueil système (démarrage à froid) : seul le jeton opaque est retenu, jamais une URL. Une
         // activité recréée (langue, rotation) ne rejoue pas l'intention d'origine.
         if (!recreated) ResumeIntents.tokenOf(intent)?.let { container.resumeInbox.offer(it) }
+        // Ticket #54 : tant que Tayef est visible, vérification régulière de l'âge du catalogue (téléchargé si > 2 h).
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { container.periodicRefresh.run() } }
 
         setContent {
             TayefTheme {
