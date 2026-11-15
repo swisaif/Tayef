@@ -30,6 +30,7 @@ import fr.swisaif.tayef.R
 import fr.swisaif.tayef.data.AppContainer
 import fr.swisaif.tayef.data.CatalogItem
 import fr.swisaif.tayef.data.ContentType
+import fr.swisaif.tayef.domain.watchnext.ResumeOutcome
 import fr.swisaif.tayef.data.FavoriteItem
 import fr.swisaif.tayef.data.FavoriteKey
 import fr.swisaif.tayef.domain.history.HistoryKey
@@ -108,6 +109,7 @@ fun HomeScreen(
     onSettings: () -> Unit,
     onOpen: (CatalogItem) -> Unit,
     onPlay: PlayAction,
+    onResume: (ResumeOutcome.Play) -> Unit,
     onEditSource: () -> Unit,
 ) {
     val vm: HomeViewModel = viewModel(key = "home") {
@@ -229,7 +231,8 @@ fun HomeScreen(
                                 meta = continueMeta(card),
                                 indicator = card.indicator,
                                 isFavorite = sourceId != null && FavoriteKey(sourceId, card.type, card.id) in favoriteKeys,
-                                onClick = { onOpen(card.toCatalogItem()) },
+                                // Ticket #57 : lecture directe ; la fiche reste accessible par l'appui long (« Voir la fiche »).
+                                onClick = { card.resume?.let(onResume) ?: onOpen(card.toCatalogItem()) },
                                 onLongClick = { openMenu(HomeRow.HISTORY, card) },
                                 modifier = Modifier.focusTargetFor(rowFocus.getValue(HomeRow.HISTORY), card.key),
                             )
@@ -286,6 +289,10 @@ fun HomeScreen(
         state = menu,
         favoriteKeys = favoriteKeys,
         onSetFavorite = { item, favorite -> container.library.setFavorite(item, favorite) },
+        onOpenDetail = { target ->
+            val item = target.favorite
+            onOpen(CatalogItem(id = item.id, title = item.title, image = item.image, type = item.type, extension = item.extension))
+        },
         onRemoveFromHistory = { target ->
             val key = target.history ?: return@ContentContextMenu
             container.library.removeFromHistory(key)
