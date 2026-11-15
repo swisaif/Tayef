@@ -696,14 +696,9 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
         when (action) {
             RemoteAction.ZAP_NEXT -> zap(+1)
             RemoteAction.ZAP_PREVIOUS -> zap(-1)
-            RemoteAction.SKIP_BACK -> {
-                skip(-currentPrefs.seekBackMs)
-                showBar()
-            }
-            RemoteAction.SKIP_FORWARD -> {
-                skip(currentPrefs.seekForwardMs)
-                showBar()
-            }
+            // La barre (focus sur la progression, ticket #102) est déjà affichée par PlayerChromeState.perform.
+            RemoteAction.SKIP_BACK -> skip(-currentPrefs.seekBackMs)
+            RemoteAction.SKIP_FORWARD -> skip(currentPrefs.seekForwardMs)
             RemoteAction.COMMIT_CHANNEL_ENTRY -> commitChannelEntry()
             else -> Unit
         }

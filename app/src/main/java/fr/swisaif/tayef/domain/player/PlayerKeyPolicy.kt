@@ -36,7 +36,8 @@ enum class RemoteAction {
  * Direct : OK et ◀ ouvrent toujours la liste des chaînes, ▲ ▼ zappent, ▶ affiche la bannière puis ouvre « Audio et
  * sous-titres ». La bannière du direct n'a aucun contrôle focalisable : aucun bouton ne peut retenir OK.
  *
- * Film et épisode : OK affiche la barre (le focus va alors sur une action visible), ◀ ▶ sautent, ▲ ▼ affichent la barre ;
+ * Film et épisode : OK affiche la barre (le focus va alors sur une action visible), ◀ ▶ sautent et affichent la barre avec
+ * le focus sur la progression (ticket #102 : les appuis suivants déplacent la lecture), ▲ ▼ affichent la barre ;
  * ▲ place le focus sur la barre de progression, d'où un second ▲ masque la barre (ticket #62 : ▲ affiche, ▲ masque ; la
  * disparition automatique après quelques secondes est conservée).
  * Barre visible : OK, ◀ ▶ ▲ ▼ appartiennent au contrôle qui a le focus ([RemoteAction.PASS_THROUGH]), sauf ▲ sur la barre
