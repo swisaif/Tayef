@@ -102,6 +102,8 @@ class BrowseViewModel(
         val sourceOrder: Boolean = false,
         /** Catégories masquées par l'utilisateur dans la section affichée (ticket #85). */
         val hiddenCategories: Int = 0,
+        /** Catégories verrouillées actives dans la section affichée (ticket #86). */
+        val lockedCategories: Int = 0,
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -318,6 +320,7 @@ class BrowseViewModel(
                 orderChoice = BrowseQueries.offersOrderChoice(spec),
                 sourceOrder = BrowseQueries.chosenOrder(spec, shown in sourceOrderState.value) != null,
                 hiddenCategories = repository.hiddenCategories(shown).size,
+                lockedCategories = repository.lockedCategories(shown).size,
                 // Section connue et complète, mais sans aucun contenu : message plutôt qu'un écran vide.
                 empty = !loading && error == null && spec == null && layouts[shown]?.groups?.isEmpty() == true,
             )

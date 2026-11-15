@@ -9,20 +9,20 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 /**
- * Catégories masquées par l'utilisateur (ticket #85), **par source et par section**. Donnée utilisateur locale, séparée du
- * catalogue Room : une actualisation ne la perd jamais, la suppression de la source l'efface. Seulement des identifiants
- * de catégories du serveur ; rien n'est supprimé du catalogue, tout réapparaît quand la catégorie est réaffichée.
+ * Ensemble de catégories marquées par l'utilisateur, **par source et par section** : masquées (ticket #85) ou verrouillées
+ * (ticket #86). Donnée utilisateur locale, séparée du catalogue Room : une actualisation ne la perd jamais, la suppression
+ * de la source l'efface. Seulement des identifiants de catégories du serveur ; rien n'est supprimé du catalogue.
  */
-class HiddenCategoriesStore(private val store: DataStore<Preferences>) {
+open class CategorySetStore(private val store: DataStore<Preferences>, private val prefix: String) {
 
-    private fun key(sourceId: String, type: ContentType) = stringSetPreferencesKey("$PREFIX${type.name}_$sourceId")
+    private fun key(sourceId: String, type: ContentType) = stringSetPreferencesKey("$prefix${type.name}_$sourceId")
 
     /** Catégories masquées de [sourceId], section par section (sections sans masque absentes). */
     fun observe(sourceId: String): Flow<Map<ContentType, Set<String>>> = store.data.map { prefs ->
         ContentType.entries.mapNotNull { type -> prefs[key(sourceId, type)]?.takeIf { it.isNotEmpty() }?.let { type to it } }.toMap()
     }.distinctUntilChanged()
 
-    /** Masque ([hidden] vrai) ou réaffiche une catégorie. */
+    /** Marque ([hidden] vrai : masque ou verrouille) ou libère une catégorie. */
     suspend fun set(sourceId: String, type: ContentType, categoryId: String, hidden: Boolean) {
         if (sourceId.isBlank() || categoryId.isBlank()) return
         store.edit { prefs ->
@@ -32,17 +32,19 @@ class HiddenCategoriesStore(private val store: DataStore<Preferences>) {
         }
     }
 
-    /** Réaffiche toutes les catégories d'une section. */
+    /** Libère toutes les catégories d'une section. */
     suspend fun showAll(sourceId: String, type: ContentType) {
         store.edit { it.remove(key(sourceId, type)) }
     }
 
-    /** Suppression de la source : tous les masques. */
+    /** Suppression de la source (ou code PIN oublié pour les verrous) : toutes les marques, toutes sources. */
     suspend fun clearAll() {
-        store.edit { prefs -> prefs.asMap().keys.filter { it.name.startsWith(PREFIX) }.forEach { prefs.remove(it) } }
-    }
-
-    private companion object {
-        const val PREFIX = "hidden_categories_"
+        store.edit { prefs -> prefs.asMap().keys.filter { it.name.startsWith(prefix) }.forEach { prefs.remove(it) } }
     }
 }
+
+/** Catégories masquées par l'utilisateur (ticket #85). */
+class HiddenCategoriesStore(store: DataStore<Preferences>) : CategorySetStore(store, "hidden_categories_")
+
+/** Catégories verrouillées par le code PIN (ticket #86), choisies par l'utilisateur. */
+class LockedCategoriesStore(store: DataStore<Preferences>) : CategorySetStore(store, "locked_categories_")

@@ -32,6 +32,8 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import fr.swisaif.tayef.R
+import fr.swisaif.tayef.ui.common.PinDialog
+import fr.swisaif.tayef.data.PinCheck
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -129,6 +131,126 @@ class AccountViewModel(private val container: AppContainer) : ViewModel() {
     fun showAllCategories(type: ContentType) {
         val sourceId = container.repository.sourceId ?: return
         viewModelScope.launch { container.hiddenCategories.showAll(sourceId, type) }
+    }
+
+    // ------------------------------------------------------------- Contrôle parental (ticket #86)
+
+    val hasPin: StateFlow<Boolean> = container.parental.hasPin
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val parentalUnlocked: StateFlow<Boolean> = container.parental.unlocked
+
+    /** Catégories verrouillées de la source courante (toutes, pas seulement les actives). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val lockedCategories: StateFlow<Map<ContentType, Set<String>>> = container.repository.sourceIdFlow
+        .flatMapLatest { id -> if (id == null) flowOf(emptyMap()) else container.parental.lockedCategories.observe(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    private val _pinPrompt = MutableStateFlow<PinPrompt?>(null)
+
+    /** Saisie du code en cours (création, confirmation, vérification), ou `null`. */
+    val pinPrompt: StateFlow<PinPrompt?> = _pinPrompt.asStateFlow()
+
+    private val _categoryPanel = MutableStateFlow<CategoryMarks?>(null)
+
+    /** Fenêtre de catégories ouverte : masquées (#85) ou verrouillées (#86). */
+    val categoryPanel: StateFlow<CategoryMarks?> = _categoryPanel.asStateFlow()
+
+    /** Catégories masquées : le code est demandé seulement s'il existe et que la session est verrouillée (jamais imposé). */
+    fun requestHiddenPanel() {
+        if (hasPin.value && !parentalUnlocked.value) _pinPrompt.value = PinPrompt(PinStep.Verify(AfterPin.OPEN_HIDDEN)) else openPanel(CategoryMarks.HIDDEN)
+    }
+
+    fun requestLockedPanel() {
+        if (!parentalUnlocked.value) _pinPrompt.value = PinPrompt(PinStep.Verify(AfterPin.OPEN_LOCKED)) else openPanel(CategoryMarks.LOCKED)
+    }
+
+    fun createPin() {
+        _pinPrompt.value = PinPrompt(PinStep.Create)
+    }
+
+    fun changePin() {
+        _pinPrompt.value = PinPrompt(PinStep.Verify(AfterPin.CHANGE))
+    }
+
+    fun removePin() {
+        _pinPrompt.value = PinPrompt(PinStep.Verify(AfterPin.REMOVE))
+    }
+
+    fun lockNow() = container.parental.lock()
+
+    fun forgetPin() {
+        viewModelScope.launch {
+            container.parental.forget()
+            _state.update { it.copy(messageRes = R.string.parental_removed, message = null) }
+        }
+    }
+
+    fun dismissPin() {
+        _pinPrompt.value = null
+    }
+
+    fun closeCategoryPanel() {
+        _categoryPanel.value = null
+    }
+
+    private fun openPanel(marks: CategoryMarks) {
+        loadCategoriesToHide()
+        _categoryPanel.value = marks
+    }
+
+    /** Un code saisi (4 chiffres) selon l'étape en cours. */
+    fun submitPin(pin: String) {
+        val prompt = _pinPrompt.value ?: return
+        viewModelScope.launch {
+            when (val step = prompt.step) {
+                PinStep.Create -> _pinPrompt.value = PinPrompt(PinStep.Confirm(pin))
+                is PinStep.Confirm -> if (pin == step.first) {
+                    container.parental.setPin(pin)
+                    _pinPrompt.value = null
+                    _state.update { it.copy(messageRes = R.string.parental_saved, message = null) }
+                } else {
+                    _pinPrompt.value = PinPrompt(PinStep.Create, PinError.MISMATCH, attempt = prompt.attempt + 1)
+                }
+                is PinStep.Verify -> when (val result = container.parental.check(pin)) {
+                    PinCheck.Ok, PinCheck.NoPin -> {
+                        _pinPrompt.value = null
+                        afterPin(step.then)
+                    }
+                    is PinCheck.Wrong -> _pinPrompt.value = prompt.copy(
+                        error = if (result.blockedMs > 0) PinError.BLOCKED else PinError.WRONG,
+                        blockedSeconds = seconds(result.blockedMs),
+                        attempt = prompt.attempt + 1,
+                    )
+                    is PinCheck.Blocked -> _pinPrompt.value =
+                        prompt.copy(error = PinError.BLOCKED, blockedSeconds = seconds(result.remainingMs), attempt = prompt.attempt + 1)
+                }
+            }
+        }
+    }
+
+    private suspend fun afterPin(then: AfterPin) {
+        when (then) {
+            AfterPin.OPEN_HIDDEN -> openPanel(CategoryMarks.HIDDEN)
+            AfterPin.OPEN_LOCKED -> openPanel(CategoryMarks.LOCKED)
+            AfterPin.CHANGE -> _pinPrompt.value = PinPrompt(PinStep.Create)
+            AfterPin.REMOVE -> {
+                container.parental.removePin()
+                _state.update { it.copy(messageRes = R.string.parental_removed, message = null) }
+            }
+        }
+    }
+
+    private fun seconds(ms: Long): Int = ((ms + 999) / 1000).toInt()
+
+    fun setCategoryLocked(type: ContentType, categoryId: String, locked: Boolean) {
+        val sourceId = container.repository.sourceId ?: return
+        viewModelScope.launch { container.parental.lockedCategories.set(sourceId, type, categoryId, locked) }
+    }
+
+    fun unlockAllCategories(type: ContentType) {
+        val sourceId = container.repository.sourceId ?: return
+        viewModelScope.launch { container.parental.lockedCategories.showAll(sourceId, type) }
     }
 
     /** Réglage « Films et séries dans d'autres langues » (ticket #108, masqués par défaut). */
@@ -289,7 +411,12 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
     val otherLanguagesShown by vm.otherLanguagesShown.collectAsStateWithLifecycle()
     val hiddenCategories by vm.hiddenCategories.collectAsStateWithLifecycle()
     val categoriesToHide by vm.categoriesToHide.collectAsStateWithLifecycle()
-    var hiddenPanelOpen by remember { mutableStateOf(false) }
+    val categoryPanel by vm.categoryPanel.collectAsStateWithLifecycle()
+    val hasPin by vm.hasPin.collectAsStateWithLifecycle()
+    val parentalUnlocked by vm.parentalUnlocked.collectAsStateWithLifecycle()
+    val lockedCategories by vm.lockedCategories.collectAsStateWithLifecycle()
+    val pinPrompt by vm.pinPrompt.collectAsStateWithLifecycle()
+    var confirmForgetPin by remember { mutableStateOf(false) }
     val sync by container.sync.state.collectAsStateWithLifecycle()
     val lastRefresh by vm.lastRefresh.collectAsStateWithLifecycle()
     val homeScreen by vm.homeScreen.collectAsStateWithLifecycle()
@@ -400,10 +527,7 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
                         val hiddenTotal = hiddenCategories.values.sumOf { it.size }
                         SettingsRow(
                             label = stringResource(R.string.settings_hidden_categories),
-                            onClick = {
-                                vm.loadCategoriesToHide()
-                                hiddenPanelOpen = true
-                            },
+                            onClick = vm::requestHiddenPanel,
                             modifier = Modifier.focusRequester(firstDetailFocus),
                         ) {
                             SettingsValue(
@@ -422,6 +546,45 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
                             onText = stringResource(R.string.settings_other_languages_shown),
                             offText = stringResource(R.string.settings_other_languages_hidden),
                             note = stringResource(R.string.settings_other_languages_note),
+                        )
+                    }
+
+                    SettingsPage.PARENTAL -> {
+                        if (!hasPin) {
+                            SettingsRow(
+                                label = stringResource(R.string.parental_create),
+                                onClick = vm::createPin,
+                                modifier = Modifier.focusRequester(firstDetailFocus),
+                            )
+                        } else {
+                            val lockedTotal = lockedCategories.values.sumOf { it.size }
+                            SettingsRow(
+                                label = stringResource(R.string.parental_locked_categories),
+                                onClick = vm::requestLockedPanel,
+                                modifier = Modifier.focusRequester(firstDetailFocus),
+                            ) {
+                                SettingsValue(
+                                    if (lockedTotal > 0) {
+                                        pluralStringResource(R.plurals.locked_categories_count, lockedTotal, lockedTotal)
+                                    } else {
+                                        stringResource(R.string.parental_manage)
+                                    },
+                                )
+                            }
+                            SettingsInfoRow(
+                                stringResource(R.string.parental_state),
+                                stringResource(if (parentalUnlocked) R.string.parental_state_unlocked else R.string.parental_state_locked),
+                            )
+                            if (parentalUnlocked) SettingsRow(label = stringResource(R.string.parental_lock_now), onClick = vm::lockNow)
+                            SettingsRow(label = stringResource(R.string.parental_change), onClick = vm::changePin)
+                            SettingsRow(label = stringResource(R.string.parental_remove), onClick = vm::removePin, danger = true)
+                            SettingsRow(label = stringResource(R.string.parental_forgot), onClick = { confirmForgetPin = true })
+                        }
+                        Text(
+                            stringResource(R.string.parental_note),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AppColors.TextMuted,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                         )
                     }
 
@@ -468,13 +631,49 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
             }
         }
     }
-    if (hiddenPanelOpen) {
-        HiddenCategoriesPanel(
+    when (categoryPanel) {
+        CategoryMarks.HIDDEN -> HiddenCategoriesPanel(
             categories = categoriesToHide,
             hidden = hiddenCategories,
             onToggle = vm::setCategoryHidden,
             onShowAll = vm::showAllCategories,
-            onDismiss = { hiddenPanelOpen = false },
+            onDismiss = vm::closeCategoryPanel,
+        )
+        CategoryMarks.LOCKED -> HiddenCategoriesPanel(
+            categories = categoriesToHide,
+            hidden = lockedCategories,
+            onToggle = vm::setCategoryLocked,
+            onShowAll = vm::unlockAllCategories,
+            onDismiss = vm::closeCategoryPanel,
+            marks = CategoryMarks.LOCKED,
+        )
+        null -> Unit
+    }
+    pinPrompt?.let { prompt ->
+        PinDialog(
+            title = stringResource(prompt.step.titleRes),
+            message = when (prompt.error) {
+                PinError.WRONG -> stringResource(R.string.pin_wrong)
+                PinError.MISMATCH -> stringResource(R.string.pin_mismatch)
+                PinError.BLOCKED -> stringResource(R.string.pin_blocked, prompt.blockedSeconds)
+                null -> null
+            },
+            onSubmit = vm::submitPin,
+            onDismiss = vm::dismissPin,
+            resetKey = prompt.step to prompt.attempt,
+        )
+    }
+    if (confirmForgetPin) {
+        ConfirmDialog(
+            title = stringResource(R.string.parental_forgot_title),
+            body = stringResource(R.string.parental_forgot_body),
+            cancelLabel = stringResource(R.string.action_cancel),
+            confirmLabel = stringResource(R.string.parental_forgot_confirm),
+            onCancel = { confirmForgetPin = false },
+            onConfirm = {
+                confirmForgetPin = false
+                vm.forgetPin()
+            },
         )
     }
 
@@ -552,8 +751,34 @@ private enum class SettingsPage(val title: Int) {
     PLAYBACK(R.string.settings_playback),
     SOUNDS(R.string.settings_section_sounds),
     CATALOG(R.string.settings_section_catalog),
+    PARENTAL(R.string.settings_section_parental),
     HOME(R.string.settings_home_screen),
     STORAGE(R.string.settings_section_storage),
     DATA(R.string.settings_section_data),
 }
+
+/** Étape de la saisie du code (ticket #86). */
+sealed interface PinStep {
+    val titleRes: Int
+
+    data object Create : PinStep {
+        override val titleRes = R.string.pin_title_create
+    }
+
+    data class Confirm(val first: String) : PinStep {
+        override val titleRes get() = R.string.pin_title_confirm
+    }
+
+    data class Verify(val then: AfterPin) : PinStep {
+        override val titleRes get() = R.string.pin_title_verify
+    }
+}
+
+/** Ce qui suit un bon code. */
+enum class AfterPin { OPEN_HIDDEN, OPEN_LOCKED, CHANGE, REMOVE }
+
+enum class PinError { WRONG, MISMATCH, BLOCKED }
+
+/** Saisie affichée : étape, erreur éventuelle, attente restante, numéro d'essai (vide la saisie à chaque nouvel essai). */
+data class PinPrompt(val step: PinStep, val error: PinError? = null, val blockedSeconds: Int = 0, val attempt: Int = 0)
 

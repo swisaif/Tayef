@@ -131,6 +131,58 @@ class XtreamRepositoryStoreTest {
         assertEquals(listOf("11", "12", "13"), repo.ids(ContentType.LIVE))
     }
 
+    // ---------------------------------------------------------------- Catégories verrouillées (ticket #86)
+
+    @Test
+    fun `locked categories leave the catalogue and the reads by id until the session is unlocked`() = runBlocking<Unit> {
+        val repo = repository()
+        val writer = store.beginSync(Fixtures.SOURCE_A, ContentType.MOVIE)
+        writer.putCategories(listOf(Category("1", "Catégorie fictive 1"), Category("2", "Catégorie fictive 2")))
+        writer.putItems(
+            listOf(
+                CatalogItem("11", "Titre fictif un", null, ContentType.MOVIE, categoryId = "1"),
+                CatalogItem("12", "Titre fictif deux", null, ContentType.MOVIE, categoryId = "2"),
+            ),
+        )
+        writer.commit(NOW)
+
+        repo.setLockedCategories(mapOf(ContentType.MOVIE to setOf("2")))
+
+        assertEquals(listOf("1"), repo.categories(ContentType.MOVIE).map { it.id })
+        assertEquals(listOf("11"), repo.ids(ContentType.MOVIE))
+        assertTrue(repo.search("deux").toList().last().movies.isEmpty())
+        assertNull("lien de reprise, favori : jamais sans le code", repo.findItem(ContentType.MOVIE, "12"))
+        assertEquals(listOf("11"), repo.findItems(ContentType.MOVIE, listOf("11", "12")).map { it.id })
+        assertEquals(setOf("12"), repo.lockedAmong(ContentType.MOVIE, listOf("11", "12")))
+        assertEquals(setOf("2"), repo.lockedCategories(ContentType.MOVIE))
+        assertTrue("le compte des masquées ne compte pas les verrous", repo.hiddenCategories(ContentType.MOVIE).isEmpty())
+        assertEquals(mapOf(ContentType.MOVIE to setOf("2")), repo.activeLocks.value)
+
+        repo.setLockedCategories(emptyMap())
+        assertEquals(listOf("11", "12"), repo.ids(ContentType.MOVIE))
+        assertNotNull(repo.findItem(ContentType.MOVIE, "12"))
+        assertTrue(repo.lockedAmong(ContentType.MOVIE, listOf("12")).isEmpty())
+    }
+
+    @Test
+    fun `at start, reads by id wait for the locks before answering`() = runBlocking<Unit> {
+        val repo = XtreamRepository(XtreamApi(server.client, json), json, store, clock, locksKnown = false)
+        repo.restore(Fixtures.credentials(Fixtures.SOURCE_A))
+        val writer = store.beginSync(Fixtures.SOURCE_A, ContentType.MOVIE)
+        writer.putCategories(listOf(Category("2", "Catégorie fictive 2")))
+        writer.putItems(listOf(CatalogItem("12", "Titre fictif deux", null, ContentType.MOVIE, categoryId = "2")))
+        writer.commit(NOW)
+        assertNull("verrous encore inconnus", repo.activeLocks.value)
+
+        val pending = async { repo.findItem(ContentType.MOVIE, "12") }
+        kotlinx.coroutines.yield()
+        assertFalse("la lecture attend les verrous", pending.isCompleted)
+
+        repo.setLockedCategories(mapOf(ContentType.MOVIE to setOf("2")))
+        assertNull("contenu verrouillé : jamais servi au démarrage", pending.await())
+        assertEquals(mapOf(ContentType.MOVIE to setOf("2")), repo.activeLocks.value)
+    }
+
     // ---------------------------------------------------------------- Première actualisation et lecture locale
 
     @Test

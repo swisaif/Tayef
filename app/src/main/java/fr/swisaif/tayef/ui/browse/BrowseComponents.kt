@@ -246,6 +246,9 @@ fun BrowseToolbar(
     /** Catégories masquées de la section (ticket #85) : rappel discret, OK ouvre les réglages. */
     hiddenCategories: Int = 0,
     onHiddenCategories: () -> Unit = {},
+    /** Catégories verrouillées actives de la section (ticket #86) : OK demande le code pour la session. */
+    lockedCategories: Int = 0,
+    onUnlock: () -> Unit = {},
 ) {
     Row(
         modifier.fillMaxWidth().padding(horizontal = Design.SafeH),
@@ -281,6 +284,13 @@ fun BrowseToolbar(
         }
         if (selection.isFiltered) {
             ToolbarButton(stringResource(R.string.browse_filters_reset), R.drawable.ic_tayef_close, onReset)
+        }
+        if (lockedCategories > 0) {
+            ToolbarButton(
+                pluralStringResource(R.plurals.locked_categories_count, lockedCategories, lockedCategories),
+                R.drawable.ic_tayef_lock,
+                onUnlock,
+            )
         }
         if (hiddenCategories > 0) {
             ToolbarButton(

@@ -101,7 +101,8 @@ class AppContainer(context: Context) {
     val databaseMaintenance = DatabaseMaintenance(database)
     private val catalogStore: CatalogStore = RoomCatalogStore(database, afterCommit = { databaseMaintenance.checkpoint() })
     // Films et séries : autres langues masquées dès le départ (défaut du réglage, ticket #108), avant la lecture du réglage.
-    val repository = XtreamRepository(XtreamApi(httpClient, json), json, catalogStore, clock, languages = ContentLanguage.MAIN)
+    // Ticket #86 : les verrous arrivent du réglage ; les lectures par identifiant les attendent au démarrage.
+    val repository = XtreamRepository(XtreamApi(httpClient, json), json, catalogStore, clock, languages = ContentLanguage.MAIN, locksKnown = false)
     val playback = PlaybackQueue()
 
     /** Données utilisateur, séparées du catalogue : progression, préférences, instantané de session. */
@@ -126,6 +127,33 @@ class AppContainer(context: Context) {
     /** Catégories masquées par l'utilisateur, par source (ticket #85) : donnée utilisateur, hors catalogue. */
     val hiddenCategories = HiddenCategoriesStore(appContext.settingsDataStore)
 
+    /** Code PIN de l'appareil, catégories verrouillées par source et déverrouillage de session (ticket #86). */
+    val parental = ParentalControl(appContext.settingsDataStore, LockedCategoriesStore(appContext.settingsDataStore), clock)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val locksOfSource = repository.sourceIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(emptyMap()) else parental.effectiveLocks(id)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val rawLocksOfSource = repository.sourceIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(emptyMap()) else parental.lockedCategories.observe(id)
+    }
+
+    /** La source courante a des catégories verrouillées (même si la session est déverrouillée). */
+    @Volatile
+    private var sourceHasLocks = false
+
+    /**
+     * Fin de session du contrôle parental (passage en arrière-plan, ticket #86) : re-verrouille, et dit si l'écran devra
+     * revenir à l'Accueil au retour (un contenu verrouillé ouvert pendant la session ne doit pas rester affiché).
+     */
+    fun endParentalSession(): Boolean {
+        val wasUnlocked = parental.unlocked.value
+        parental.lock()
+        return fr.swisaif.tayef.domain.parental.ParentalSession.mustReturnHome(wasUnlocked, sourceHasLocks)
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private val hiddenOfSource = repository.sourceIdFlow.flatMapLatest { id ->
         if (id == null) flowOf(emptyMap()) else hiddenCategories.observe(id)
@@ -134,6 +162,9 @@ class AppContainer(context: Context) {
     init {
         // Ticket #85 : les écrans se rechargent depuis la base quand un masque change, sans réseau.
         appScope.launch { hiddenOfSource.collect { repository.setHiddenCategories(it) } }
+        // Ticket #86 : catégories verrouillées actives (code défini, session non déverrouillée) exclues du catalogue.
+        appScope.launch { locksOfSource.collect { repository.setLockedCategories(it) } }
+        appScope.launch { rawLocksOfSource.collect { locks -> sourceHasLocks = locks.values.any { it.isNotEmpty() } } }
     }
     /** Démarrage actuel de l'appareil, lu une fois par processus (il ne change qu'au redémarrage de la box). */
     private val bootId: Long? by lazy { DeviceBoot.id(appContext) }
@@ -308,6 +339,7 @@ class AppContainer(context: Context) {
         history.clearAll()
         recentChannels.clearAll()
         hiddenCategories.clearAll()
+        parental.lockedCategories.clearAll()
         searchHistory.clearAll()
         // Plus aucune carte à l'accueil système, plus aucune correspondance : un lien déjà publié se résout en « indisponible ».
         attempt { watchNext.clearAll() }
