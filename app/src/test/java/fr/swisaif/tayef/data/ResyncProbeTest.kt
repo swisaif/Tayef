@@ -19,10 +19,11 @@ import java.io.File
 import java.util.Random
 
 /**
- * Sonde de performance (diagnostic, pas un test de comportement, ticket #132) : écriture d'une section de films
- * **synthétique** sur une vraie base Room sur disque (WAL), lots de 2 000 comme la synchronisation : première écriture
- * (base vide), resynchronisation identique, puis resynchronisation avec un film ajouté en tête (toutes les positions
- * décalées). Durées du poste de développement, jamais celles de la Xiaomi Box : seul le rapport entre passages compte.
+ * Sonde de performance (diagnostic, pas un test de comportement, tickets #132 et #134) : écriture d'une section de films
+ * **synthétique** sur une vraie base Room sur disque (WAL), par lots (`RESYNC_BATCH`, 10 000 par défaut) : première
+ * écriture (base vide), resynchronisation identique, recalcul complet (version des règles inconnue), puis
+ * resynchronisation avec un film ajouté en tête (toutes les positions décalées). Durées du poste de développement, jamais
+ * celles de la Xiaomi Box : seul le rapport entre passages compte.
  *
  * Désactivée par défaut : `TAYEF_PERF_PROBE=1` (taille `RESYNC_MOVIES`, 100 000 par défaut). Rapport :
  * `app/build/resync-probe.txt`.
@@ -32,6 +33,7 @@ import java.util.Random
 class ResyncProbeTest {
 
     private val count = System.getenv("RESYNC_MOVIES")?.toInt() ?: 100_000
+    private val batchSize = System.getenv("RESYNC_BATCH")?.toInt() ?: 10_000
     private val report = File("build/resync-probe.txt")
     private var db: TayefDatabase? = null
 
@@ -52,7 +54,10 @@ class ResyncProbeTest {
         println(line)
     }
 
-    private val words = listOf("le", "la", "nuit", "ville", "mer", "roi", "amour", "secret", "the", "last", "dark", "road", "king", "home")
+    private val words = listOf(
+        "le", "la", "nuit", "ville", "mer", "roi", "amour", "secret", "the", "last", "dark", "road", "king", "home", "élégie",
+        "ça", "été", "الرحلة", "الكبيرة", "مسلسل", "4K", "HD",
+    )
     private val tags = listOf("FR", "EN", "AR", "DE", "IT", "ES", "KH", "TN", null, null)
 
     private fun movies(): List<CatalogItem> {
@@ -77,7 +82,7 @@ class ResyncProbeTest {
         val t0 = System.nanoTime()
         val writer = store.beginSync("a", ContentType.MOVIE)
         var writeNs = 0L
-        for (batch in items.chunked(2_000)) {
+        for (batch in items.chunked(batchSize)) {
             val w = System.nanoTime()
             writer.putItems(batch)
             writeNs += System.nanoTime() - w
@@ -103,10 +108,12 @@ class ResyncProbeTest {
         db = database
         val store = RoomCatalogStore(database)
         val items = movies()
-        log("=== $count films, lots de 2 000 ===")
+        log("=== $count films, lots de $batchSize ===")
         sync(store, "1re écriture (base vide)", items)
         sync(store, "resynchro identique", items)
         sync(store, "resynchro identique (bis)", items)
+        database.openHelper.writableDatabase.execSQL("UPDATE sync_state SET rulesVersion = 0")
+        sync(store, "recalcul complet (règles)", items)
         val shifted = listOf(items[0].copy(id = "0", title = "FR - Nouveau film")) + items
         sync(store, "un film ajouté en tête", shifted)
         sync(store, "resynchro identique (ter)", shifted)

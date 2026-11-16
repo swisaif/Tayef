@@ -20,7 +20,20 @@ object TitleVersions {
     /** Clé de regroupement, ou `null` sans étiquette de langue fiable ou si le titre ne se réduit à rien d'assez discriminant. */
     fun keyOf(title: String): String? {
         if (ContentLanguage.of(title) == null) return null
-        val kept = SearchTextNormalizer.tokens(ContentLanguage.withoutLeadingTags(title)).filter { it !in ChannelVariants.QUALIFIERS }
+        return keyOf(SearchTextNormalizer.tokens(ContentLanguage.withoutLeadingTags(title)))
+    }
+
+    /**
+     * Même clé, depuis la langue déjà reconnue du titre (`ContentLanguage.of(title)`) et sans cache de jetons : pour la
+     * synchronisation, où chaque titre est différent et sa langue déjà calculée (ticket #134).
+     */
+    fun keyOf(title: String, language: String?): String? {
+        if (language == null) return null
+        return keyOf(SearchTextNormalizer.tokensOf(SearchTextNormalizer.normalize(ContentLanguage.withoutLeadingTags(title))))
+    }
+
+    private fun keyOf(tokens: List<String>): String? {
+        val kept = tokens.filter { it !in ChannelVariants.QUALIFIERS }
         if (kept.isEmpty()) return null
         return kept.joinToString(" ").takeIf { it.length >= MIN_KEY_LENGTH }
     }

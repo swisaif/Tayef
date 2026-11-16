@@ -328,14 +328,14 @@ class XtreamRepositoryStoreTest {
 
     @Test
     fun `a large section is written in several batches so screens can fill progressively`() = runBlocking<Unit> {
-        val many = XtreamFixtures.array(*Array(4_500) { i -> """{"num":$i,"name":"Chaîne $i","stream_id":${10_000 + i},"category_id":"1"}""" })
+        val many = XtreamFixtures.array(*Array(12_000) { i -> """{"num":$i,"name":"Chaîne $i","stream_id":${10_000 + i},"category_id":"1"}""" })
         val busy = FakeXtreamServer(XtreamFixtures.contentA() + (XtreamFixtures.LIVE_STREAMS to many))
         val repo = repository(using = busy)
 
         repo.refresh(ContentType.LIVE)
 
-        assertEquals(4_500, repo.catalogCount(ContentType.LIVE, null))
-        assertTrue("au moins 3 lots de 2 000 (ticket #128) : ${store.batchesWritten}", store.batchesWritten >= 3)
+        assertEquals(12_000, repo.catalogCount(ContentType.LIVE, null))
+        assertEquals("un premier lot de 1 000 pour afficher vite, puis des lots de 10 000 (ticket #134)", 3, store.batchesWritten)
         assertEquals(48, repo.catalogPage(ContentType.LIVE, "1", ItemOrder.SOURCE, XtreamRepository.PAGE_SIZE, 0).size)
         assertEquals(listOf("10048", "10049"), repo.catalogPage(ContentType.LIVE, "1", ItemOrder.SOURCE, 2, 48).map { it.id })
     }

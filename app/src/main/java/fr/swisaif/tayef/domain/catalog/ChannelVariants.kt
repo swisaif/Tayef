@@ -31,8 +31,13 @@ object ChannelVariants {
      * Clé de regroupement du nom (jetons normalisés hors qualificatifs), ou `null` si le nom ne se réduit à rien d'assez
      * discriminant (par exemple « HD » seul).
      */
-    fun keyOf(name: String): String? {
-        val kept = SearchTextNormalizer.tokens(name).filter { it !in QUALIFIERS }
+    fun keyOf(name: String): String? = keyOf(SearchTextNormalizer.tokens(name))
+
+    /** Même clé, depuis le nom **déjà normalisé** ([SearchTextNormalizer.normalize]) : sans nouvelle normalisation (#134). */
+    fun keyOfNormalized(normalized: String): String? = keyOf(SearchTextNormalizer.tokensOf(normalized))
+
+    private fun keyOf(tokens: List<String>): String? {
+        val kept = tokens.filter { it !in QUALIFIERS }
         if (kept.isEmpty()) return null
         val key = kept.joinToString(" ")
         return key.takeIf { it.length >= MIN_KEY_LENGTH }
