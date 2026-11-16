@@ -21,7 +21,12 @@ class PinCodeTest {
     fun `the stored hash is salted, never the code, and verifies only the right code`() {
         val stored = PinHasher.create("1234")
 
-        assertFalse("jamais le code en clair", stored.hash.contains("1234") || stored.salt.contains("1234"))
+        // Sel et empreinte : hexadécimal aléatoire, jamais le code. Pas de recherche de « 1234 » dedans : des chiffres
+        // hexadécimaux aléatoires la contiennent parfois par hasard (environ une fois sur 700), sans rien révéler.
+        assertNotEquals("jamais le code en clair", "1234", stored.hash)
+        assertNotEquals("1234", stored.salt)
+        assertTrue("sel de 16 octets en hexadécimal", stored.salt.matches(Regex("[0-9a-f]{32}")))
+        assertTrue("empreinte PBKDF2 en hexadécimal", stored.hash.matches(Regex("[0-9a-f]{64}")))
         assertTrue(PinHasher.matches("1234", stored))
         assertFalse(PinHasher.matches("1235", stored))
         assertFalse(PinHasher.matches("12345", stored))

@@ -455,6 +455,15 @@
         <item quantity="other">Votre abonnement se termine dans %1$d jours (%2$s).</item>
     </plurals>
     <string name="expiry_reminder_dismiss">Fermer</string>
+    <string name="menu_replay">Revoir</string>
+    <string name="replay_title">Revoir · %1$s</string>
+    <string name="replay_note">Programmes passés annoncés par votre serveur, dans la durée d’archive de la chaîne.</string>
+    <string name="replay_today">Aujourd’hui</string>
+    <string name="replay_yesterday">Hier</string>
+    <string name="replay_loading">Chargement du guide…</string>
+    <string name="replay_none">Le guide de cette chaîne ne donne aucun programme à revoir.</string>
+    <string name="replay_no_archive">Cette chaîne n’annonce pas de rattrapage.</string>
+    <string name="replay_failed">Le guide de la chaîne n’a pas pu être lu.</string>
     <string name="player_subtitle_file_add">Ajouter un fichier de sous-titres…</string>
     <string name="player_subtitle_file_remove">Retirer le fichier ajouté</string>
     <string name="player_subtitle_file_label">Fichier ajouté</string>

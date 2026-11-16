@@ -6,6 +6,7 @@ import fr.swisaif.tayef.data.paging.CatalogReader
 import fr.swisaif.tayef.domain.Clock
 import fr.swisaif.tayef.domain.SystemWallClock
 import fr.swisaif.tayef.domain.catalog.AddedDate
+import fr.swisaif.tayef.domain.catalog.ArchiveProgramme
 import fr.swisaif.tayef.domain.catalog.CatchUp
 import fr.swisaif.tayef.domain.catalog.ContentLanguage
 import fr.swisaif.tayef.domain.catalog.CoverCandidate
@@ -523,6 +524,31 @@ class XtreamRepository(
     suspend fun shortEpg(streamId: String): List<EpgEntry> =
         parseEpg(api.element(creds(), "get_short_epg", "stream_id" to streamId, "limit" to "6"))
 
+    // ------------------------------------------------------------- Rattrapage (ticket #87)
+
+    /** Jours de rattrapage annoncés par la chaîne (index local), `null` sans rattrapage ou chaîne verrouillée. */
+    suspend fun replayDays(channelId: String): Int? = findItem(ContentType.LIVE, channelId)?.archiveDays
+
+    /** Guide de la chaîne avec l'heure de début écrite par le serveur et son drapeau d'archive (`get_simple_data_table`). */
+    suspend fun archiveGuide(streamId: String): List<ArchiveProgramme> =
+        parseArchiveGuide(api.element(creds(), "get_simple_data_table", "stream_id" to streamId))
+
+    /**
+     * Lecture d'un programme passé : adresse d'archive composée dans Tayef ([CatchUp.urls]), forme de secours si la
+     * première échoue. Ni progression, ni favori, ni historique : l'adresse d'une archive expire. `null` sans heure de
+     * début lisible.
+     */
+    fun replayItem(streamId: String, channelName: String, programme: ArchiveProgramme): PlayItem? {
+        val c = creds()
+        val (url, fallback) = CatchUp.urls(c.server, Uri.encode(c.username), Uri.encode(c.password), streamId, programme) ?: return null
+        return PlayItem(
+            title = programme.title.ifBlank { channelName },
+            url = url,
+            fallbackUrl = fallback,
+            subtitle = channelName,
+        )
+    }
+
     // ------------------------------------------------------------- Recherche
 
     /**
@@ -953,6 +979,24 @@ class XtreamRepository(
                 ?: return@mapNotNull null
             EpgEntry(decodeBase64(o.str("title")), decodeBase64(o.str("description")), start, end)
         }.filter { it.end > now }.sortedBy { it.start }
+    }
+
+    private fun parseArchiveGuide(element: JsonElement): List<ArchiveProgramme> {
+        val listings = (element as? JsonObject)?.get("epg_listings") as? JsonArray ?: return emptyList()
+        return listings.mapNotNull { raw ->
+            val o = raw as? JsonObject ?: return@mapNotNull null
+            val start = o.str("start_timestamp")?.toLongOrNull()?.times(1000) ?: return@mapNotNull null
+            val end = (o.str("stop_timestamp") ?: o.str("end_timestamp"))?.toLongOrNull()?.times(1000)
+                ?: return@mapNotNull null
+            ArchiveProgramme(
+                title = decodeBase64(o.str("title")),
+                description = decodeBase64(o.str("description")),
+                startMs = start,
+                endMs = end,
+                serverStart = o.str("start"),
+                hasArchive = o.str("has_archive")?.let { it == "1" || it.equals("true", ignoreCase = true) },
+            )
+        }
     }
 
     private fun decodeBase64(value: String?): String {
