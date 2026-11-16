@@ -203,6 +203,13 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
             .apply { playWhenReady = !restoredAtStart }
     }
 
+    // Ticket #91 : mesures annoncées par Media3 pour « Infos du flux ».
+    val streamStats = remember { StreamStatsListener() }
+    DisposableEffect(exoPlayer) {
+        exoPlayer.addAnalyticsListener(streamStats)
+        onDispose { exoPlayer.removeAnalyticsListener(streamStats) }
+    }
+
     // Barre, panneau ouvert, focus et routage des touches : état partagé avec les tests d'interface.
     val chrome = remember { PlayerChromeState(isLive) { clock.elapsedMs() } }
     var controls by chrome::controls
@@ -990,6 +997,7 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
                     }
                 },
                 infoContent = { InfoPage(current.info, epg, isLive) },
+                streamContent = { StreamInfoPage(exoPlayer, streamStats) },
             )
             PlayerPanel.Channels -> {
                 // Groupes lus à chaque ouverture de la liste (base locale) ; la liste s'ouvre toujours sur la file en cours.

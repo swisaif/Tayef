@@ -95,7 +95,7 @@ sealed interface PlayerPanel {
     data object Channels : PlayerPanel
 }
 
-enum class SettingsPage { HUB, SPEED, ASPECT, QUALITY, SUBTITLE_STYLE, EPISODES, INFO, SLEEP }
+enum class SettingsPage { HUB, SPEED, ASPECT, QUALITY, SUBTITLE_STYLE, EPISODES, INFO, STREAM, SLEEP }
 
 /** Cadre commun des panneaux : colonne à droite sur dégradé sombre, titre puis contenu. */
 @Composable
@@ -315,6 +315,8 @@ fun SettingsPanel(
     onSleep: (SleepTimer) -> Unit,
     episodesContent: @Composable () -> Unit,
     infoContent: @Composable () -> Unit,
+    /** Ticket #91 : « Infos du flux » (données annoncées par Media3) ; vide = ligne absente. */
+    streamContent: (@Composable () -> Unit)? = null,
 ) {
     val firstFocus = remember { FocusRequester() }
     RequestFocusOnce(firstFocus, page)
@@ -329,6 +331,7 @@ fun SettingsPanel(
         add(SettingsPage.SUBTITLE_STYLE)
         if (isSeries) add(SettingsPage.EPISODES)
         add(SettingsPage.INFO)
+        if (streamContent != null) add(SettingsPage.STREAM)
         add(SettingsPage.SLEEP)
     }
     val hubAnchor = lastOpened?.takeIf { it in hubRows } ?: hubRows.first()
@@ -379,6 +382,12 @@ fun SettingsPanel(
                     )
                 }
                 OptionRow(stringResource(R.string.player_setting_info), false, { openPage(SettingsPage.INFO) }, hubFocus(SettingsPage.INFO), trailing = "›")
+                if (streamContent != null) {
+                    OptionRow(
+                        stringResource(R.string.player_setting_stream), false, { openPage(SettingsPage.STREAM) },
+                        hubFocus(SettingsPage.STREAM), trailing = "›",
+                    )
+                }
                 OptionRow(
                     stringResource(R.string.player_setting_sleep), false, { openPage(SettingsPage.SLEEP) },
                     hubFocus(SettingsPage.SLEEP), trailing = sleepLabel(sleep),
@@ -437,6 +446,8 @@ fun SettingsPanel(
         SettingsPage.EPISODES -> PanelFrame(stringResource(R.string.player_setting_episodes)) { episodesContent() }
 
         SettingsPage.INFO -> PanelFrame(stringResource(R.string.player_setting_info)) { infoContent() }
+
+        SettingsPage.STREAM -> PanelFrame(stringResource(R.string.player_setting_stream)) { streamContent?.invoke() }
 
         SettingsPage.SLEEP -> PanelFrame(stringResource(R.string.player_setting_sleep)) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
