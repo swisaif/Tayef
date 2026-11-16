@@ -340,6 +340,17 @@ class AppContainer(context: Context) {
     val homeTileArt = fr.swisaif.tayef.domain.catalog.HomeTileArtMemory()
 
     /**
+     * Rappel d'expiration de l'Accueil (ticket #96) : date `exp_date` du compte déjà lu, sinon lue une fois sur le serveur de
+     * l'utilisateur (requête du compte, sans catalogue) ; un échec réseau donne simplement « pas de rappel ».
+     */
+    val expiryReminder = ExpiryReminderSource(
+        expDate = { (repository.userInfo ?: attempt { repository.refreshUserInfo() }.getOrNull())?.expDate },
+        lastShownDay = { settings.expiryReminderDay() },
+        markShown = { settings.setExpiryReminderDay(it) },
+        clock = clock,
+    )
+
+    /**
      * Suppression de la source (après confirmation explicite) : identifiants, catalogue, progression, statuts
      * « regardé », favoris et instantané de session associés (maître 6.4).
      */

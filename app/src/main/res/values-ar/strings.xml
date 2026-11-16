@@ -413,6 +413,17 @@
     <string name="sync_diag_details">الفئات %1$s · انتظار الخادم %2$s · التنزيل %3$s (%4$s) · الكتابة في القاعدة %5$s (%6$d عنصر) · التثبيت %7$s · %8$d تحديث للشاشة</string>
     <string name="sync_diag_rows">الأسطر في القاعدة: جديدة %1$d · أعيدت كتابتها %2$d (الموضع فقط: %3$d) · دون تغيير %4$d · محذوفة %5$d · أعيد حسابها %6$d</string>
     <string name="sync_diag_phases">التفاصيل: القراءة %1$s · الحساب %2$s · الكتابة %3$s · الحذف %4$s · إعادة العد %5$s</string>
+    <string name="expiry_reminder_today">ينتهي اشتراكك اليوم (%1$s).</string>
+    <string name="expiry_reminder_tomorrow">ينتهي اشتراكك غدًا (%1$s).</string>
+    <plurals name="expiry_reminder_days">
+        <item quantity="zero">ينتهي اشتراكك خلال %1$d يوم (%2$s).</item>
+        <item quantity="one">ينتهي اشتراكك خلال يوم واحد (%2$s).</item>
+        <item quantity="two">ينتهي اشتراكك خلال يومين (%2$s).</item>
+        <item quantity="few">ينتهي اشتراكك خلال %1$d أيام (%2$s).</item>
+        <item quantity="many">ينتهي اشتراكك خلال %1$d يومًا (%2$s).</item>
+        <item quantity="other">ينتهي اشتراكك خلال %1$d يوم (%2$s).</item>
+    </plurals>
+    <string name="expiry_reminder_dismiss">إغلاق</string>
     <string name="sync_diag_compact">آخر ضغط لقاعدة البيانات</string>
     <string name="sync_diag_compact_none">لا شيء منذ التشغيل</string>
     <string name="sync_diag_note">قياسات على هذا الجهاز منذ تشغيل Tayef. مدد وأحجام فقط: لا عنوان ولا معرّفات.</string>
