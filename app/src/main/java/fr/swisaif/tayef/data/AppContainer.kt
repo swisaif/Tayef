@@ -337,7 +337,21 @@ class AppContainer(context: Context) {
     var lastSectionName: String? = null
 
     /** Visuels des tuiles de l'Accueil, stables pendant la session (ticket #2). */
+    /** Test de débit des Réglages (ticket #91), sur le serveur de l'utilisateur. */
+    val speedTest = SpeedTest(httpClient, clock)
+
     val homeTileArt = fr.swisaif.tayef.domain.catalog.HomeTileArtMemory()
+
+    /**
+     * Rappel d'expiration de l'Accueil (ticket #96) : date `exp_date` du compte déjà lu, sinon lue une fois sur le serveur de
+     * l'utilisateur (requête du compte, sans catalogue) ; un échec réseau donne simplement « pas de rappel ».
+     */
+    val expiryReminder = ExpiryReminderSource(
+        expDate = { (repository.userInfo ?: attempt { repository.refreshUserInfo() }.getOrNull())?.expDate },
+        lastShownDay = { settings.expiryReminderDay() },
+        markShown = { settings.setExpiryReminderDay(it) },
+        clock = clock,
+    )
 
     /**
      * Suppression de la source (après confirmation explicite) : identifiants, catalogue, progression, statuts

@@ -30,6 +30,10 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import org.junit.After
+import fr.swisaif.tayef.data.ExpiryReminderSource
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -241,5 +245,29 @@ class HomeViewModelTest {
         assertEquals("mkv", film.extension)
         assertNull(film.episodeLabel)
     }
-}
 
+    @Test
+    fun `the expiry reminder is exposed once loaded and cleared when dismissed`() = runBlocking<Unit> {
+        val expiresAt = clock.now + 2 * 24 * 3_600_000L
+        val reminder = ExpiryReminderSource(
+            expDate = { (expiresAt / 1000).toString() },
+            lastShownDay = { null },
+            markShown = {},
+            clock = clock,
+        )
+        val vm = viewModels.track(
+            HomeViewModel(repository(), MutableStateFlow(emptyList<FavoriteItem>()), progress, MutableStateFlow(WatchedPolicy()), hidden, expiryReminder = reminder),
+        )
+
+        val notice = withTimeout(5_000) { vm.expiryNotice.filterNotNull().first() }
+        assertEquals(expiresAt, notice.expiresAtMs)
+
+        vm.dismissExpiryNotice()
+        assertNull(vm.expiryNotice.value)
+    }
+
+    @Test
+    fun `without a reminder source there is never a notice`() {
+        assertNull(viewModel(repository()).expiryNotice.value)
+    }
+}

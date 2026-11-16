@@ -635,6 +635,13 @@ class XtreamRepository(
         }
     }
 
+    /**
+     * Adresse du film le plus récent du catalogue local (catégories masquées et verrouillées exclues), pour le test de
+     * débit (ticket #91) ; `null` sans film. L'adresse n'est jamais affichée ni journalisée.
+     */
+    suspend fun speedTestUrl(): String? =
+        catalogPage(ContentType.MOVIE, null, ItemOrder.RECENT, limit = 1).firstOrNull()?.let { movieItem(it.id, it.title, it.extension, it.image).url }
+
     fun movieItem(id: String, title: String, extension: String?, image: String?, info: PlayInfo? = null): PlayItem {
         val c = creds()
         val url = "${c.server}/movie/${Uri.encode(c.username)}/${Uri.encode(c.password)}/$id.${ext(extension)}"
