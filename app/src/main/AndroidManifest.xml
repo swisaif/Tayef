@@ -26,6 +26,12 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" android:host="www.youtube.com" />
         </intent>
+        <!-- Ticket #94 : sélecteur de fichiers de l'appareil (sous-titres SRT ou VTT choisis par l'utilisateur). -->
+        <intent>
+            <action android:name="android.intent.action.GET_CONTENT" />
+            <category android:name="android.intent.category.OPENABLE" />
+            <data android:mimeType="*/*" />
+        </intent>
         <!-- Ticket #95 : service de reconnaissance vocale du système (bouton micro de la Recherche). -->
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
