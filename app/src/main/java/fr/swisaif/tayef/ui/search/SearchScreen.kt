@@ -5,6 +5,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
+import fr.swisaif.tayef.ui.design.DesignButton
+import fr.swisaif.tayef.domain.search.VoiceQuery
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.speech.RecognizerIntent
+import android.app.Activity
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
@@ -113,6 +122,9 @@ import kotlinx.coroutines.withContext
 
 /** Étiquette de test du champ de saisie. */
 const val SEARCH_FIELD_TAG = "search_field"
+
+/** Bouton micro de la recherche vocale (ticket #95). */
+const val VOICE_SEARCH_TAG = "search_voice"
 
 /** Délai avant de lancer une recherche locale après la dernière frappe : peu de lectures, résultats vite à jour. */
 const val SEARCH_DEBOUNCE_MS = 250L
@@ -297,6 +309,19 @@ fun SearchScreen(
     val policy by container.watchedPolicy.collectAsStateWithLifecycle()
     val favoriteKeys by container.favoriteKeys.collectAsStateWithLifecycle()
 
+    // Ticket #95 : micro proposé seulement si l'appareil a un service de reconnaissance vocale ; le texte reconnu est
+    // traité comme une saisie validée (même recherche locale), rien d'autre n'est conservé.
+    val context = LocalContext.current
+    val voiceAvailable = remember { VoiceSearch.isAvailable(context) }
+    val locale = LocalConfiguration.current.locales[0]
+    val voicePrompt = stringResource(R.string.search_voice_prompt)
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val text = VoiceQuery.best(result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)) ?: return@rememberLauncherForActivityResult
+        vm.onQueryChange(text)
+        vm.commitQuery()
+    }
+
     // Le contexte publié doit être celui de la recherche (la saisie elle-même n'est jamais enregistrée).
     LaunchedEffect(Unit) {
         container.sessionState.update { it.copy(section = "SEARCH", path = emptyList(), scroll = emptyList(), focusKey = null, selected = null) }
@@ -324,6 +349,11 @@ fun SearchScreen(
         onRecentSelected = vm::selectRecent,
         onRecentDeleted = vm::deleteRecent,
         onRecentsCleared = vm::clearRecents,
+        voiceSearch = if (voiceAvailable) {
+            { runCatching { voiceLauncher.launch(VoiceSearch.intent(locale, voicePrompt)) } }
+        } else {
+            null
+        },
     )
 }
 
@@ -365,6 +395,8 @@ fun SearchContent(
     onRecentSelected: (String) -> Unit = {},
     onRecentDeleted: (String) -> Unit = {},
     onRecentsCleared: () -> Unit = {},
+    /** Ticket #95 : lance la recherche vocale ; `null` = pas de service vocal, pas de bouton micro. */
+    voiceSearch: (() -> Unit)? = null,
 ) {
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -435,6 +467,7 @@ fun SearchContent(
     ) {
         SectionTitle(stringResource(R.string.nav_search))
         // Aucune session de saisie système : le clavier intégré remplace le clavier Android (ligne des chiffres toujours visible).
+        Row(verticalAlignment = Alignment.CenterVertically) {
         InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }) {
             TvTextField(
                 value = query,
@@ -460,6 +493,17 @@ fun SearchContent(
                     }
                     .testTag(SEARCH_FIELD_TAG),
             )
+        }
+        if (voiceSearch != null) {
+            Spacer(Modifier.width(16.dp))
+            DesignButton(
+                label = stringResource(R.string.search_voice),
+                primary = false,
+                onClick = voiceSearch,
+                icon = R.drawable.ic_tayef_mic,
+                modifier = Modifier.height(64.dp).testTag(VOICE_SEARCH_TAG),
+            )
+        }
         }
         // Périmètre clairement affiché : le groupe d'où l'on vient, ou tout le catalogue (Recherche locale, sans réseau).
         if (scopeLabel != null && onWholeCatalogChange != null) {
