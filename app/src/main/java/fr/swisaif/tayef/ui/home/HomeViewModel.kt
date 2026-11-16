@@ -3,6 +3,7 @@ package fr.swisaif.tayef.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fr.swisaif.tayef.data.CatalogItem
+import fr.swisaif.tayef.data.ExpiryReminderSource
 import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.data.FavoriteItem
 import fr.swisaif.tayef.data.HomeTileArtLoader
@@ -16,14 +17,17 @@ import fr.swisaif.tayef.domain.history.WatchHistory
 import fr.swisaif.tayef.domain.progress.ProgressKey
 import fr.swisaif.tayef.domain.progress.ProgressRecord
 import fr.swisaif.tayef.domain.progress.WatchedPolicy
+import fr.swisaif.tayef.domain.session.ExpiryNotice
 import fr.swisaif.tayef.ui.common.WatchIndicator
 import fr.swisaif.tayef.ui.common.indicatorFor
 import java.util.concurrent.ConcurrentHashMap
 import fr.swisaif.tayef.domain.watchnext.ResumeOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
@@ -33,6 +37,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformWhile
+import kotlinx.coroutines.launch
 
 /**
  * Épisode d'une carte de série : à reprendre (déjà commencé) ou suivant ([isNext], jamais commencé). Seule la
@@ -81,7 +86,26 @@ class HomeViewModel(
     watchedPolicy: StateFlow<WatchedPolicy>,
     hidden: StateFlow<Map<HistoryKey, Long>>,
     private val tileArtMemory: HomeTileArtMemory = HomeTileArtMemory(),
+    expiryReminder: ExpiryReminderSource? = null,
 ) : ViewModel() {
+
+    private val _expiryNotice = MutableStateFlow<ExpiryNotice?>(null)
+
+    /**
+     * Rappel discret d'expiration de l'abonnement (ticket #96), au plus un par jour : visible sur l'Accueil jusqu'à ce que
+     * l'utilisateur le ferme. Jamais de réseau sur le fil principal ; un échec donne simplement « pas de rappel ».
+     */
+    val expiryNotice: StateFlow<ExpiryNotice?> = _expiryNotice.asStateFlow()
+
+    init {
+        if (expiryReminder != null) {
+            viewModelScope.launch(Dispatchers.IO) { _expiryNotice.value = attempt { expiryReminder.take() }.getOrNull() }
+        }
+    }
+
+    fun dismissExpiryNotice() {
+        _expiryNotice.value = null
+    }
 
     /** Métadonnées déjà résolues depuis l'index local : évite de relire l'index et tout clignotement à chaque mise à jour. */
     private val resolved = ConcurrentHashMap<String, CardMeta>()

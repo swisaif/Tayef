@@ -115,12 +115,13 @@ fun HomeScreen(
     val vm: HomeViewModel = viewModel(key = "home") {
         HomeViewModel(
             container.repository, container.favoriteItems, container.progressByKey, container.watchedPolicy, container.hiddenHistory,
-            container.homeTileArt,
+            container.homeTileArt, container.expiryReminder,
         )
     }
     val continueCards by vm.continueCards.collectAsStateWithLifecycle()
     val favoriteCards by vm.favoriteCards.collectAsStateWithLifecycle()
     val tileArt by vm.tileArt.collectAsStateWithLifecycle()
+    val expiryNotice by vm.expiryNotice.collectAsStateWithLifecycle()
     val favoriteKeys by container.favoriteKeys.collectAsStateWithLifecycle()
     val sync by container.sync.state.collectAsStateWithLifecycle()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -212,6 +213,19 @@ fun HomeScreen(
                             modifier = Modifier.focusRequester(tileFocus[index]),
                         )
                     }
+                }
+            }
+            // Ticket #96 : sous les tuiles, pour ne jamais décaler la tuile qui a le focus quand le rappel arrive.
+            expiryNotice?.let { notice ->
+                item(key = "expiry") {
+                    ExpiryBanner(
+                        notice = notice,
+                        onDismiss = {
+                            vm.dismissExpiryNotice()
+                            runCatching { tileFocus[initial].requestFocus() }
+                        },
+                        modifier = Modifier.padding(start = Design.SafeH, end = Design.SafeH, top = 8.dp),
+                    )
                 }
             }
             if (continueCards.isNotEmpty()) {
