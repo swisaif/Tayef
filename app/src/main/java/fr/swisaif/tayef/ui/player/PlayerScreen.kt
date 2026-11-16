@@ -1,7 +1,10 @@
 package fr.swisaif.tayef.ui.player
 
+import android.net.Uri
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
@@ -50,6 +53,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -60,6 +64,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import fr.swisaif.tayef.R
+import fr.swisaif.tayef.data.ExternalSubtitle
 import fr.swisaif.tayef.data.PlayItem
 import fr.swisaif.tayef.domain.catalog.GroupSpec
 import fr.swisaif.tayef.domain.catalog.GroupId
@@ -88,8 +93,10 @@ import fr.swisaif.tayef.domain.player.PlaybackBuffer
 import fr.swisaif.tayef.domain.progress.PlaybackPoint
 import fr.swisaif.tayef.domain.progress.ProgressType
 import fr.swisaif.tayef.domain.progress.ResumePolicy
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Carte « Épisode suivant » : [secondsLeft] `null` quand la lecture automatique est désactivée. */
 private data class NextCardState(val secondsLeft: Int?)
@@ -102,6 +109,9 @@ private class PlayerRuntime {
     var autoSubtitleId: String? = null
     var userChoseAudio = false
     var autoAudioId: String? = null
+
+    /** Ticket #94 : sous-titres ajoutés chargés avec le contenu, à sélectionner dès que leur piste est annoncée. */
+    var pendingExternal = false
 
     /** Qualité : le choix fait pendant cette lecture prime sur la préférence, le temps que le DataStore l'enregistre. */
     var qualityTouched = false
@@ -193,7 +203,8 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
             .build()
         ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
             .setLoadControl(loadControl)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            // DefaultDataSource : réseau par [http], et fichiers locaux pour les sous-titres ajoutés (ticket #94).
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
                 true,
@@ -219,6 +230,10 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
     var playing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<PlayerErrorKind?>(null) }
     var usingFallback by remember { mutableStateOf(false) }
+    // Ticket #94 : sous-titres ajoutés au contenu en cours (copiés dans Tayef), et de quoi en choisir un.
+    var externalSubtitle by remember { mutableStateOf<ExternalSubtitle?>(null) }
+    val externalLabel = stringResource(R.string.player_subtitle_file_label)
+    val subtitlePickerAvailable = remember { SubtitlePicker.isAvailable(context) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var toast by remember { mutableStateOf<String?>(null) }
@@ -368,11 +383,49 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
         exoPlayer.play()
     }
 
+    /**
+     * Ticket #94 : recharge le contenu en cours à la même position avec [subtitle] (ou sans) ; la piste ajoutée est
+     * sélectionnée dès qu'elle est annoncée, et sans elle le choix automatique des sous-titres reprend.
+     */
+    fun reloadWithSubtitle(subtitle: ExternalSubtitle?) {
+        val position = exoPlayer.currentPosition
+        val play = exoPlayer.playWhenReady
+        externalSubtitle = subtitle
+        rt.pendingExternal = subtitle != null
+        rt.userChoseSubtitle = false
+        rt.autoSubtitleId = null
+        exoPlayer.setMediaItem(mediaItemFor(current.url, subtitle, externalLabel), position)
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = play
+    }
+
+    val subtitleFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val target = current.progress
+        if (uri == null || target == null) return@rememberLauncherForActivityResult
+        appScope.launch {
+            val imported = withContext(Dispatchers.IO) { SubtitlePicker.import(context, uri, target, container.externalSubtitles) }
+            if (imported == null) {
+                showToast(context.getString(R.string.player_subtitle_file_invalid))
+            } else {
+                reloadWithSubtitle(imported)
+                showToast(context.getString(R.string.player_subtitle_file_added))
+            }
+        }
+    }
+
+    fun removeSubtitleFile() {
+        val target = current.progress ?: return
+        appScope.launch {
+            withContext(Dispatchers.IO) { container.externalSubtitles.remove(target) }
+            reloadWithSubtitle(null)
+        }
+    }
+
     fun tryOtherFormat() {
         val fallback = current.fallbackUrl ?: return
         usingFallback = !usingFallback
         error = null
-        exoPlayer.setMediaItem(mediaItemFor(if (usingFallback) fallback else current.url))
+        exoPlayer.setMediaItem(mediaItemFor(if (usingFallback) fallback else current.url, externalSubtitle, externalLabel))
         exoPlayer.prepare()
         exoPlayer.play()
     }
@@ -461,10 +514,14 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
         rt.firstItemLoaded = true
         firstLoadDone = true
         if (isLive && exoPlayer.currentMediaItem != null) delay(350)
+        // Ticket #94 : sous-titres ajoutés à ce film ou cet épisode lors d'une lecture précédente.
+        val subtitle = if (isLive) null else item.progress?.let { target -> withContext(Dispatchers.IO) { container.externalSubtitles.find(target) } }
+        externalSubtitle = subtitle
+        rt.pendingExternal = subtitle != null
         if (isLive) {
             exoPlayer.setMediaItem(mediaItemFor(item.url))
         } else {
-            exoPlayer.setMediaItem(mediaItemFor(item.url), startMs)
+            exoPlayer.setMediaItem(mediaItemFor(item.url, subtitle, externalLabel), startMs)
         }
         exoPlayer.prepare()
         if (keepPaused) showBar() else exoPlayer.play()
@@ -604,6 +661,15 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
                 audioEntries = audio
                 subtitleEntries = text
                 val p = currentPrefs
+
+                // Ticket #94 : les sous-titres ajoutés par l'utilisateur passent avant le choix automatique.
+                if (rt.pendingExternal) {
+                    text.externalSubtitle(externalLabel)?.let { external ->
+                        rt.pendingExternal = false
+                        rt.userChoseSubtitle = true
+                        if (!external.option.isSelected) exoPlayer.selectTrack(external)
+                    }
+                }
 
                 // Sous-titres : la piste arabe réellement annoncée est activée, sauf choix mémorisé ou manuel.
                 if (!rt.userChoseSubtitle) {
@@ -956,6 +1022,12 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
                 onSelectSubtitle = ::selectSubtitle,
                 onDisableSubtitles = ::disableSubtitles,
                 onOpenSettings = { panel = PlayerPanel.Settings(SettingsPage.HUB) },
+                onAddSubtitleFile = if (!isLive && subtitlePickerAvailable && current.progress != null) {
+                    { runCatching { subtitleFileLauncher.launch(SubtitlePicker.MIME_ANY) } }
+                } else {
+                    null
+                },
+                onRemoveSubtitleFile = if (externalSubtitle != null) ::removeSubtitleFile else null,
             )
             is PlayerPanel.Settings -> SettingsPanel(
                 page = open.page,
@@ -1030,9 +1102,32 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
     }
 }
 
+/** Identifiant de la piste des sous-titres ajoutés par l'utilisateur (ticket #94). */
+private const val EXTERNAL_SUBTITLE_ID = "tayef-external-subtitle"
+
 @OptIn(UnstableApi::class)
-private fun mediaItemFor(url: String): MediaItem =
+private fun mediaItemFor(url: String, subtitle: ExternalSubtitle? = null, subtitleLabel: String? = null): MediaItem =
     MediaItem.Builder()
         .setUri(url)
         .apply { if (url.endsWith(".m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8) }
+        .apply {
+            if (subtitle != null) {
+                setSubtitleConfigurations(
+                    listOf(
+                        MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(subtitle.file))
+                            .setMimeType(subtitle.format.mimeType)
+                            .setId(EXTERNAL_SUBTITLE_ID)
+                            .setLabel(subtitleLabel)
+                            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                            .build(),
+                    ),
+                )
+            }
+        }
         .build()
+
+/** Piste des sous-titres ajoutés parmi les pistes annoncées, ou `null`. */
+private fun List<TrackEntry>.externalSubtitle(label: String): TrackEntry? = firstOrNull { entry ->
+    val format = entry.group.getTrackFormat(entry.trackIndex)
+    format.id == EXTERNAL_SUBTITLE_ID || (format.id?.endsWith(EXTERNAL_SUBTITLE_ID) == true) || format.label == label
+}

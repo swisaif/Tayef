@@ -194,6 +194,10 @@ fun AudioSubtitlesPanel(
     onSelectSubtitle: (TrackEntry) -> Unit,
     onDisableSubtitles: () -> Unit,
     onOpenSettings: () -> Unit,
+    /** Ticket #94 : choisir un fichier SRT ou VTT ; `null` = pas de sélecteur de fichiers ou contenu sans identité. */
+    onAddSubtitleFile: (() -> Unit)? = null,
+    /** Ticket #94 : retirer le fichier ajouté à ce contenu ; `null` = aucun fichier ajouté. */
+    onRemoveSubtitleFile: (() -> Unit)? = null,
 ) {
     val firstFocus = remember { FocusRequester() }
     RequestFocusOnce(firstFocus)
@@ -245,6 +249,16 @@ fun AudioSubtitlesPanel(
                                 color = AppColors.TextMuted,
                                 modifier = Modifier.padding(top = 8.dp),
                             )
+                        }
+                    }
+                    if (onAddSubtitleFile != null) {
+                        item(key = "add_file") {
+                            OptionRow(stringResource(R.string.player_subtitle_file_add), false, onAddSubtitleFile, trailing = "›")
+                        }
+                    }
+                    if (onRemoveSubtitleFile != null) {
+                        item(key = "remove_file") {
+                            OptionRow(stringResource(R.string.player_subtitle_file_remove), false, onRemoveSubtitleFile)
                         }
                     }
                 }
