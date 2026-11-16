@@ -337,6 +337,9 @@ class AppContainer(context: Context) {
     var lastSectionName: String? = null
 
     /** Visuels des tuiles de l'Accueil, stables pendant la session (ticket #2). */
+    /** Test de débit des Réglages (ticket #91), sur le serveur de l'utilisateur. */
+    val speedTest = SpeedTest(httpClient, clock)
+
     val homeTileArt = fr.swisaif.tayef.domain.catalog.HomeTileArtMemory()
 
     /**
