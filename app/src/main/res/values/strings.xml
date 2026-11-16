@@ -446,6 +446,13 @@
     <string name="speed_test_failed">Le test n’a pas pu aboutir (réseau ou serveur).</string>
     <string name="speed_test_stopped">Test arrêté.</string>
     <string name="speed_test_too_short">Transfert trop court pour mesurer un débit.</string>
+    <string name="expiry_reminder_today">Votre abonnement se termine aujourd’hui (%1$s).</string>
+    <string name="expiry_reminder_tomorrow">Votre abonnement se termine demain (%1$s).</string>
+    <plurals name="expiry_reminder_days">
+        <item quantity="one">Votre abonnement se termine dans %1$d jour (%2$s).</item>
+        <item quantity="other">Votre abonnement se termine dans %1$d jours (%2$s).</item>
+    </plurals>
+    <string name="expiry_reminder_dismiss">Fermer</string>
     <string name="sync_diag_compact">Dernier compactage de la base</string>
     <string name="sync_diag_compact_none">Aucun depuis le démarrage</string>
     <string name="sync_diag_note">Mesures sur cet appareil depuis le démarrage de Tayef. Seulement des durées et des tailles : aucune adresse ni identifiant.</string>

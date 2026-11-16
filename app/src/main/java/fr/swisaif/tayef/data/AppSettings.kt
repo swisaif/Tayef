@@ -13,6 +13,7 @@ import fr.swisaif.tayef.domain.player.SubtitleStyle
 import fr.swisaif.tayef.domain.progress.WatchedPolicy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /**
@@ -41,6 +42,7 @@ class AppSettings(private val store: DataStore<Preferences>) {
         val startupSound = booleanPreferencesKey("startup_sound_enabled")
         val navigationSound = booleanPreferencesKey("navigation_sound_enabled")
         val otherLanguagesShown = booleanPreferencesKey("catalog_other_languages_shown")
+        val expiryReminderDay = longPreferencesKey("expiry_reminder_day")
         fun sourceOrder(type: ContentType) = booleanPreferencesKey("browse_source_order_${type.name.lowercase()}")
     }
 
@@ -108,6 +110,13 @@ class AppSettings(private val store: DataStore<Preferences>) {
     }
 
     /** Sections (films, séries) affichées dans l'ordre de la source plutôt que par ajouts récents (ticket #93). */
+    /** Jour local du dernier rappel d'expiration montré (ticket #96), ou `null`. */
+    suspend fun expiryReminderDay(): Long? = store.data.first()[Keys.expiryReminderDay]
+
+    suspend fun setExpiryReminderDay(day: Long) {
+        store.edit { it[Keys.expiryReminderDay] = day }
+    }
+
     val sourceOrderTypes: Flow<Set<ContentType>> = store.data
         .map { prefs -> ContentType.entries.filterTo(LinkedHashSet()) { prefs[Keys.sourceOrder(it)] == true } }
         .distinctUntilChanged()
