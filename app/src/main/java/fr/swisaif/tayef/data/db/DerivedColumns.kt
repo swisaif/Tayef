@@ -14,7 +14,8 @@ import fr.swisaif.tayef.domain.catalog.TitleVersions
  *
  * [RULES_VERSION] est enregistrée avec l'état de chaque section validée ; une version différente fait tout recalculer à la
  * synchronisation suivante. **À augmenter à chaque changement de l'une de ces règles** : `DerivedColumnsTest` échoue tant
- * que l'empreinte attendue n'est pas mise à jour avec elle.
+ * que l'empreinte attendue n'est pas mise à jour avec elle. Une **nouvelle** colonne calculée n'est pas vue par ce test :
+ * augmenter aussi la version (ou la remplir dans sa migration), sinon les lignes inchangées la garderaient vide.
  */
 object DerivedColumns {
 
