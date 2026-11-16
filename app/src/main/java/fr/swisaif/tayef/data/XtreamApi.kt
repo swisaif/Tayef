@@ -18,7 +18,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromStream
-import kotlinx.serialization.json.decodeToSequence
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -54,13 +53,14 @@ class XtreamApi(private val client: OkHttpClient, private val json: Json) {
     /**
      * Grosses listes en flux, par lots : les éléments sont décodés un par un et rendus par groupes de [batchSize] (le premier
      * de [firstBatchSize] seulement, pour qu'un catalogue vide affiche vite ses premiers contenus). Le décodage garde au plus
-     * [STREAM_AHEAD_BATCHES] lots d'avance sur l'écriture (catalogues de dizaines de Mo sur un boîtier de 2 Go). Les éléments
-     * mal formés sont ignorés. Annuler la collecte annule l'appel réseau.
+     * [STREAM_AHEAD_BATCHES] lots d'avance sur l'écriture (catalogues de dizaines de Mo sur un boîtier de 2 Go). Seuls les
+     * champs [fields] sont lus, sans arbre JSON ([JsonListReader], ticket #136) ; les éléments mal formés sont ignorés.
+     * Annuler la collecte annule l'appel réseau.
      */
     fun <T : Any> streamList(
         creds: Credentials,
         action: String,
-        serializer: KSerializer<T>,
+        fields: ListFields<T>,
         batchSize: Int = STREAM_BATCH,
         firstBatchSize: Int = minOf(batchSize, STREAM_FIRST_BATCH),
         /** Ticket #123 : attente du serveur, octets lus, durée de lecture ; `null` = aucune mesure. */
@@ -76,21 +76,12 @@ class XtreamApi(private val client: OkHttpClient, private val json: Json) {
                 if (!response.isSuccessful) throw HttpStatusException(response.code)
                 val body = response.body ?: throw IOException("Réponse vide du serveur.")
                 val input = if (stats == null) body.byteStream() else CountingInput(body.byteStream(), stats)
-                val items = try {
-                    json.decodeToSequence(input, Lenient(serializer))
-                } catch (e: SerializationException) {
-                    throw IOException("Réponse inattendue du serveur.", e)
-                }
+                val reader = JsonListReader(input, fields.names)
                 val batch = ArrayList<T>(firstBatchSize)
                 var limit = firstBatchSize
-                val iterator = items.iterator()
                 while (true) {
-                    val next = try {
-                        if (iterator.hasNext()) iterator.next() else break
-                    } catch (e: SerializationException) {
-                        throw IOException("Réponse inattendue du serveur.", e)
-                    }
-                    if (next != null) batch += next
+                    val values = reader.next() ?: break
+                    batch += fields.build(values)
                     if (batch.size >= limit) {
                         emit(batch.toList())
                         batch.clear()
