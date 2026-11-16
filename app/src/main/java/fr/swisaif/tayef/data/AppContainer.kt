@@ -43,6 +43,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -337,6 +338,9 @@ class AppContainer(context: Context) {
     var lastSectionName: String? = null
 
     /** Visuels des tuiles de l'Accueil, stables pendant la session (ticket #2). */
+    /** Sous-titres ajoutés par l'utilisateur, copiés dans le dossier privé de Tayef (ticket #94). */
+    val externalSubtitles = ExternalSubtitles(java.io.File(appContext.filesDir, "subtitles"))
+
     /** Test de débit des Réglages (ticket #91), sur le serveur de l'utilisateur. */
     val speedTest = SpeedTest(httpClient, clock)
 
@@ -370,6 +374,7 @@ class AppContainer(context: Context) {
         hiddenCategories.clearAll()
         parental.lockedCategories.clearAll()
         searchHistory.clearAll()
+        withContext(Dispatchers.IO) { externalSubtitles.clear() }
         // Plus aucune carte à l'accueil système, plus aucune correspondance : un lien déjà publié se résout en « indisponible ».
         attempt { watchNext.clearAll() }
         session.clearAll()

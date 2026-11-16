@@ -470,6 +470,13 @@
     <string name="replay_none">لا يعرض دليل هذه القناة أي برنامج لإعادة المشاهدة.</string>
     <string name="replay_no_archive">هذه القناة لا تعلن عن إعادة المشاهدة.</string>
     <string name="replay_failed">تعذّرت قراءة دليل القناة.</string>
+    <string name="player_subtitle_file_add">إضافة ملف ترجمة…</string>
+    <string name="player_subtitle_file_remove">إزالة الملف المضاف</string>
+    <string name="player_subtitle_file_label">ملف مضاف</string>
+    <string name="player_subtitle_file_added">تمت إضافة الترجمة.</string>
+    <string name="player_subtitle_file_invalid">ملف غير معروف: SRT أو VTT فقط.</string>
+    <string name="search_voice">إملاء</string>
+    <string name="search_voice_prompt">قل ما تبحث عنه</string>
     <string name="sync_diag_compact">آخر ضغط لقاعدة البيانات</string>
     <string name="sync_diag_compact_none">لا شيء منذ التشغيل</string>
     <string name="sync_diag_note">قياسات على هذا الجهاز منذ تشغيل Tayef. مدد وأحجام فقط: لا عنوان ولا معرّفات.</string>
