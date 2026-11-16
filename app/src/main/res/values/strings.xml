@@ -460,6 +460,8 @@
     <string name="player_subtitle_file_label">Fichier ajouté</string>
     <string name="player_subtitle_file_added">Sous-titres ajoutés.</string>
     <string name="player_subtitle_file_invalid">Fichier non reconnu : SRT ou VTT seulement.</string>
+    <string name="search_voice">Dicter</string>
+    <string name="search_voice_prompt">Dites ce que vous cherchez</string>
     <string name="sync_diag_compact">Dernier compactage de la base</string>
     <string name="sync_diag_compact_none">Aucun depuis le démarrage</string>
     <string name="sync_diag_note">Mesures sur cet appareil depuis le démarrage de Tayef. Seulement des durées et des tailles : aucune adresse ni identifiant.</string>
