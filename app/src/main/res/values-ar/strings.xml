@@ -461,6 +461,15 @@
         <item quantity="other">ينتهي اشتراكك خلال %1$d يوم (%2$s).</item>
     </plurals>
     <string name="expiry_reminder_dismiss">إغلاق</string>
+    <string name="menu_replay">إعادة المشاهدة</string>
+    <string name="replay_title">إعادة المشاهدة · %1$s</string>
+    <string name="replay_note">برامج سابقة يعلنها خادمك ضمن مدة أرشيف القناة.</string>
+    <string name="replay_today">اليوم</string>
+    <string name="replay_yesterday">أمس</string>
+    <string name="replay_loading">جارٍ تحميل الدليل…</string>
+    <string name="replay_none">لا يعرض دليل هذه القناة أي برنامج لإعادة المشاهدة.</string>
+    <string name="replay_no_archive">هذه القناة لا تعلن عن إعادة المشاهدة.</string>
+    <string name="replay_failed">تعذّرت قراءة دليل القناة.</string>
     <string name="sync_diag_compact">آخر ضغط لقاعدة البيانات</string>
     <string name="sync_diag_compact_none">لا شيء منذ التشغيل</string>
     <string name="sync_diag_note">قياسات على هذا الجهاز منذ تشغيل Tayef. مدد وأحجام فقط: لا عنوان ولا معرّفات.</string>

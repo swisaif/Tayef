@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,8 +28,8 @@ import fr.swisaif.tayef.data.CatalogItem
 import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.data.PlayItem
 import fr.swisaif.tayef.data.attempt
-import fr.swisaif.tayef.domain.session.CatalogView
 import fr.swisaif.tayef.domain.catalog.GroupId
+import fr.swisaif.tayef.domain.session.CatalogView
 import fr.swisaif.tayef.domain.session.ExitDialogController
 import fr.swisaif.tayef.domain.session.SelectedContent
 import fr.swisaif.tayef.domain.session.SessionRestorer
@@ -36,22 +37,25 @@ import fr.swisaif.tayef.domain.session.SessionSnapshot
 import fr.swisaif.tayef.domain.watchnext.ResumeOutcome
 import fr.swisaif.tayef.ui.account.AccountScreen
 import fr.swisaif.tayef.ui.browse.BrowseScreen
+import fr.swisaif.tayef.ui.browse.BrowseViewModel
 import fr.swisaif.tayef.ui.browse.ResultsScreen
 import fr.swisaif.tayef.ui.catalog.CatalogViewModel
 import fr.swisaif.tayef.ui.common.ConfirmDialog
+import fr.swisaif.tayef.ui.common.LocalReplayActions
+import fr.swisaif.tayef.ui.common.ReplayActions
 import fr.swisaif.tayef.ui.design.LegacyScreenFrame
 import fr.swisaif.tayef.ui.design.NoAction
 import fr.swisaif.tayef.ui.detail.MovieDetailScreen
 import fr.swisaif.tayef.ui.detail.SeriesDetailScreen
 import fr.swisaif.tayef.ui.home.HomeScreen
-import fr.swisaif.tayef.ui.browse.BrowseViewModel
 import fr.swisaif.tayef.ui.login.LoginScreen
 import fr.swisaif.tayef.ui.player.PlayerScreen
+import fr.swisaif.tayef.ui.replay.ReplayScreen
 import fr.swisaif.tayef.ui.search.SearchScreen
-import kotlinx.serialization.Serializable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 
 @Serializable
 data object LoginRoute
@@ -85,6 +89,10 @@ data class SeriesRoute(val id: String, val title: String, val image: String? = n
 
 @Serializable
 data object PlayerRoute
+
+/** Rattrapage d'une chaîne qui l'annonce (ticket #87) : jours, puis programmes à revoir. */
+@Serializable
+data class ReplayRoute(val channelId: String, val channelName: String)
 
 /** Lance la lecture ; [startPositionMs] vaut 0 sauf pour « Reprendre à … ». */
 typealias PlayAction = (items: List<PlayItem>, index: Int, live: Boolean, startPositionMs: Long) -> Unit
@@ -339,102 +347,115 @@ fun AppNavHost(container: AppContainer, startDestination: Any, resetToken: Int, 
         }
     }
 
-    NavHost(
-        navController = nav,
-        startDestination = startDestination,
-        // Transitions courtes (maître 3.13) : la fenêtre du lecteur ne reste pas plus de 150 ms après Retour.
-        enterTransition = { fadeIn(tween(TRANSITION_MS)) },
-        exitTransition = { fadeOut(tween(TRANSITION_MS)) },
-        popEnterTransition = { fadeIn(tween(TRANSITION_MS)) },
-        popExitTransition = { fadeOut(tween(TRANSITION_MS)) },
-    ) {
-        composable<LoginRoute> {
-            // Source existante (« Modifier la source ») : Retour revient à l'Accueil ; sinon fenêtre « Quitter Tayef ? ».
-            BackHandler {
-                if (container.repository.sourceId != null) {
-                    nav.navigate(HomeRoute) { popUpTo(nav.graph.id) { inclusive = true } }
-                } else {
-                    requestExit()
+    // Ticket #87 : « Revoir » dans le menu d'une chaîne qui annonce un rattrapage (durée lue dans l'index local).
+    val replayActions = remember {
+        ReplayActions(
+            daysOf = { channel -> container.repository.replayDays(channel.id) },
+            open = { channel -> if (canNavigate()) nav.navigate(ReplayRoute(channel.id, channel.title)) { launchSingleTop = true } },
+        )
+    }
+    CompositionLocalProvider(LocalReplayActions provides replayActions) {
+        NavHost(
+            navController = nav,
+            startDestination = startDestination,
+            // Transitions courtes (maître 3.13) : la fenêtre du lecteur ne reste pas plus de 150 ms après Retour.
+            enterTransition = { fadeIn(tween(TRANSITION_MS)) },
+            exitTransition = { fadeOut(tween(TRANSITION_MS)) },
+            popEnterTransition = { fadeIn(tween(TRANSITION_MS)) },
+            popExitTransition = { fadeOut(tween(TRANSITION_MS)) },
+        ) {
+            composable<LoginRoute> {
+                // Source existante (« Modifier la source ») : Retour revient à l'Accueil ; sinon fenêtre « Quitter Tayef ? ».
+                BackHandler {
+                    if (container.repository.sourceId != null) {
+                        nav.navigate(HomeRoute) { popUpTo(nav.graph.id) { inclusive = true } }
+                    } else {
+                        requestExit()
+                    }
+                }
+                LoginScreen(
+                    container = container,
+                    onLoggedIn = {
+                        container.sessionState.setSourceId(container.repository.sourceId)
+                        nav.navigate(HomeRoute) { popUpTo(nav.graph.id) { inclusive = true } }
+                    },
+                )
+            }
+            composable<HomeRoute> {
+                // Racine : Retour ne quitte jamais l'application directement.
+                BackHandler { requestExit() }
+                HomeScreen(
+                    container = container,
+                    onOpenSection = { type -> nav.navigate(BrowseRoute(type)) },
+                    onSearch = goSearch,
+                    onSettings = goSettings,
+                    onOpen = open,
+                    onPlay = play,
+                    onResume = resumeFromHistory,
+                    onEditSource = backToLogin,
+                )
+            }
+            composable<BrowseRoute> { entry ->
+                val route = entry.toRoute<BrowseRoute>()
+                BrowseScreen(
+                    container = container,
+                    type = route.type,
+                    groupKey = route.group,
+                    onOpen = open,
+                    onPlay = play,
+                    onSearch = goScopedSearch,
+                    onSettings = goSettings,
+                    onOpenResume = { type -> nav.navigate(ResultsRoute(type, CatalogViewModel.RESUME_ID)) { launchSingleTop = true } },
+                )
+            }
+            composable<ResultsRoute> { entry ->
+                val route = entry.toRoute<ResultsRoute>()
+                ResultsScreen(
+                    container = container,
+                    type = route.type,
+                    categoryId = route.categoryId,
+                    onOpen = open,
+                    onSearch = goSearch,
+                    onSettings = goSettings,
+                )
+            }
+            composable<SearchRoute> { entry ->
+                val route = entry.toRoute<SearchRoute>()
+                LegacyScreenFrame(onSearch = NoAction, onSettings = goSettings) {
+                    SearchScreen(container = container, scopeType = route.type, scopeGroup = GroupId.fromKey(route.group), onOpen = open, onPlay = play)
                 }
             }
-            LoginScreen(
-                container = container,
-                onLoggedIn = {
-                    container.sessionState.setSourceId(container.repository.sourceId)
-                    nav.navigate(HomeRoute) { popUpTo(nav.graph.id) { inclusive = true } }
-                },
-            )
-        }
-        composable<HomeRoute> {
-            // Racine : Retour ne quitte jamais l'application directement.
-            BackHandler { requestExit() }
-            HomeScreen(
-                container = container,
-                onOpenSection = { type -> nav.navigate(BrowseRoute(type)) },
-                onSearch = goSearch,
-                onSettings = goSettings,
-                onOpen = open,
-                onPlay = play,
-                onResume = resumeFromHistory,
-                onEditSource = backToLogin,
-            )
-        }
-        composable<BrowseRoute> { entry ->
-            val route = entry.toRoute<BrowseRoute>()
-            BrowseScreen(
-                container = container,
-                type = route.type,
-                groupKey = route.group,
-                onOpen = open,
-                onPlay = play,
-                onSearch = goScopedSearch,
-                onSettings = goSettings,
-                onOpenResume = { type -> nav.navigate(ResultsRoute(type, CatalogViewModel.RESUME_ID)) { launchSingleTop = true } },
-            )
-        }
-        composable<ResultsRoute> { entry ->
-            val route = entry.toRoute<ResultsRoute>()
-            ResultsScreen(
-                container = container,
-                type = route.type,
-                categoryId = route.categoryId,
-                onOpen = open,
-                onSearch = goSearch,
-                onSettings = goSettings,
-            )
-        }
-        composable<SearchRoute> { entry ->
-            val route = entry.toRoute<SearchRoute>()
-            LegacyScreenFrame(onSearch = NoAction, onSettings = goSettings) {
-                SearchScreen(container = container, scopeType = route.type, scopeGroup = GroupId.fromKey(route.group), onOpen = open, onPlay = play)
+            composable<SettingsRoute> {
+                LegacyScreenFrame(onSearch = goSearch, onSettings = NoAction) {
+                    AccountScreen(container = container, onLogout = backToLogin, onRequestExit = requestExit)
+                }
             }
-        }
-        composable<SettingsRoute> {
-            LegacyScreenFrame(onSearch = goSearch, onSettings = NoAction) {
-                AccountScreen(container = container, onLogout = backToLogin, onRequestExit = requestExit)
+            composable<MovieRoute> { entry ->
+                MovieDetailScreen(
+                    container = container,
+                    route = entry.toRoute<MovieRoute>(),
+                    onPlay = play,
+                    // Ticket #109 : une autre version remplace la fiche affichée (Retour revient à la liste, pas à l'autre version).
+                    onOpenVersion = { v ->
+                        nav.navigate(MovieRoute(v.id, v.title, v.image, v.extension)) { popUpTo<MovieRoute> { inclusive = true } }
+                    },
+                )
             }
-        }
-        composable<MovieRoute> { entry ->
-            MovieDetailScreen(
-                container = container,
-                route = entry.toRoute<MovieRoute>(),
-                onPlay = play,
-                // Ticket #109 : une autre version remplace la fiche affichée (Retour revient à la liste, pas à l'autre version).
-                onOpenVersion = { v ->
-                    nav.navigate(MovieRoute(v.id, v.title, v.image, v.extension)) { popUpTo<MovieRoute> { inclusive = true } }
-                },
-            )
-        }
-        composable<SeriesRoute> { entry ->
-            SeriesDetailScreen(
-                container = container,
-                route = entry.toRoute<SeriesRoute>(),
-                onPlay = play,
-                onOpenVersion = { v -> nav.navigate(SeriesRoute(v.id, v.title, v.image)) { popUpTo<SeriesRoute> { inclusive = true } } },
-            )
-        }
-        composable<PlayerRoute> {
-            PlayerScreen(container = container, onExit = { nav.popBackStack() })
+            composable<SeriesRoute> { entry ->
+                SeriesDetailScreen(
+                    container = container,
+                    route = entry.toRoute<SeriesRoute>(),
+                    onPlay = play,
+                    onOpenVersion = { v -> nav.navigate(SeriesRoute(v.id, v.title, v.image)) { popUpTo<SeriesRoute> { inclusive = true } } },
+                )
+            }
+            composable<PlayerRoute> {
+                PlayerScreen(container = container, onExit = { nav.popBackStack() })
+            }
+            composable<ReplayRoute> { entry ->
+                val route = entry.toRoute<ReplayRoute>()
+                ReplayScreen(container = container, channelId = route.channelId, channelName = route.channelName, onPlay = play)
+            }
         }
     }
 
