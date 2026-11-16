@@ -109,6 +109,11 @@ data class SyncStateEntity(
     val generation: Long,
     val fetchedAtMs: Long,
     val itemCount: Int,
+    /**
+     * Version des règles des colonnes calculées ([DerivedColumns.RULES_VERSION]) avec laquelle cette actualisation a été
+     * validée (ticket #132) ; 0 = inconnue (base antérieure) : la suivante recalcule tout.
+     */
+    @ColumnInfo(defaultValue = "0") val rulesVersion: Int = 0,
 )
 
 /** Nombre d'éléments par catégorie (cartes de catégories). */

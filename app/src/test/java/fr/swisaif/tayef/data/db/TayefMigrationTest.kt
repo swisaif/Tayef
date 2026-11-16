@@ -334,6 +334,26 @@ class TayefMigrationTest {
         assertEquals(2, updateTriggerSql(db).size)
     }
 
+    // --------------------------------------------------- 5 → 6 (version des règles calculées, ticket #132)
+
+    @Test
+    fun `5 to 6 keeps the section states with an unknown rules version and validates against the exported schema`() {
+        helper.createDatabase("mig-56", 5).apply {
+            execSQL("INSERT INTO sync_state (sourceId, type, generation, fetchedAtMs, itemCount) VALUES ('src', 'MOVIE', 7, 123456, 2)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("mig-56", 6, true, *TayefMigrations.ALL)
+
+        db.query("SELECT generation, fetchedAtMs, itemCount, rulesVersion FROM sync_state WHERE sourceId = 'src' AND type = 'MOVIE'").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals(7L, c.getLong(0))
+            assertEquals(123456L, c.getLong(1))
+            assertEquals(2, c.getInt(2))
+            assertEquals("version inconnue : la prochaine synchronisation recalcule tout une fois", 0, c.getInt(3))
+        }
+        db.close()
+    }
+
     @Test
     fun `a new database opened by the application gets the narrowed triggers`() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()

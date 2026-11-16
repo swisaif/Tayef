@@ -76,7 +76,7 @@ class SyncDiagnosticsTest {
     }
 
     @Test
-    fun `the row counts of the store follow every batch and the commit`() = runBlocking<Unit> {
+    fun `the row counts and phase times of the store follow every batch and the commit`() = runBlocking<Unit> {
         val inner = InMemoryCatalogStore()
         val counting = object : CatalogStore by inner {
             override suspend fun beginSync(sourceId: String, type: ContentType): SectionWriter {
@@ -85,6 +85,9 @@ class SyncDiagnosticsTest {
                 return object : SectionWriter by writer {
                     override val counts: WriteCounts
                         get() = WriteCounts(inserted = writer.itemCount, removed = if (committed) 2 else 0)
+
+                    override val phases: WritePhases
+                        get() = WritePhases(storeMs = writer.itemCount.toLong(), removeMs = if (committed) 4L else 0L)
 
                     override suspend fun commit(fetchedAtMs: Long) {
                         writer.commit(fetchedAtMs)
@@ -101,6 +104,7 @@ class SyncDiagnosticsTest {
 
         val d = diagnostics.sections.value.getValue(ContentType.MOVIE)
         assertEquals(WriteCounts(inserted = d.items, removed = 2), d.rows)
+        assertEquals("temps par étape transmis à la validation", WritePhases(storeMs = d.items.toLong(), removeMs = 4L), d.phases)
     }
 
     @Test
@@ -108,6 +112,7 @@ class SyncDiagnosticsTest {
         repository().refresh(ContentType.MOVIE)
 
         assertNull(diagnostics.sections.value.getValue(ContentType.MOVIE).rows)
+        assertNull(diagnostics.sections.value.getValue(ContentType.MOVIE).phases)
     }
 
     @Test

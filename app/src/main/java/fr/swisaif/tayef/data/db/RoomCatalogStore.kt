@@ -11,12 +11,8 @@ import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.data.ItemOrder
 import fr.swisaif.tayef.data.SectionWriter
 import fr.swisaif.tayef.data.WriteCounts
-import fr.swisaif.tayef.domain.catalog.CategoryCover
-import fr.swisaif.tayef.domain.catalog.ChannelVariants
-import fr.swisaif.tayef.domain.catalog.ContentLanguage
+import fr.swisaif.tayef.data.WritePhases
 import fr.swisaif.tayef.domain.catalog.CoverCandidate
-import fr.swisaif.tayef.domain.catalog.SearchTextNormalizer
-import fr.swisaif.tayef.domain.catalog.TitleVersions
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -121,9 +117,19 @@ class RoomCatalogStore(
         ids.distinct().chunked(ID_CHUNK).flatMap { chunk -> dao.itemsByIds(sourceId, type.name, chunk) }.map { it.toItem() }
 
     override suspend fun beginSync(sourceId: String, type: ContentType): SectionWriter {
-        val previous = dao.syncState(sourceId, type.name)?.generation ?: 0L
-        val written = dao.maxGeneration(sourceId, type.name) ?: 0L
-        return RoomSectionWriter(sourceId, type, generation = maxOf(previous, written) + 1)
+        val state = dao.syncState(sourceId, type.name)
+        val previous = state?.generation ?: 0L
+        val written = dao.maxGeneration(sourceId, type.name)
+        return RoomSectionWriter(
+            sourceId = sourceId,
+            type = type,
+            generation = maxOf(previous, written ?: 0L) + 1,
+            sectionEmpty = written == null,
+            reuseDerived = state?.rulesVersion == DerivedColumns.RULES_VERSION,
+            // Aucune actualisation validée, ou des lignes plus récentes que la dernière validée : une actualisation
+            // interrompue a écrit sans recompter les variantes. Le recomptage ne peut pas être évité à la validation.
+            mustRecount = state == null || (written ?: 0L) > previous,
+        )
     }
 
     override suspend fun clear(sourceId: String) {
@@ -149,6 +155,11 @@ class RoomCatalogStore(
         private val sourceId: String,
         private val type: ContentType,
         private val generation: Long,
+        /** Aucune ligne de cette section en base au début : rien à relire. */
+        private val sectionEmpty: Boolean,
+        /** Colonnes calculées en base obtenues avec les règles actuelles : réutilisables si la source n'a pas changé. */
+        private val reuseDerived: Boolean,
+        private val mustRecount: Boolean,
     ) : SectionWriter {
 
         private var position = 0
@@ -170,6 +181,12 @@ class RoomCatalogStore(
         override var counts: WriteCounts = WriteCounts()
             private set
 
+        override var phases: WritePhases = WritePhases()
+            private set
+
+        /** Une carte écrite par un lot précédent a été remplacée : les variantes sont à recompter. */
+        private var demotedEarlier = false
+
         override suspend fun putCategories(categories: List<Category>) {
             check(!closed) { "Actualisation déjà terminée." }
             val rows = categories.mapIndexed { index, c ->
@@ -185,93 +202,153 @@ class RoomCatalogStore(
             check(!closed) { "Actualisation déjà terminée." }
             val fresh = items.filter { seen.add(it.id) }
             if (fresh.isEmpty()) return
-            val demoted = HashSet<String>()
-            val built = fresh.map { item ->
-                val variantKey = if (type == ContentType.LIVE) ChannelVariants.keyOf(item.title) else TitleVersions.keyOf(item.title)
-                val rank = if (type == ContentType.LIVE) 0 else TitleVersions.rank(item.title)
-                var primary = true
-                if (variantKey != null) {
-                    val groupKey = (item.categoryId ?: NO_CATEGORY) + '\u0000' + variantKey
-                    val group = variantGroups[groupKey]
-                    if (group == null) {
-                        variantGroups[groupKey] = VariantGroup(item.id, rank)
-                    } else {
-                        if (rank < group.rank) {
-                            demoted += group.primaryId
-                            group.primaryId = item.id
-                            group.rank = rank
+            val first = position
+            position += fresh.size
+            // Une transaction par lot (ticket #132) : lecture des lignes déjà en base, calcul des seules lignes nouvelles ou
+            // dont la source a changé, puis insertion des nouvelles et mise à jour des seules modifiées. Une ligne identique
+            // n'est ni recalculée, ni réinsérée, ni réécrite (avant : calcul, insertion refusée et relecture pour chacune).
+            val batch = db.withTransaction {
+                val t0 = System.nanoTime()
+                val stored = if (sectionEmpty) emptyMap() else storedRows(fresh, first)
+                val t1 = System.nanoTime()
+                var computed = 0
+                val demoted = HashSet<String>()
+                val built = fresh.mapIndexed { index, item ->
+                    val reused = stored[item.id]?.takeIf { reuseDerived && it.sameSourceAs(item) }
+                    if (reused == null) computed++
+                    val language = if (reused != null) reused.language else DerivedColumns.language(type, item.title)
+                    val variantKey = if (reused != null) reused.variantKey else DerivedColumns.variantKey(type, item.title)
+                    val rank = DerivedColumns.rank(type, language)
+                    var primary = true
+                    if (variantKey != null) {
+                        val groupKey = (item.categoryId ?: NO_CATEGORY) + '\u0000' + variantKey
+                        val group = variantGroups[groupKey]
+                        if (group == null) {
+                            variantGroups[groupKey] = VariantGroup(item.id, rank)
                         } else {
-                            primary = false
+                            if (rank < group.rank) {
+                                demoted += group.primaryId
+                                group.primaryId = item.id
+                                group.rank = rank
+                            } else {
+                                primary = false
+                            }
+                        }
+                    }
+                    ItemEntity(
+                        sourceId = sourceId,
+                        type = type.name,
+                        id = item.id,
+                        categoryId = item.categoryId,
+                        title = item.title,
+                        normTitle = reused?.normTitle ?: DerivedColumns.normTitle(item.title),
+                        image = item.image,
+                        rating = item.rating,
+                        extension = item.extension,
+                        num = item.num,
+                        addedAt = item.addedAt,
+                        position = first + index,
+                        generation = generation,
+                        variantKey = variantKey,
+                        isPrimary = primary,
+                        ratingScore = reused?.ratingScore ?: DerivedColumns.ratingScore(item.rating),
+                        language = language,
+                    )
+                }
+                val rows = if (demoted.isEmpty()) built else built.map { if (it.id in demoted) it.copy(isPrimary = false) else it }
+                val earlier = demoted - rows.mapTo(HashSet()) { it.id }
+                val toInsert = ArrayList<ItemEntity>()
+                val toUpdate = ArrayList<ItemEntity>()
+                var positionOnly = 0
+                for (row in rows) {
+                    val old = stored[row.id]
+                    when {
+                        old == null -> toInsert += row
+                        old.sameContentAs(row) -> Unit
+                        else -> {
+                            toUpdate += row
+                            if (old.sameContentAs(row, ignoringPosition = true)) positionOnly++
                         }
                     }
                 }
-                ItemEntity(
-                    sourceId = sourceId,
-                    type = type.name,
-                    id = item.id,
-                    categoryId = item.categoryId,
-                    title = item.title,
-                    normTitle = SearchTextNormalizer.normalize(item.title),
-                    image = item.image,
-                    rating = item.rating,
-                    extension = item.extension,
-                    num = item.num,
-                    addedAt = item.addedAt,
-                    position = position++,
-                    generation = generation,
-                    variantKey = variantKey,
-                    isPrimary = primary,
-                    ratingScore = CategoryCover.ratingScore(item.rating),
-                    language = if (type == ContentType.LIVE) null else ContentLanguage.of(item.title),
-                )
-            }
-            val rows = if (demoted.isEmpty()) built else built.map { if (it.id in demoted) it.copy(isPrimary = false) else it }
-            val earlier = demoted - rows.mapTo(HashSet()) { it.id }
-            // Une transaction par lot : insertion des nouvelles lignes, puis mise à jour des seules lignes déjà présentes
-            // **qui ont changé** (ticket #60). Chaque mise à jour réécrit aussi la ligne dans l'index plein texte : une
-            // ligne identique n'est donc jamais réécrite (avant, tout le catalogue et son index l'étaient à chaque synchro).
-            val batch = db.withTransaction {
-                val inserted = dao.insertIgnoring(rows)
-                val existing = rows.filterIndexed { index, _ -> inserted[index] == ALREADY_PRESENT }
-                var changedCount = 0
-                var positionOnly = 0
-                for (chunk in existing.chunked(ID_CHUNK)) {
-                    val stored = dao.itemsByIds(sourceId, type.name, chunk.map { it.id }).associateBy { it.id }
-                    val changed = chunk.filter { row ->
-                        val old = stored[row.id]
-                        val differs = old?.sameContentAs(row) != true
-                        if (differs && old != null && old.sameContentAs(row, ignoringPosition = true)) positionOnly++
-                        differs
+                val t2 = System.nanoTime()
+                // Une ligne présente mais pas relue (écrite entre-temps par ailleurs) : comparée et mise à jour comme avant.
+                var refused = 0
+                if (toInsert.isNotEmpty()) {
+                    val inserted = dao.insertIgnoring(toInsert)
+                    val present = toInsert.filterIndexed { index, _ -> inserted[index] == ALREADY_PRESENT }
+                    refused = present.size
+                    for (chunk in present.chunked(ID_CHUNK)) {
+                        val current = dao.itemsByIds(sourceId, type.name, chunk.map { it.id }).associateBy { it.id }
+                        chunk.filterTo(toUpdate) { row -> current[row.id]?.sameContentAs(row) != true }
                     }
-                    if (changed.isNotEmpty()) dao.updateItems(changed)
-                    changedCount += changed.size
                 }
+                if (toUpdate.isNotEmpty()) dao.updateItems(toUpdate)
                 // Cartes remplacées par une meilleure version arrivée dans ce lot, écrites par un lot précédent.
                 for (chunk in earlier.chunked(ID_CHUNK)) dao.setNotPrimary(sourceId, type.name, chunk)
-                WriteCounts(
-                    inserted = rows.size - existing.size,
-                    changed = changedCount,
-                    positionOnly = positionOnly,
-                    unchanged = existing.size - changedCount,
+                val t3 = System.nanoTime()
+                Batch(
+                    counts = WriteCounts(
+                        inserted = toInsert.size - refused,
+                        changed = toUpdate.size,
+                        positionOnly = positionOnly,
+                        unchanged = rows.size - (toInsert.size - refused) - toUpdate.size,
+                        computed = computed,
+                    ),
+                    phases = WritePhases(readMs = ms(t1 - t0), computeMs = ms(t2 - t1), storeMs = ms(t3 - t2)),
+                    demotedEarlier = earlier.isNotEmpty(),
                 )
             }
-            itemCount += rows.size
+            itemCount += fresh.size
+            if (batch.demotedEarlier) demotedEarlier = true
             counts = counts.copy(
-                inserted = counts.inserted + batch.inserted,
-                changed = counts.changed + batch.changed,
-                positionOnly = counts.positionOnly + batch.positionOnly,
-                unchanged = counts.unchanged + batch.unchanged,
+                inserted = counts.inserted + batch.counts.inserted,
+                changed = counts.changed + batch.counts.changed,
+                positionOnly = counts.positionOnly + batch.counts.positionOnly,
+                unchanged = counts.unchanged + batch.counts.unchanged,
+                computed = counts.computed + batch.counts.computed,
             )
+            phases = phases.copy(
+                readMs = phases.readMs + batch.phases.readMs,
+                computeMs = phases.computeMs + batch.phases.computeMs,
+                storeMs = phases.storeMs + batch.phases.storeMs,
+            )
+        }
+
+        /**
+         * Lignes déjà en base des éléments de ce lot : d'abord par plage de positions (une seule lecture indexée quand
+         * l'ordre de la source n'a pas bougé), puis par identifiant pour ceux qui n'y sont pas (déplacés ou nouveaux).
+         */
+        private suspend fun storedRows(fresh: List<CatalogItem>, first: Int): Map<String, ItemEntity> {
+            val stored = HashMap<String, ItemEntity>(fresh.size * 2)
+            for (row in dao.itemsAtPositions(sourceId, type.name, first, first + fresh.size)) stored[row.id] = row
+            val missing = fresh.mapNotNull { item -> item.id.takeIf { it !in stored } }
+            for (chunk in missing.chunked(ID_CHUNK)) {
+                for (row in dao.itemsByIds(sourceId, type.name, chunk)) stored[row.id] = row
+            }
+            return stored
         }
 
         override suspend fun commit(fetchedAtMs: Long) {
             check(!closed) { "Actualisation déjà terminée." }
             closed = true
             db.withTransaction {
-                counts = counts.copy(removed = deleteNotSeen())
-                dao.recountVariants(sourceId, type.name)
+                val t0 = System.nanoTime()
+                // Chaque identifiant vu est en base (inséré ou relu) : si la section n'en compte pas davantage, elle ne
+                // contient que des lignes vues et il n'y a rien à retirer (ticket #132).
+                val removed = if (dao.countAll(sourceId, type.name) == seen.size) 0 else deleteNotSeen()
+                val t1 = System.nanoTime()
+                // Groupes de variantes inchangés si rien n'a été ajouté, modifié ni retiré, et qu'aucune actualisation
+                // interrompue n'a laissé d'écritures non recomptées.
+                val c = counts
+                if (mustRecount || demotedEarlier || c.inserted > 0 || c.changed > 0 || removed > 0) {
+                    dao.recountVariants(sourceId, type.name)
+                }
+                val t2 = System.nanoTime()
                 val kept = dao.countAll(sourceId, type.name)
-                dao.putSyncState(SyncStateEntity(sourceId, type.name, generation, fetchedAtMs, kept))
+                dao.putSyncState(SyncStateEntity(sourceId, type.name, generation, fetchedAtMs, kept, DerivedColumns.RULES_VERSION))
+                counts = c.copy(removed = removed)
+                phases = phases.copy(removeMs = ms(t1 - t0), recountMs = ms(t2 - t1))
             }
             // Génération validée : le journal WAL est vidé. Une erreur ici n'annule rien (la validation est déjà faite).
             try {
@@ -321,6 +398,15 @@ class RoomCatalogStore(
      * porte donc toujours la valeur par défaut. Le comparer rendait « modifiée » toute entrée principale d'un groupe de
      * variantes, qui était réécrite (et réindexée) à chaque actualisation.
      */
+    /** Mêmes champs de la source : les colonnes calculées de cette ligne restent valables (ticket #132). */
+    private fun ItemEntity.sameSourceAs(item: CatalogItem): Boolean =
+        title == item.title && categoryId == item.categoryId && image == item.image && rating == item.rating &&
+            extension == item.extension && num == item.num && addedAt == item.addedAt
+
+    private class Batch(val counts: WriteCounts, val phases: WritePhases, val demotedEarlier: Boolean)
+
+    private fun ms(nanos: Long): Long = nanos / 1_000_000
+
     private fun ItemEntity.sameContentAs(other: ItemEntity, ignoringPosition: Boolean = false): Boolean =
         copy(
             generation = other.generation,

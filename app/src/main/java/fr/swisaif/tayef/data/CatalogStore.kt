@@ -182,6 +182,25 @@ data class WriteCounts(
     val unchanged: Int = 0,
     /** Lignes que la source ne liste plus, supprimées à la validation. */
     val removed: Int = 0,
+    /**
+     * Lignes dont les valeurs calculées (titre normalisé, langue, clé de versions, score de note) ont été recalculées :
+     * les nouvelles, celles dont un champ de la source a changé, ou toutes après un changement de règle (ticket #132).
+     */
+    val computed: Int = 0,
+)
+
+/** Temps d'écriture d'une actualisation de section, par étape (ticket #132), en millisecondes cumulées. */
+data class WritePhases(
+    /** Lecture des lignes déjà en base des lots. */
+    val readMs: Long = 0L,
+    /** Calcul des lignes et comparaison avec la base. */
+    val computeMs: Long = 0L,
+    /** Insertions et mises à jour. */
+    val storeMs: Long = 0L,
+    /** Validation : retrait des lignes que la source ne liste plus. */
+    val removeMs: Long = 0L,
+    /** Validation : recomptage des variantes. */
+    val recountMs: Long = 0L,
 )
 
 interface SectionWriter {
@@ -190,6 +209,9 @@ interface SectionWriter {
 
     /** Bilan des lignes écrites jusqu'ici (ticket #130), ou `null` si ce magasin ne le compte pas. */
     val counts: WriteCounts? get() = null
+
+    /** Temps par étape jusqu'ici (ticket #132), ou `null` si ce magasin ne les mesure pas. */
+    val phases: WritePhases? get() = null
 
     /** Remplace les catégories de la section ; visibles immédiatement. */
     suspend fun putCategories(categories: List<Category>)

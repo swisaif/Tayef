@@ -836,7 +836,25 @@ private fun SyncDiagnosticDetail(sections: Map<ContentType, SectionDiagnostics>,
             )
             d.rows?.let { rows ->
                 Text(
-                    stringResource(R.string.sync_diag_rows, rows.inserted, rows.changed, rows.positionOnly, rows.unchanged, rows.removed),
+                    stringResource(
+                        R.string.sync_diag_rows,
+                        rows.inserted, rows.changed, rows.positionOnly, rows.unchanged, rows.removed, rows.computed,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppColors.TextMuted,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            d.phases?.let { phases ->
+                Text(
+                    stringResource(
+                        R.string.sync_diag_phases,
+                        duration(phases.readMs),
+                        duration(phases.computeMs),
+                        duration(phases.storeMs),
+                        duration(phases.removeMs),
+                        duration(phases.recountMs),
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = AppColors.TextMuted,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

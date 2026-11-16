@@ -41,6 +41,8 @@ data class SectionDiagnostics(
     val items: Int = 0,
     /** Ce que la base a fait des éléments (ticket #130) : nouveaux, réécrits, inchangés, retirés ; `null` si non compté. */
     val rows: WriteCounts? = null,
+    /** Temps d'écriture par étape (ticket #132) ; `null` si non mesurés. */
+    val phases: WritePhases? = null,
     /** Mises à jour envoyées aux écrans pendant la synchronisation. */
     val screenUpdates: Int = 0,
     /** Type de l'erreur (nom de classe), ou `null`. */
@@ -105,12 +107,13 @@ class SectionRecorder internal constructor(
 
     override fun onStreamEnd(readMs: Long) = change { it.copy(downloadMs = readMs) }
 
-    fun wrote(ms: Long, items: Int, rows: WriteCounts? = null) =
-        change { it.copy(writeMs = it.writeMs + ms, items = items, rows = rows ?: it.rows) }
+    fun wrote(ms: Long, items: Int, rows: WriteCounts? = null, phases: WritePhases? = null) =
+        change { it.copy(writeMs = it.writeMs + ms, items = items, rows = rows ?: it.rows, phases = phases ?: it.phases) }
 
     fun screenUpdate() = change { it.copy(screenUpdates = it.screenUpdates + 1) }
 
-    fun committed(ms: Long, rows: WriteCounts? = null) = change { it.copy(commitMs = ms, rows = rows ?: it.rows) }
+    fun committed(ms: Long, rows: WriteCounts? = null, phases: WritePhases? = null) =
+        change { it.copy(commitMs = ms, rows = rows ?: it.rows, phases = phases ?: it.phases) }
 
     /** Fin : réussie si [error] est `null`, sinon seul le **type** de l'erreur est retenu. */
     fun finish(error: Throwable?) = change(running = false) { it.copy(error = error?.javaClass?.simpleName) }
