@@ -150,6 +150,16 @@ object TayefMigrations {
     }
 
     /**
+     * Version des règles des colonnes calculées enregistrée avec l'état de chaque section (ticket #132). Les sections
+     * existantes prennent 0 (inconnue) : leur prochaine synchronisation recalcule tout une fois, sans rien effacer.
+     */
+    val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE sync_state ADD COLUMN rulesVersion INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
+    /**
      * Remplace les déclencheurs de mise à jour que Room génère pour l'index plein texte (`item_fts`, contenu externe) par
      * les mêmes, limités à `WHEN OLD.normTitle IS NOT NEW.normTitle`. Ceux de Room réécrivent la ligne dans l'index à
      * **chaque** `UPDATE` de `item`, même si seul `variantCount`, `isPrimary`, `position` ou la note change : or une
@@ -175,6 +185,6 @@ object TayefMigrations {
     }
 
     /** Toutes les migrations, dans l'ordre ; aucune migration destructive de repli n'est configurée. */
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 }
 

@@ -760,7 +760,7 @@ class XtreamRepository(
                     ensureSameSource(c)
                     val writeStart = clock.elapsedMs()
                     writer.putItems(batch)
-                    recorder?.wrote(clock.elapsedMs() - writeStart, writer.itemCount, writer.counts)
+                    recorder?.wrote(clock.elapsedMs() - writeStart, writer.itemCount, writer.counts, writer.phases)
                     _loadedItems.value = writer.itemCount
                     section.dataVersion.incrementAndGet()
                     if (progressive && notifyChanged(section, force = false)) recorder?.screenUpdate()
@@ -769,7 +769,7 @@ class XtreamRepository(
                 ensureSameSource(c)
                 val commitStart = clock.elapsedMs()
                 writer.commit(clock.nowMs())
-                recorder?.committed(clock.elapsedMs() - commitStart, writer.counts)
+                recorder?.committed(clock.elapsedMs() - commitStart, writer.counts, writer.phases)
                 section.dataVersion.incrementAndGet()
             } catch (e: CancellationException) {
                 writer.abort()

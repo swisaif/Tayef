@@ -109,6 +109,10 @@ interface CatalogDao {
     @Query("SELECT * FROM item WHERE sourceId = :sourceId AND type = :type AND id IN (:ids)")
     suspend fun itemsByIds(sourceId: String, type: String, ids: List<String>): List<ItemEntity>
 
+    /** Lignes aux positions `[from, to[` de la source (index `sourceId, type, position`) : un lot qui n'a pas bougé (#132). */
+    @Query("SELECT * FROM item WHERE sourceId = :sourceId AND type = :type AND position >= :from AND position < :to")
+    suspend fun itemsAtPositions(sourceId: String, type: String, from: Int, to: Int): List<ItemEntity>
+
     /**
      * Variantes (comprise l'entrée elle-même) d'une chaîne LIVE, ou versions d'un film / d'une série (ticket #109) : même
      * catégorie et même clé de variante.

@@ -411,7 +411,8 @@
     <string name="sync_diag_ok">ناجحة · %1$s · المحاولة %2$d</string>
     <string name="sync_diag_failed">فشل (%1$s) · %2$s · المحاولة %3$d</string>
     <string name="sync_diag_details">الفئات %1$s · انتظار الخادم %2$s · التنزيل %3$s (%4$s) · الكتابة في القاعدة %5$s (%6$d عنصر) · التثبيت %7$s · %8$d تحديث للشاشة</string>
-    <string name="sync_diag_rows">الأسطر في القاعدة: جديدة %1$d · أعيدت كتابتها %2$d (الموضع فقط: %3$d) · دون تغيير %4$d · محذوفة %5$d</string>
+    <string name="sync_diag_rows">الأسطر في القاعدة: جديدة %1$d · أعيدت كتابتها %2$d (الموضع فقط: %3$d) · دون تغيير %4$d · محذوفة %5$d · أعيد حسابها %6$d</string>
+    <string name="sync_diag_phases">التفاصيل: القراءة %1$s · الحساب %2$s · الكتابة %3$s · الحذف %4$s · إعادة العد %5$s</string>
     <string name="sync_diag_compact">آخر ضغط لقاعدة البيانات</string>
     <string name="sync_diag_compact_none">لا شيء منذ التشغيل</string>
     <string name="sync_diag_note">قياسات على هذا الجهاز منذ تشغيل Tayef. مدد وأحجام فقط: لا عنوان ولا معرّفات.</string>

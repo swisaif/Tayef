@@ -26,7 +26,10 @@ object TitleVersions {
     }
 
     /** Rang pour choisir la carte : 0 = langue principale (affichée), 1 = autre langue. */
-    fun rank(title: String): Int = if (ContentLanguage.of(title) in ContentLanguage.MAIN) 0 else 1
+    fun rank(title: String): Int = rankOf(ContentLanguage.of(title))
+
+    /** Même rang, depuis la langue déjà reconnue ([ContentLanguage.of]) du titre. */
+    fun rankOf(language: String?): Int = if (language in ContentLanguage.MAIN) 0 else 1
 
     /** Libellé d'une version dans la fiche : langue puis qualificatifs (« FR », « AR · 4K »), ou `null` sans langue. */
     fun label(title: String): String? {

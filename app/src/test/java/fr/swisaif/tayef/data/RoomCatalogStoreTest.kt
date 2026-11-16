@@ -2,6 +2,7 @@ package fr.swisaif.tayef.data
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import fr.swisaif.tayef.data.db.DerivedColumns
 import fr.swisaif.tayef.data.db.RoomCatalogStore
 import fr.swisaif.tayef.data.db.TayefDatabase
 import fr.swisaif.tayef.domain.catalog.CategoryCover
@@ -462,17 +463,104 @@ class RoomCatalogStoreTest {
         val first = store.beginSync("a", ContentType.MOVIE)
         first.putItems(listOf(movie("1", "Un"), movie("2", "Deux"), movie("3", "Trois"), movie("4", "Retiré"), movie("5", "Cinq")))
         first.commit(10L)
-        assertEquals(WriteCounts(inserted = 5), first.counts)
+        assertEquals(WriteCounts(inserted = 5, computed = 5), first.counts)
 
         // Positions : 1 reste en tête, 9 arrive, 2 glisse d'un rang, 3 glisse et change de titre, 5 retrouve sa place.
         val second = store.beginSync("a", ContentType.MOVIE)
         second.putItems(listOf(movie("1", "Un"), movie("9", "Nouveau"), movie("2", "Deux")))
         second.putItems(listOf(movie("3", "Trois modifié"), movie("5", "Cinq")))
-        assertEquals(WriteCounts(inserted = 1, changed = 2, positionOnly = 1, unchanged = 2), second.counts)
+        assertEquals("seules la nouvelle et la retitrée sont recalculées", WriteCounts(inserted = 1, changed = 2, positionOnly = 1, unchanged = 2, computed = 2), second.counts)
         second.commit(20L)
 
         assertEquals("ligne retirée comptée à la validation", 1, second.counts?.removed)
         assertEquals(5, store.count("a", ContentType.MOVIE, null))
+    }
+
+    // ---------------------------------------------------- Ticket #132 : lignes inchangées sans travail
+
+    private suspend fun rawItem(id: String) = db.catalogDao().item("a", ContentType.MOVIE.name, id)
+
+    private fun sql(statement: String) = db.openHelper.writableDatabase.execSQL(statement)
+
+    @Test
+    fun `an unchanged row keeps its computed columns, a rules change recomputes them once`() = runBlocking<Unit> {
+        val items = listOf(movie("1", "FR - Élégie"), movie("2", "Deux"))
+        write("a", ContentType.MOVIE, *items.toTypedArray(), at = 10L)
+        // Valeur calculée volontairement fausse : gardée tant que la source et les règles ne changent pas.
+        sql("UPDATE item SET normTitle = 'valeur gardee' WHERE id = '1'")
+
+        val identical = store.beginSync("a", ContentType.MOVIE)
+        identical.putItems(items)
+        identical.commit(20L)
+        assertEquals("rien recalculé", 0, identical.counts?.computed)
+        assertEquals(WriteCounts(unchanged = 2), identical.counts)
+        assertEquals("valeur gardee", rawItem("1")?.normTitle)
+
+        sql("UPDATE sync_state SET rulesVersion = 0")
+        val afterUpdate = store.beginSync("a", ContentType.MOVIE)
+        afterUpdate.putItems(items)
+        afterUpdate.commit(30L)
+        assertEquals("règles inconnues : tout recalculé", 2, afterUpdate.counts?.computed)
+        assertEquals("ligne corrigée réécrite", 1, afterUpdate.counts?.changed)
+        assertEquals(DerivedColumns.normTitle("FR - Élégie"), rawItem("1")?.normTitle)
+        assertEquals(listOf("1"), found(text("elegie")))
+
+        val next = store.beginSync("a", ContentType.MOVIE)
+        next.putItems(items)
+        next.commit(40L)
+        assertEquals("version enregistrée : plus rien à recalculer", 0, next.counts?.computed)
+    }
+
+    @Test
+    fun `a sync interrupted after adding a version is recounted by the next identical sync`() = runBlocking<Unit> {
+        write("a", ContentType.MOVIE, movie("1", "FR - Le Grand Voyage"), at = 10L)
+        assertEquals(1, store.item("a", ContentType.MOVIE, "1")?.variantCount)
+
+        val versions = listOf(movie("1", "FR - Le Grand Voyage"), movie("2", "EN - Le Grand Voyage"))
+        val interrupted = store.beginSync("a", ContentType.MOVIE)
+        interrupted.putItems(versions)
+        interrupted.abort()
+
+        val retry = store.beginSync("a", ContentType.MOVIE)
+        retry.putItems(versions)
+        retry.commit(20L)
+
+        assertEquals("rien d'écrit par la reprise", WriteCounts(unchanged = 2), retry.counts)
+        assertEquals("variantes recomptées malgré tout", 2, store.item("a", ContentType.MOVIE, "1")?.variantCount)
+        assertEquals(CatalogMeta(20L, 2), store.meta("a", ContentType.MOVIE))
+    }
+
+    @Test
+    fun `reusing the stored computed columns and recomputing everything give the same rows`() = runBlocking<Unit> {
+        suspend fun history(target: RoomCatalogStore, database: TayefDatabase, recompute: Boolean) {
+            val firstWriter = target.beginSync("a", ContentType.MOVIE)
+            firstWriter.putItems(listOf(movie("1", "FR - Un"), movie("2", "Deux"), movie("3", "AR - Trois", category = "11")))
+            firstWriter.putItems(listOf(movie("4", "Retiré"), movie("5", "DE - Cinq"), movie("6", "Six")))
+            firstWriter.commit(10L)
+            if (recompute) database.openHelper.writableDatabase.execSQL("UPDATE sync_state SET rulesVersion = 0")
+            val second = target.beginSync("a", ContentType.MOVIE)
+            // Déplacé (2), retitré (3), nouveau (9), retiré (4), version en langue principale arrivée au lot suivant (7).
+            second.putItems(listOf(movie("9", "Nouveau"), movie("1", "FR - Un"), movie("2", "Deux"), movie("5", "DE - Cinq")))
+            second.putItems(listOf(movie("3", "AR - Trois bis", category = "11"), movie("7", "FR - Cinq"), movie("6", "Six")))
+            second.commit(20L)
+        }
+        val other = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), TayefDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val full = RoomCatalogStore(other)
+            history(store, db, recompute = false)
+            history(full, other, recompute = true)
+
+            val ids = listOf("1", "2", "3", "4", "5", "6", "7", "9")
+            for (id in ids) {
+                assertEquals("ligne $id", other.catalogDao().item("a", ContentType.MOVIE.name, id), db.catalogDao().item("a", ContentType.MOVIE.name, id))
+            }
+            assertEquals(null, db.catalogDao().item("a", ContentType.MOVIE.name, "4"))
+            assertEquals(store.meta("a", ContentType.MOVIE), full.meta("a", ContentType.MOVIE))
+        } finally {
+            other.close()
+        }
     }
 
     @Test
