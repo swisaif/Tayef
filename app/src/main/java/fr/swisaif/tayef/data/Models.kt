@@ -74,6 +74,24 @@ data class SeriesStream(
     @SerialName("last_modified") val lastModified: String? = null,
 )
 
+/**
+ * Champs lus des grandes listes en flux (ticket #136), dans l'ordre de [ListFields.names] ; tout autre champ est sauté.
+ * Mêmes valeurs par défaut que les classes ci-dessus (`null` d'un champ non nul → texte vide, comme `coerceInputValues`).
+ */
+internal object StreamFields {
+    val LIVE = ListFields(listOf("num", "name", "stream_id", "stream_icon", "category_id")) { v ->
+        LiveStream(num = v[0], name = v[1] ?: "", streamId = v[2] ?: "", icon = v[3], categoryId = v[4])
+    }
+
+    val VOD = ListFields(listOf("stream_id", "name", "stream_icon", "rating", "container_extension", "category_id", "added")) { v ->
+        VodStream(streamId = v[0] ?: "", name = v[1] ?: "", icon = v[2], rating = v[3], extension = v[4], categoryId = v[5], added = v[6])
+    }
+
+    val SERIES = ListFields(listOf("series_id", "name", "cover", "rating", "category_id", "added", "last_modified")) { v ->
+        SeriesStream(seriesId = v[0] ?: "", name = v[1] ?: "", cover = v[2], rating = v[3], categoryId = v[4], added = v[5], lastModified = v[6])
+    }
+}
+
 // ---------- Modèles de l'app ----------
 
 @Serializable

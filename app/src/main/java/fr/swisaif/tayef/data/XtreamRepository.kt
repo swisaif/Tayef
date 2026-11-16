@@ -144,7 +144,7 @@ class XtreamRepository(
     }
 
     private val live = Section(ContentType.LIVE, "get_live_categories") { c, stats ->
-        api.streamList(c, "get_live_streams", LiveStream.serializer(), stats = stats).map { batch ->
+        api.streamList(c, "get_live_streams", StreamFields.LIVE, stats = stats).map { batch ->
             batch.filter { it.streamId.isNotBlank() }.map { s ->
                 CatalogItem(s.streamId, s.name, s.icon, ContentType.LIVE, categoryId = s.categoryId, num = s.num)
             }
@@ -152,7 +152,7 @@ class XtreamRepository(
     }
 
     private val vod = Section(ContentType.MOVIE, "get_vod_categories") { c, stats ->
-        api.streamList(c, "get_vod_streams", VodStream.serializer(), stats = stats).map { batch ->
+        api.streamList(c, "get_vod_streams", StreamFields.VOD, stats = stats).map { batch ->
             val now = clock.nowMs()
             batch.filter { it.streamId.isNotBlank() }.map { v ->
                 CatalogItem(
@@ -170,7 +170,7 @@ class XtreamRepository(
     }
 
     private val series = Section(ContentType.SERIES, "get_series_categories") { c, stats ->
-        api.streamList(c, "get_series", SeriesStream.serializer(), stats = stats).map { batch ->
+        api.streamList(c, "get_series", StreamFields.SERIES, stats = stats).map { batch ->
             val now = clock.nowMs()
             batch.filter { it.seriesId.isNotBlank() }.map { s ->
                 CatalogItem(
