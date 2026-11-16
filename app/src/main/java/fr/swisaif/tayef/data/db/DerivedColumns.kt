@@ -25,7 +25,11 @@ import kotlinx.coroutines.coroutineScope
  */
 object DerivedColumns {
 
-    const val RULES_VERSION = 1
+    /**
+     * 1 : ticket #132. 2 : mêmes règles, calcul réécrit (#134) ; la synchronisation suivante recalcule tout une fois, pour
+     * que les formes enregistrées viennent du nouveau calcul sur l'appareil même (équivalence prouvée sur la JVM seulement).
+     */
+    const val RULES_VERSION = 2
 
     /** Colonnes calculées d'un titre. */
     data class Values(val normTitle: String, val language: String?, val variantKey: String?, val ratingScore: Double)

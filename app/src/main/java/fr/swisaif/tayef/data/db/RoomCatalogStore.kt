@@ -312,12 +312,17 @@ class RoomCatalogStore(
         }
 
         /**
-         * Lignes déjà en base des éléments de ce lot : d'abord par plage de positions (une seule lecture indexée quand
-         * l'ordre de la source n'a pas bougé), puis par identifiant pour ceux qui n'y sont pas (déplacés ou nouveaux).
+         * Lignes déjà en base des éléments de ce lot : d'abord par plages de positions (lectures indexées quand l'ordre de la
+         * source n'a pas bougé), puis par identifiant pour ceux qui n'y sont pas (déplacés ou nouveaux). Plages de
+         * [RANGE_CHUNK] lignes : le résultat d'une lecture tient dans une fenêtre de curseur d'Android (2 Mo), qui sinon
+         * relance la requête pour chaque fenêtre suivante.
          */
         private suspend fun storedRows(fresh: List<CatalogItem>, first: Int): Map<String, ItemEntity> {
             val stored = HashMap<String, ItemEntity>(fresh.size * 2)
-            for (row in dao.itemsAtPositions(sourceId, type.name, first, first + fresh.size)) stored[row.id] = row
+            val end = first + fresh.size
+            for (from in first until end step RANGE_CHUNK) {
+                for (row in dao.itemsAtPositions(sourceId, type.name, from, minOf(from + RANGE_CHUNK, end))) stored[row.id] = row
+            }
             val missing = fresh.mapNotNull { item -> item.id.takeIf { it !in stored } }
             for (chunk in missing.chunked(ID_CHUNK)) {
                 for (row in dao.itemsByIds(sourceId, type.name, chunk)) stored[row.id] = row
@@ -423,6 +428,9 @@ class RoomCatalogStore(
 
     private companion object {
         const val ID_CHUNK = 500
+
+        /** Lignes lues par plage de positions (#134) : environ 1 Mo, une seule fenêtre de curseur. */
+        const val RANGE_CHUNK = 2_000
 
         /** Table temporaire des identifiants vus pendant une actualisation (ticket #60). */
         const val SEEN_TABLE = "sync_seen"

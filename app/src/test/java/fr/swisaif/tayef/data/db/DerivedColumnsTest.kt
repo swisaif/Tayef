@@ -27,6 +27,8 @@ class DerivedColumnsTest {
 
     private val expected = mapOf(
         1 to "0de9ddd760ffe557",
+        // Mêmes règles, calcul réécrit (#134) : même empreinte.
+        2 to "0de9ddd760ffe557",
     )
 
     private val titles = listOf(
