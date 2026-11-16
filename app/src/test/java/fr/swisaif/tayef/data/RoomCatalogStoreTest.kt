@@ -502,7 +502,7 @@ class RoomCatalogStoreTest {
         afterUpdate.commit(30L)
         assertEquals("règles inconnues : tout recalculé", 2, afterUpdate.counts?.computed)
         assertEquals("ligne corrigée réécrite", 1, afterUpdate.counts?.changed)
-        assertEquals(DerivedColumns.normTitle("FR - Élégie"), rawItem("1")?.normTitle)
+        assertEquals(DerivedColumns.compute(ContentType.MOVIE, "FR - Élégie", "7").normTitle, rawItem("1")?.normTitle)
         assertEquals(listOf("1"), found(text("elegie")))
 
         val next = store.beginSync("a", ContentType.MOVIE)

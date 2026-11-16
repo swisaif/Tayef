@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.runInterruptible
@@ -51,15 +52,17 @@ class XtreamApi(private val client: OkHttpClient, private val json: Json) {
     }
 
     /**
-     * Grosses listes en flux, par lots : les éléments sont décodés un par un et rendus par groupes de [batchSize], de sorte
-     * que seul un lot est en mémoire (catalogues de dizaines de Mo sur un boîtier de 2 Go). Les éléments mal formés sont
-     * ignorés. Annuler la collecte annule l'appel réseau.
+     * Grosses listes en flux, par lots : les éléments sont décodés un par un et rendus par groupes de [batchSize] (le premier
+     * de [firstBatchSize] seulement, pour qu'un catalogue vide affiche vite ses premiers contenus). Le décodage garde au plus
+     * [STREAM_AHEAD_BATCHES] lots d'avance sur l'écriture (catalogues de dizaines de Mo sur un boîtier de 2 Go). Les éléments
+     * mal formés sont ignorés. Annuler la collecte annule l'appel réseau.
      */
     fun <T : Any> streamList(
         creds: Credentials,
         action: String,
         serializer: KSerializer<T>,
         batchSize: Int = STREAM_BATCH,
+        firstBatchSize: Int = minOf(batchSize, STREAM_FIRST_BATCH),
         /** Ticket #123 : attente du serveur, octets lus, durée de lecture ; `null` = aucune mesure. */
         stats: StreamStats? = null,
     ): Flow<List<T>> = flow {
@@ -78,7 +81,8 @@ class XtreamApi(private val client: OkHttpClient, private val json: Json) {
                 } catch (e: SerializationException) {
                     throw IOException("Réponse inattendue du serveur.", e)
                 }
-                val batch = ArrayList<T>(batchSize)
+                val batch = ArrayList<T>(firstBatchSize)
+                var limit = firstBatchSize
                 val iterator = items.iterator()
                 while (true) {
                     val next = try {
@@ -87,9 +91,10 @@ class XtreamApi(private val client: OkHttpClient, private val json: Json) {
                         throw IOException("Réponse inattendue du serveur.", e)
                     }
                     if (next != null) batch += next
-                    if (batch.size >= batchSize) {
+                    if (batch.size >= limit) {
                         emit(batch.toList())
                         batch.clear()
+                        limit = batchSize
                     }
                 }
                 if (batch.isNotEmpty()) emit(batch.toList())
@@ -99,7 +104,7 @@ class XtreamApi(private val client: OkHttpClient, private val json: Json) {
         } finally {
             cancelOnStop?.dispose()
         }
-    }.flowOn(Dispatchers.IO)
+    }.buffer(STREAM_AHEAD_BATCHES).flowOn(Dispatchers.IO)
 
     private fun urlFor(creds: Credentials, action: String?, params: Array<out Pair<String, String>>) =
         "${creds.server}/player_api.php".toHttpUrl().newBuilder().apply {
@@ -129,10 +134,19 @@ class XtreamApi(private val client: OkHttpClient, private val json: Json) {
 
     private companion object {
         /**
-         * Éléments par lot, donc par transaction d'écriture (ticket #128) : 2 000 plutôt que 500, quatre fois moins de
-         * validations sur la box ; un lot reste petit en mémoire et les premiers contenus s'affichent toujours vite.
+         * Éléments par lot, donc par transaction d'écriture et par calcul réparti sur les cœurs (tickets #128, #134) :
+         * 10 000, cinq fois moins de lots qu'avec 2 000.
          */
-        const val STREAM_BATCH = 2_000
+        const val STREAM_BATCH = 10_000
+
+        /** Premier lot, petit : un catalogue vide affiche ses premiers contenus sans attendre 10 000 éléments (#134). */
+        const val STREAM_FIRST_BATCH = 1_000
+
+        /**
+         * Lots décodés d'avance au plus, en attente d'écriture (#134). Sans limite, le flux en gardait jusqu'à 64 (le tampon
+         * par défaut de `flowOn`), soit toute une liste de films en mémoire avec des lots de 10 000.
+         */
+        const val STREAM_AHEAD_BATCHES = 2
         const val NANOS_PER_MS = 1_000_000L
     }
 

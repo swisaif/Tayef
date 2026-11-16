@@ -204,80 +204,85 @@ class RoomCatalogStore(
             if (fresh.isEmpty()) return
             val first = position
             position += fresh.size
-            // Une transaction par lot (ticket #132) : lecture des lignes déjà en base, calcul des seules lignes nouvelles ou
-            // dont la source a changé, puis insertion des nouvelles et mise à jour des seules modifiées. Une ligne identique
-            // n'est ni recalculée, ni réinsérée, ni réécrite (avant : calcul, insertion refusée et relecture pour chacune).
-            val batch = db.withTransaction {
-                val t0 = System.nanoTime()
-                val stored = if (sectionEmpty) emptyMap() else storedRows(fresh, first)
-                val t1 = System.nanoTime()
-                var computed = 0
-                val demoted = HashSet<String>()
-                val built = fresh.mapIndexed { index, item ->
-                    val reused = stored[item.id]?.takeIf { reuseDerived && it.sameSourceAs(item) }
-                    if (reused == null) computed++
-                    val language = if (reused != null) reused.language else DerivedColumns.language(type, item.title)
-                    val variantKey = if (reused != null) reused.variantKey else DerivedColumns.variantKey(type, item.title)
-                    val rank = DerivedColumns.rank(type, language)
-                    var primary = true
-                    if (variantKey != null) {
-                        val groupKey = (item.categoryId ?: NO_CATEGORY) + '\u0000' + variantKey
-                        val group = variantGroups[groupKey]
-                        if (group == null) {
-                            variantGroups[groupKey] = VariantGroup(item.id, rank)
+            // Un lot en trois temps (tickets #132, #134) : lecture des lignes déjà en base ; calcul des seules lignes nouvelles
+            // ou dont la source a changé, réparti sur les cœurs, puis regroupement des versions dans l'ordre de la source ;
+            // enfin une transaction qui insère les nouvelles et met à jour les seules modifiées. Une ligne identique n'est ni
+            // recalculée, ni réinsérée, ni réécrite. Seule cette actualisation écrit la section : la lecture peut précéder la
+            // transaction d'écriture, et une ligne apparue entre-temps est rattrapée à l'insertion.
+            val t0 = System.nanoTime()
+            val stored = if (sectionEmpty) emptyMap() else db.withTransaction { storedRows(fresh, first) }
+            val t1 = System.nanoTime()
+            val reusable = fresh.map { item -> stored[item.id]?.takeIf { reuseDerived && it.sameSourceAs(item) } }
+            val toCompute = fresh.filterIndexed { index, _ -> reusable[index] == null }
+            val values = DerivedColumns.computeAll(type, toCompute).iterator()
+            val demoted = HashSet<String>()
+            val built = fresh.mapIndexed { index, item ->
+                val reused = reusable[index]
+                val v = if (reused == null) {
+                    values.next()
+                } else {
+                    DerivedColumns.Values(reused.normTitle, reused.language, reused.variantKey, reused.ratingScore)
+                }
+                val rank = DerivedColumns.rank(type, v.language)
+                var primary = true
+                if (v.variantKey != null) {
+                    val groupKey = (item.categoryId ?: NO_CATEGORY) + '\u0000' + v.variantKey
+                    val group = variantGroups[groupKey]
+                    if (group == null) {
+                        variantGroups[groupKey] = VariantGroup(item.id, rank)
+                    } else {
+                        if (rank < group.rank) {
+                            demoted += group.primaryId
+                            group.primaryId = item.id
+                            group.rank = rank
                         } else {
-                            if (rank < group.rank) {
-                                demoted += group.primaryId
-                                group.primaryId = item.id
-                                group.rank = rank
-                            } else {
-                                primary = false
-                            }
-                        }
-                    }
-                    ItemEntity(
-                        sourceId = sourceId,
-                        type = type.name,
-                        id = item.id,
-                        categoryId = item.categoryId,
-                        title = item.title,
-                        normTitle = reused?.normTitle ?: DerivedColumns.normTitle(item.title),
-                        image = item.image,
-                        rating = item.rating,
-                        extension = item.extension,
-                        num = item.num,
-                        addedAt = item.addedAt,
-                        position = first + index,
-                        generation = generation,
-                        variantKey = variantKey,
-                        isPrimary = primary,
-                        ratingScore = reused?.ratingScore ?: DerivedColumns.ratingScore(item.rating),
-                        language = language,
-                    )
-                }
-                val rows = if (demoted.isEmpty()) built else built.map { if (it.id in demoted) it.copy(isPrimary = false) else it }
-                val earlier = demoted - rows.mapTo(HashSet()) { it.id }
-                val toInsert = ArrayList<ItemEntity>()
-                val toUpdate = ArrayList<ItemEntity>()
-                var positionOnly = 0
-                for (row in rows) {
-                    val old = stored[row.id]
-                    when {
-                        old == null -> toInsert += row
-                        old.sameContentAs(row) -> Unit
-                        else -> {
-                            toUpdate += row
-                            if (old.sameContentAs(row, ignoringPosition = true)) positionOnly++
+                            primary = false
                         }
                     }
                 }
-                val t2 = System.nanoTime()
+                ItemEntity(
+                    sourceId = sourceId,
+                    type = type.name,
+                    id = item.id,
+                    categoryId = item.categoryId,
+                    title = item.title,
+                    normTitle = v.normTitle,
+                    image = item.image,
+                    rating = item.rating,
+                    extension = item.extension,
+                    num = item.num,
+                    addedAt = item.addedAt,
+                    position = first + index,
+                    generation = generation,
+                    variantKey = v.variantKey,
+                    isPrimary = primary,
+                    ratingScore = v.ratingScore,
+                    language = v.language,
+                )
+            }
+            val rows = if (demoted.isEmpty()) built else built.map { if (it.id in demoted) it.copy(isPrimary = false) else it }
+            val earlier = demoted - rows.mapTo(HashSet()) { it.id }
+            val toInsert = ArrayList<ItemEntity>()
+            val toUpdate = ArrayList<ItemEntity>()
+            var positionOnly = 0
+            for (row in rows) {
+                val old = stored[row.id]
+                when {
+                    old == null -> toInsert += row
+                    old.sameContentAs(row) -> Unit
+                    else -> {
+                        toUpdate += row
+                        if (old.sameContentAs(row, ignoringPosition = true)) positionOnly++
+                    }
+                }
+            }
+            val t2 = System.nanoTime()
+            val refused = db.withTransaction {
                 // Une ligne présente mais pas relue (écrite entre-temps par ailleurs) : comparée et mise à jour comme avant.
-                var refused = 0
+                var present = emptyList<ItemEntity>()
                 if (toInsert.isNotEmpty()) {
                     val inserted = dao.insertIgnoring(toInsert)
-                    val present = toInsert.filterIndexed { index, _ -> inserted[index] == ALREADY_PRESENT }
-                    refused = present.size
+                    present = toInsert.filterIndexed { index, _ -> inserted[index] == ALREADY_PRESENT }
                     for (chunk in present.chunked(ID_CHUNK)) {
                         val current = dao.itemsByIds(sourceId, type.name, chunk.map { it.id }).associateBy { it.id }
                         chunk.filterTo(toUpdate) { row -> current[row.id]?.sameContentAs(row) != true }
@@ -286,42 +291,38 @@ class RoomCatalogStore(
                 if (toUpdate.isNotEmpty()) dao.updateItems(toUpdate)
                 // Cartes remplacées par une meilleure version arrivée dans ce lot, écrites par un lot précédent.
                 for (chunk in earlier.chunked(ID_CHUNK)) dao.setNotPrimary(sourceId, type.name, chunk)
-                val t3 = System.nanoTime()
-                Batch(
-                    counts = WriteCounts(
-                        inserted = toInsert.size - refused,
-                        changed = toUpdate.size,
-                        positionOnly = positionOnly,
-                        unchanged = rows.size - (toInsert.size - refused) - toUpdate.size,
-                        computed = computed,
-                    ),
-                    phases = WritePhases(readMs = ms(t1 - t0), computeMs = ms(t2 - t1), storeMs = ms(t3 - t2)),
-                    demotedEarlier = earlier.isNotEmpty(),
-                )
+                present.size
             }
+            val t3 = System.nanoTime()
             itemCount += fresh.size
-            if (batch.demotedEarlier) demotedEarlier = true
+            if (earlier.isNotEmpty()) demotedEarlier = true
+            val inserted = toInsert.size - refused
             counts = counts.copy(
-                inserted = counts.inserted + batch.counts.inserted,
-                changed = counts.changed + batch.counts.changed,
-                positionOnly = counts.positionOnly + batch.counts.positionOnly,
-                unchanged = counts.unchanged + batch.counts.unchanged,
-                computed = counts.computed + batch.counts.computed,
+                inserted = counts.inserted + inserted,
+                changed = counts.changed + toUpdate.size,
+                positionOnly = counts.positionOnly + positionOnly,
+                unchanged = counts.unchanged + rows.size - inserted - toUpdate.size,
+                computed = counts.computed + toCompute.size,
             )
             phases = phases.copy(
-                readMs = phases.readMs + batch.phases.readMs,
-                computeMs = phases.computeMs + batch.phases.computeMs,
-                storeMs = phases.storeMs + batch.phases.storeMs,
+                readMs = phases.readMs + ms(t1 - t0),
+                computeMs = phases.computeMs + ms(t2 - t1),
+                storeMs = phases.storeMs + ms(t3 - t2),
             )
         }
 
         /**
-         * Lignes déjà en base des éléments de ce lot : d'abord par plage de positions (une seule lecture indexée quand
-         * l'ordre de la source n'a pas bougé), puis par identifiant pour ceux qui n'y sont pas (déplacés ou nouveaux).
+         * Lignes déjà en base des éléments de ce lot : d'abord par plages de positions (lectures indexées quand l'ordre de la
+         * source n'a pas bougé), puis par identifiant pour ceux qui n'y sont pas (déplacés ou nouveaux). Plages de
+         * [RANGE_CHUNK] lignes : le résultat d'une lecture tient dans une fenêtre de curseur d'Android (2 Mo), qui sinon
+         * relance la requête pour chaque fenêtre suivante.
          */
         private suspend fun storedRows(fresh: List<CatalogItem>, first: Int): Map<String, ItemEntity> {
             val stored = HashMap<String, ItemEntity>(fresh.size * 2)
-            for (row in dao.itemsAtPositions(sourceId, type.name, first, first + fresh.size)) stored[row.id] = row
+            val end = first + fresh.size
+            for (from in first until end step RANGE_CHUNK) {
+                for (row in dao.itemsAtPositions(sourceId, type.name, from, minOf(from + RANGE_CHUNK, end))) stored[row.id] = row
+            }
             val missing = fresh.mapNotNull { item -> item.id.takeIf { it !in stored } }
             for (chunk in missing.chunked(ID_CHUNK)) {
                 for (row in dao.itemsByIds(sourceId, type.name, chunk)) stored[row.id] = row
@@ -403,8 +404,6 @@ class RoomCatalogStore(
         title == item.title && categoryId == item.categoryId && image == item.image && rating == item.rating &&
             extension == item.extension && num == item.num && addedAt == item.addedAt
 
-    private class Batch(val counts: WriteCounts, val phases: WritePhases, val demotedEarlier: Boolean)
-
     private fun ms(nanos: Long): Long = nanos / 1_000_000
 
     private fun ItemEntity.sameContentAs(other: ItemEntity, ignoringPosition: Boolean = false): Boolean =
@@ -429,6 +428,9 @@ class RoomCatalogStore(
 
     private companion object {
         const val ID_CHUNK = 500
+
+        /** Lignes lues par plage de positions (#134) : environ 1 Mo, une seule fenêtre de curseur. */
+        const val RANGE_CHUNK = 2_000
 
         /** Table temporaire des identifiants vus pendant une actualisation (ticket #60). */
         const val SEEN_TABLE = "sync_seen"
