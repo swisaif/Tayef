@@ -50,6 +50,12 @@ data class LiveStream(
     @SerialName("stream_id") val streamId: String = "",
     @SerialName("stream_icon") val icon: String? = null,
     @SerialName("category_id") val categoryId: String? = null,
+    /** Rattrapage annoncé par le serveur (ticket #87) : `1` si la chaîne a une archive. */
+    @SerialName("tv_archive") val tvArchive: String? = null,
+    /** Durée de l'archive annoncée, en jours. */
+    @SerialName("tv_archive_duration") val tvArchiveDuration: String? = null,
+    /** Identifiant de la chaîne dans le guide des programmes du serveur. */
+    @SerialName("epg_channel_id") val epgChannelId: String? = null,
 )
 
 @Serializable
@@ -79,8 +85,13 @@ data class SeriesStream(
  * Mêmes valeurs par défaut que les classes ci-dessus (`null` d'un champ non nul → texte vide, comme `coerceInputValues`).
  */
 internal object StreamFields {
-    val LIVE = ListFields(listOf("num", "name", "stream_id", "stream_icon", "category_id")) { v ->
-        LiveStream(num = v[0], name = v[1] ?: "", streamId = v[2] ?: "", icon = v[3], categoryId = v[4])
+    val LIVE = ListFields(
+        listOf("num", "name", "stream_id", "stream_icon", "category_id", "tv_archive", "tv_archive_duration", "epg_channel_id"),
+    ) { v ->
+        LiveStream(
+            num = v[0], name = v[1] ?: "", streamId = v[2] ?: "", icon = v[3], categoryId = v[4],
+            tvArchive = v[5], tvArchiveDuration = v[6], epgChannelId = v[7],
+        )
     }
 
     val VOD = ListFields(listOf("stream_id", "name", "stream_icon", "rating", "container_extension", "category_id", "added")) { v ->
@@ -111,6 +122,10 @@ data class CatalogItem(
     val num: String? = null,
     /** LIVE : nombre de variantes (« X », « X HD »…) regroupées sous cette entrée principale ; 1 = aucune. */
     val variantCount: Int = 1,
+    /** LIVE : jours de rattrapage annoncés par le serveur ([fr.swisaif.tayef.domain.catalog.CatchUp]), `null` sans. */
+    val archiveDays: Int? = null,
+    /** LIVE : identifiant de la chaîne dans le guide des programmes du serveur, `null` s'il n'est pas fourni. */
+    val epgChannelId: String? = null,
 ) {
     val favoriteKey: String get() = "${type.name}:$id"
 

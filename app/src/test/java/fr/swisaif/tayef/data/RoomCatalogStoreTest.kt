@@ -68,6 +68,21 @@ class RoomCatalogStoreTest {
     }
 
     @Test
+    fun `a channel keeps its announced catch up and guide id, and gets them when the source starts announcing them`() = runBlocking<Unit> {
+        val plain = CatalogItem(id = "5", title = "Chaîne fictive", image = null, type = ContentType.LIVE, categoryId = "1", num = "5")
+        write("a", ContentType.LIVE, plain, at = 10L)
+        assertEquals(plain, store.item("a", ContentType.LIVE, "5"))
+
+        val announced = plain.copy(archiveDays = 7, epgChannelId = "chaine.fictive")
+        val writer = store.beginSync("a", ContentType.LIVE)
+        writer.putItems(listOf(announced))
+        writer.commit(20L)
+
+        assertEquals("ligne réécrite", 1, writer.counts?.changed)
+        assertEquals(announced, store.item("a", ContentType.LIVE, "5"))
+    }
+
+    @Test
     fun `recent order puts the newest first and missing dates last, ties keep the source order`() = runBlocking<Unit> {
         write(
             "a", ContentType.MOVIE,

@@ -411,6 +411,8 @@
     <string name="sync_diag_details">Catégories %1$s · attente du serveur %2$s · téléchargement %3$s (%4$s) · écriture en base %5$s (%6$d éléments) · validation %7$s · %8$d mises à jour d’écran</string>
     <string name="sync_diag_rows">Lignes en base : nouvelles %1$d · réécrites %2$d (position seule : %3$d) · inchangées %4$d · retirées %5$d · recalculées %6$d</string>
     <string name="sync_diag_phases">Détail : lecture %1$s · calcul %2$s · écriture %3$s · retrait %4$s · recomptage %5$s</string>
+    <string name="sync_diag_archive">Chaînes avec rattrapage annoncé : %1$d (durée maximale : %2$d j)</string>
+    <string name="sync_diag_archive_none">Aucune chaîne n’annonce de rattrapage.</string>
     <string name="sync_diag_compact">Dernier compactage de la base</string>
     <string name="sync_diag_compact_none">Aucun depuis le démarrage</string>
     <string name="sync_diag_note">Mesures sur cet appareil depuis le démarrage de Tayef. Seulement des durées et des tailles : aucune adresse ni identifiant.</string>

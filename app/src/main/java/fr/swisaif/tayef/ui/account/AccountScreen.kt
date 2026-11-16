@@ -834,6 +834,19 @@ private fun SyncDiagnosticDetail(sections: Map<ContentType, SectionDiagnostics>,
                 color = AppColors.TextMuted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
+            // Ticket #87 : rattrapage annoncé par le serveur (vérification sur la vraie source, rien d'autre n'est montré).
+            d.archiveChannels?.let { channels ->
+                Text(
+                    if (channels == 0) {
+                        stringResource(R.string.sync_diag_archive_none)
+                    } else {
+                        stringResource(R.string.sync_diag_archive, channels, d.archiveMaxDays ?: 0)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppColors.TextMuted,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             d.rows?.let { rows ->
                 Text(
                     stringResource(

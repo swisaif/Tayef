@@ -354,6 +354,28 @@ class TayefMigrationTest {
         db.close()
     }
 
+    // ------------------------------------------- 6 → 7 (rattrapage et guide des chaînes, ticket #87)
+
+    @Test
+    fun `6 to 7 adds empty catch up columns, keeps the rows and validates against the exported schema`() {
+        helper.createDatabase("mig-67", 6).apply {
+            execSQL(
+                "INSERT INTO item (sourceId, type, id, categoryId, title, normTitle, image, rating, extension, num, addedAt, position, generation) " +
+                    "VALUES ('src', 'LIVE', '1', '10', 'Chaîne fictive', 'chaine fictive', NULL, NULL, NULL, '1', NULL, 0, 1)",
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("mig-67", 7, true, *TayefMigrations.ALL)
+
+        db.query("SELECT title, archiveDays, epgChannelId FROM item WHERE id = '1'").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("Chaîne fictive", c.getString(0))
+            assertTrue("rattrapage inconnu jusqu'à la prochaine synchronisation", c.isNull(1))
+            assertTrue(c.isNull(2))
+        }
+        db.close()
+    }
+
     @Test
     fun `a new database opened by the application gets the narrowed triggers`() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()

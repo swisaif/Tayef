@@ -258,6 +258,8 @@ class RoomCatalogStore(
                     isPrimary = primary,
                     ratingScore = v.ratingScore,
                     language = v.language,
+                    archiveDays = item.archiveDays,
+                    epgChannelId = item.epgChannelId,
                 )
             }
             val rows = if (demoted.isEmpty()) built else built.map { if (it.id in demoted) it.copy(isPrimary = false) else it }
@@ -424,6 +426,8 @@ class RoomCatalogStore(
         categoryId = categoryId,
         num = num,
         variantCount = variantCount,
+        archiveDays = archiveDays,
+        epgChannelId = epgChannelId,
     )
 
     private companion object {

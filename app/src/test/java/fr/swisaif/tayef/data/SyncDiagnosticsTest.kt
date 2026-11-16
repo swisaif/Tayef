@@ -127,6 +127,30 @@ class SyncDiagnosticsTest {
     }
 
     @Test
+    fun `channels announcing a catch up are counted with the longest duration, other sections are not`() = runBlocking<Unit> {
+        val live = XtreamFixtures.array(
+            """{"stream_id":"1","name":"Archive 7 j","tv_archive":1,"tv_archive_duration":"7"}""",
+            """{"stream_id":"2","name":"Archive 3 j","tv_archive":"1","tv_archive_duration":3}""",
+            """{"stream_id":"3","name":"Sans archive","tv_archive":0,"tv_archive_duration":"7"}""",
+            """{"stream_id":"4","name":"Rien"}""",
+        )
+        val server = FakeXtreamServer(XtreamFixtures.contentA() + (XtreamFixtures.LIVE_STREAMS to live))
+        val repo = XtreamRepository(XtreamApi(server.client, json), json, InMemoryCatalogStore(), clock, diagnostics = diagnostics).also {
+            it.restore(Fixtures.credentials())
+        }
+
+        repo.refresh(ContentType.LIVE)
+        repo.refresh(ContentType.MOVIE)
+
+        val d = diagnostics.sections.value.getValue(ContentType.LIVE)
+        assertEquals(2, d.archiveChannels)
+        assertEquals(7, d.archiveMaxDays)
+        assertNull(diagnostics.sections.value.getValue(ContentType.MOVIE).archiveChannels)
+        val channels = repo.catalogPage(ContentType.LIVE, null, ItemOrder.SOURCE, limit = 10)
+        assertEquals("conservé avec la chaîne", listOf(7, 3, null, null), channels.sortedBy { it.id }.map { it.archiveDays })
+    }
+
+    @Test
     fun `the compaction time is kept`() {
         assertNull(diagnostics.lastCompactMs.value)
         diagnostics.recordCompact(1_234L)
