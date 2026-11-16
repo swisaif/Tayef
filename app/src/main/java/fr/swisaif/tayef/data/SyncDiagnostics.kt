@@ -43,6 +43,10 @@ data class SectionDiagnostics(
     val rows: WriteCounts? = null,
     /** Temps d'écriture par étape (ticket #132) ; `null` si non mesurés. */
     val phases: WritePhases? = null,
+    /** Direct : chaînes qui annoncent un rattrapage (ticket #87), `null` avant le premier lot ou pour une autre section. */
+    val archiveChannels: Int? = null,
+    /** Direct : plus longue durée d'archive annoncée, en jours. */
+    val archiveMaxDays: Int? = null,
     /** Mises à jour envoyées aux écrans pendant la synchronisation. */
     val screenUpdates: Int = 0,
     /** Type de l'erreur (nom de classe), ou `null`. */
@@ -111,6 +115,14 @@ class SectionRecorder internal constructor(
         change { it.copy(writeMs = it.writeMs + ms, items = items, rows = rows ?: it.rows, phases = phases ?: it.phases) }
 
     fun screenUpdate() = change { it.copy(screenUpdates = it.screenUpdates + 1) }
+
+    /** Ticket #87 : jours d'archive annoncés par les chaînes d'un lot (seulement celles qui en annoncent). */
+    fun archive(days: List<Int>) = change {
+        it.copy(
+            archiveChannels = (it.archiveChannels ?: 0) + days.size,
+            archiveMaxDays = listOfNotNull(it.archiveMaxDays, days.maxOrNull()).maxOrNull(),
+        )
+    }
 
     fun committed(ms: Long, rows: WriteCounts? = null, phases: WritePhases? = null) =
         change { it.copy(commitMs = ms, rows = rows ?: it.rows, phases = phases ?: it.phases) }

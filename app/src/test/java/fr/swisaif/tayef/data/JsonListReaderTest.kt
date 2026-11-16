@@ -64,7 +64,7 @@ class JsonListReaderTest {
 
     private val knownKeys = listOf(
         "num", "name", "stream_id", "stream_icon", "category_id", "rating", "container_extension", "added", "series_id", "cover",
-        "last_modified",
+        "last_modified", "tv_archive", "tv_archive_duration", "epg_channel_id",
     )
     private val otherKeys = listOf("stream_type", "rating_5based", "is_adult", "category_ids", "tmdb", "trailer", "plot", "cast", "x")
 

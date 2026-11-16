@@ -87,6 +87,10 @@ data class ItemEntity(
     @ColumnInfo(defaultValue = "0") val ratingScore: Double = 0.0,
     /** Langue reconnue à l'écriture (`ContentLanguage`, ticket #108) : `fr`, `en`, `ar`, `de`… ; `null` si inconnue. */
     val language: String? = null,
+    /** LIVE : jours de rattrapage annoncés par le serveur (ticket #87), `null` sans. */
+    val archiveDays: Int? = null,
+    /** LIVE : identifiant de la chaîne dans le guide des programmes du serveur (ticket #87). */
+    val epgChannelId: String? = null,
 )
 
 /**

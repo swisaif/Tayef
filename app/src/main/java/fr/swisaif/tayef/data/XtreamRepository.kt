@@ -6,6 +6,7 @@ import fr.swisaif.tayef.data.paging.CatalogReader
 import fr.swisaif.tayef.domain.Clock
 import fr.swisaif.tayef.domain.SystemWallClock
 import fr.swisaif.tayef.domain.catalog.AddedDate
+import fr.swisaif.tayef.domain.catalog.CatchUp
 import fr.swisaif.tayef.domain.catalog.ContentLanguage
 import fr.swisaif.tayef.domain.catalog.CoverCandidate
 import fr.swisaif.tayef.domain.catalog.DetailExtras
@@ -146,7 +147,11 @@ class XtreamRepository(
     private val live = Section(ContentType.LIVE, "get_live_categories") { c, stats ->
         api.streamList(c, "get_live_streams", StreamFields.LIVE, stats = stats).map { batch ->
             batch.filter { it.streamId.isNotBlank() }.map { s ->
-                CatalogItem(s.streamId, s.name, s.icon, ContentType.LIVE, categoryId = s.categoryId, num = s.num)
+                CatalogItem(
+                    s.streamId, s.name, s.icon, ContentType.LIVE, categoryId = s.categoryId, num = s.num,
+                    archiveDays = CatchUp.archiveDays(s.tvArchive, s.tvArchiveDuration),
+                    epgChannelId = s.epgChannelId?.trim()?.takeIf { it.isNotEmpty() },
+                )
             }
         }
     }
@@ -768,6 +773,8 @@ class XtreamRepository(
                     val writeStart = clock.elapsedMs()
                     writer.putItems(batch)
                     recorder?.wrote(clock.elapsedMs() - writeStart, writer.itemCount, writer.counts, writer.phases)
+                    // Ticket #87 : rattrapage annoncé par le serveur, compté pour le diagnostic (aucune autre donnée).
+                    if (type == ContentType.LIVE) recorder?.archive(batch.mapNotNull { it.archiveDays })
                     _loadedItems.value = writer.itemCount
                     section.dataVersion.incrementAndGet()
                     if (progressive && notifyChanged(section, force = false)) recorder?.screenUpdate()

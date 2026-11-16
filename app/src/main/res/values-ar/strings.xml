@@ -413,6 +413,8 @@
     <string name="sync_diag_details">الفئات %1$s · انتظار الخادم %2$s · التنزيل %3$s (%4$s) · الكتابة في القاعدة %5$s (%6$d عنصر) · التثبيت %7$s · %8$d تحديث للشاشة</string>
     <string name="sync_diag_rows">الأسطر في القاعدة: جديدة %1$d · أعيدت كتابتها %2$d (الموضع فقط: %3$d) · دون تغيير %4$d · محذوفة %5$d · أعيد حسابها %6$d</string>
     <string name="sync_diag_phases">التفاصيل: القراءة %1$s · الحساب %2$s · الكتابة %3$s · الحذف %4$s · إعادة العد %5$s</string>
+    <string name="sync_diag_archive">قنوات تعلن عن إعادة المشاهدة: %1$d (أقصى مدة: %2$d ي)</string>
+    <string name="sync_diag_archive_none">لا توجد قناة تعلن عن إعادة المشاهدة.</string>
     <string name="player_setting_stream">معلومات البث</string>
     <string name="stream_info_none">لا توجد معلومات عن البث حاليًا.</string>
     <string name="stream_info_resolution">الدقة</string>

@@ -153,6 +153,17 @@ object TayefMigrations {
      * Version des règles des colonnes calculées enregistrée avec l'état de chaque section (ticket #132). Les sections
      * existantes prennent 0 (inconnue) : leur prochaine synchronisation recalcule tout une fois, sans rien effacer.
      */
+    /**
+     * Rattrapage annoncé et identifiant de guide des chaînes (ticket #87). Vides pour les lignes existantes : la
+     * synchronisation suivante les remplit pour les chaînes qui les annoncent (la ligne a changé, elle est réécrite).
+     */
+    val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE item ADD COLUMN archiveDays INTEGER")
+            db.execSQL("ALTER TABLE item ADD COLUMN epgChannelId TEXT")
+        }
+    }
+
     val MIGRATION_5_6: Migration = object : Migration(5, 6) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE sync_state ADD COLUMN rulesVersion INTEGER NOT NULL DEFAULT 0")
@@ -185,6 +196,6 @@ object TayefMigrations {
     }
 
     /** Toutes les migrations, dans l'ordre ; aucune migration destructive de repli n'est configurée. */
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
 }
 
