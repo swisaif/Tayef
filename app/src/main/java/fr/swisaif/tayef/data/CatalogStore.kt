@@ -74,6 +74,8 @@ data class CatalogQuery(
     val excludedCategories: Set<String> = emptySet(),
     /** Seulement les chaînes qui annoncent un rattrapage (groupe « Replay », ticket #146). */
     val catchUpOnly: Boolean = false,
+    /** Seulement les chaînes qui donnent un identifiant de guide (`epg_channel_id`, test du guide, ticket #88). */
+    val guideIdOnly: Boolean = false,
 )
 
 /** Périmètre d'une recherche limitée à un groupe : une seule section, et les catégories de ce groupe. */
