@@ -247,6 +247,52 @@ class CatalogLayoutBuilderTest {
     }
 
     @Test
+    fun `replay follows the Maghreb with only the server categories announcing catch up, tunisian first`() {
+        // Chaînes qui annoncent un rattrapage : « Tunisia Sport » (2), « TUNISIE » (1), beIN FR (5) ; sans catégorie et vide ignorées.
+        val catchUp: Map<String?, Int> = mapOf("2" to 3, "1" to 4, "5" to 6, "15" to 2, null to 1, "99" to 5)
+        val layout = CatalogLayoutBuilder.build(ContentType.LIVE, liveCategories, liveCounts, catchUpCounts = catchUp)
+
+        assertEquals(
+            listOf(
+                GroupId.LIVE_MAGHREB, GroupId.LIVE_REPLAY, GroupId.LIVE_BEIN, GroupId.LIVE_SPORT, GroupId.LIVE_NEWS,
+                GroupId.LIVE_ENTERTAINMENT, GroupId.LIVE_DOC_KIDS, GroupId.LIVE_ALL,
+            ),
+            layout.groups.map { it.id },
+        )
+        val replay = layout.group(GroupId.LIVE_REPLAY)!!
+        assertTrue(replay.catchUpOnly)
+        assertEquals(CategoryScope.Only(setOf("1", "2", "5")), replay.scope)
+        assertEquals(4 + 3 + 6, replay.itemCount)
+        assertEquals(setOf("1", "2"), replay.priorityCategoryIds)
+        assertEquals(
+            "sous-catégories : noms du serveur, dans son ordre, effectifs des chaînes avec rattrapage",
+            listOf(Triple("category:1", "TUNISIE | Nationales", 4), Triple("category:2", "Tunisia Sport", 3), Triple("category:5", "BEIN SPORTS FR", 6)),
+            replay.optionsOf(FilterDimension.CATEGORY).map { Triple(it.id, it.categoryName, it.itemCount) },
+        )
+        assertTrue("les autres groupes ne filtrent pas le rattrapage", layout.groups.filter { it.id != GroupId.LIVE_REPLAY }.none { it.catchUpOnly })
+    }
+
+    @Test
+    fun `replay needs announced catch up, sits before all channels without Maghreb and never duplicates all channels`() {
+        assertNull(CatalogLayoutBuilder.build(ContentType.LIVE, liveCategories, liveCounts).group(GroupId.LIVE_REPLAY))
+
+        val categories = cats("1" to "NEWS | Actualités", "2" to "Cinéma FR", "3" to "Radio")
+        val counts: Map<String?, Int> = mapOf("1" to 5, "2" to 4, "3" to 3)
+        val oneCategory = CatalogLayoutBuilder.build(ContentType.LIVE, categories, counts, catchUpCounts = mapOf("1" to 2))
+        assertEquals(
+            listOf(GroupId.LIVE_NEWS, GroupId.LIVE_ENTERTAINMENT, GroupId.LIVE_REPLAY, GroupId.LIVE_ALL),
+            oneCategory.groups.map { it.id },
+        )
+        assertTrue("une seule catégorie : pas de sous-catégorie", oneCategory.group(GroupId.LIVE_REPLAY)!!.filters.isEmpty())
+
+        val everything = CatalogLayoutBuilder.build(ContentType.LIVE, categories, counts, catchUpCounts = counts)
+        assertNull("toutes les chaînes ont le rattrapage : doublon de « Toutes les chaînes »", everything.group(GroupId.LIVE_REPLAY))
+
+        val films = CatalogLayoutBuilder.build(ContentType.MOVIE, categories, counts, catchUpCounts = mapOf("1" to 2))
+        assertTrue(films.groups.none { it.id == GroupId.LIVE_REPLAY })
+    }
+
+    @Test
     fun `the competition mapping follows the D18 event table`() {
         val rules = LiveCategoryRules.DEFAULT
         val expected = listOf(

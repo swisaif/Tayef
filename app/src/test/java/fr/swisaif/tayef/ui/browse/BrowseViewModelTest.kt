@@ -87,8 +87,10 @@ class BrowseViewModelTest {
     private fun series(id: String, name: String, category: String, added: Long) =
         """{"series_id":"$id","name":"$name","cover":"","rating":"7","category_id":"$category","added":"${BASE + added}","last_modified":"${BASE + added}"}"""
 
-    private fun live(id: String, name: String, category: String, num: Int) =
-        """{"num":$num,"name":"$name","stream_id":$id,"stream_icon":"","category_id":"$category"}"""
+    private fun live(id: String, name: String, category: String, num: Int, archiveDays: Int? = null): String {
+        val archive = archiveDays?.let { ""","tv_archive":1,"tv_archive_duration":"$it"""" }.orEmpty()
+        return """{"num":$num,"name":"$name","stream_id":$id,"stream_icon":"","category_id":"$category"$archive}"""
+    }
 
     private fun category(id: String, name: String) = """{"category_id":"$id","category_name":"$name"}"""
 
@@ -115,8 +117,8 @@ class BrowseViewModelTest {
         return repository
     }
 
-    private suspend fun synced(): XtreamRepository {
-        server.setContent(content())
+    private suspend fun synced(content: Map<String, String> = content()): XtreamRepository {
+        server.setContent(content)
         val repo = repository()
         ContentType.entries.forEach { repo.refresh(it) }
         server.clearRequests()
@@ -307,6 +309,41 @@ class BrowseViewModelTest {
 
         vm.toggleSubset(Subset.RECENT)
         assertEquals(listOf("104"), vm.ids())
+    }
+
+    @Test
+    fun `the replay group follows the maghreb and keeps only the channels announcing an archive, by server category`() = runBlocking<Unit> {
+        // Le rattrapage est annoncé par la variante « TN1 HD » et non par « TN1 » : « Replay » montre chaque chaîne qui l'annonce.
+        val withArchive = content() + (
+            XtreamFixtures.LIVE_STREAMS to XtreamFixtures.array(
+                live("101", "TN1", "1", 1), live("102", "TN1 HD", "1", 2, archiveDays = 7), live("103", "TN2", "1", 3, archiveDays = 3),
+                live("104", "BEIN 1", "2", 4, archiveDays = 7), live("105", "Radio un", "3", 5),
+            )
+        )
+        val vm = viewModel(synced(withArchive), BrowseFamily.LIVE, ContentType.LIVE)
+
+        assertEquals(
+            listOf(GroupId.LIVE_MAGHREB, GroupId.LIVE_REPLAY, GroupId.LIVE_BEIN, GroupId.LIVE_ALL),
+            vm.state.value.shortcuts.map { it.id },
+        )
+        assertEquals("le Direct s'ouvre toujours sur le premier groupe", GroupId.LIVE_MAGHREB, vm.state.value.selection.group)
+
+        server.clearRequests()
+        vm.select(GroupId.LIVE_REPLAY)
+        assertEquals("tunisiennes d'abord, sans chaîne sans rattrapage", listOf("102", "103", "104"), vm.ids())
+        assertEquals(3, vm.total.value)
+
+        val replay = vm.state.value.group!!
+        assertEquals(listOf("category:1" to 2, "category:2" to 1), replay.optionsOf(FilterDimension.CATEGORY).map { it.id to it.itemCount })
+        vm.toggleOption(replay.optionsOf(FilterDimension.CATEGORY).single { it.id == "category:2" })
+        assertEquals(listOf("104"), vm.ids())
+        assertTrue("aucun téléchargement : ${server.requests}", server.requests.isEmpty())
+    }
+
+    @Test
+    fun `no replay group when no channel announces an archive`() = runBlocking<Unit> {
+        val vm = viewModel(synced(), BrowseFamily.LIVE, ContentType.LIVE)
+        assertTrue(vm.state.value.shortcuts.none { it.id == GroupId.LIVE_REPLAY })
     }
 
     // ----------------------------------------------------------- Erreurs et contexte

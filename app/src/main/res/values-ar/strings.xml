@@ -263,6 +263,7 @@
     <string name="movies_top_rated_scope">من بين أفلام مكتبتك، حسب التقييم الذي يوفره المصدر</string>
     <string name="browse_shortcut_other_movies">فئات أخرى</string>
     <string name="live_group_maghreb">تونس / المغرب العربي</string>
+    <string name="live_group_replay">إعادة المشاهدة</string>
     <string name="live_group_bein">beIN Sports</string>
     <string name="live_group_sport">الرياضة والأحداث</string>
     <string name="live_group_news">الأخبار والقنوات العامة</string>
@@ -477,6 +478,7 @@
     <string name="player_subtitle_file_invalid">ملف غير معروف: SRT أو VTT فقط.</string>
     <string name="search_voice">إملاء</string>
     <string name="search_voice_prompt">قل ما تبحث عنه</string>
+    <string name="live_catchup_badge">إعادة · %1$d ي</string>
     <string name="sync_diag_compact">آخر ضغط لقاعدة البيانات</string>
     <string name="sync_diag_compact_none">لا شيء منذ التشغيل</string>
     <string name="sync_diag_note">قياسات على هذا الجهاز منذ تشغيل Tayef. مدد وأحجام فقط: لا عنوان ولا معرّفات.</string>

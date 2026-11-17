@@ -80,6 +80,7 @@ fun groupLabelRes(id: GroupId): Int = when (id) {
     GroupId.MOVIES_TOP_RATED -> R.string.movies_group_top_rated
     GroupId.OTHER_MOVIES -> R.string.browse_shortcut_other_movies
     GroupId.LIVE_MAGHREB -> R.string.live_group_maghreb
+    GroupId.LIVE_REPLAY -> R.string.live_group_replay
     GroupId.LIVE_BEIN -> R.string.live_group_bein
     GroupId.LIVE_SPORT -> R.string.live_group_sport
     GroupId.LIVE_NEWS -> R.string.live_group_news

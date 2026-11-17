@@ -162,9 +162,11 @@ object BrowseQueries {
             ids = if (selection.subset == Subset.ALL) null else subsetIds,
             order = order ?: spec.order ?: defaultOrder(type),
             // Variantes d'une chaîne et versions d'une même œuvre (#109) : une seule carte, les autres depuis la fiche.
-            collapseVariants = true,
+            // « Replay » : chaque chaîne avec rattrapage, la variante qui l'annonce n'étant pas toujours la principale.
+            collapseVariants = !spec.catchUpOnly,
             priorityCategoryIds = if (selection.options.isEmpty()) spec.priorityCategoryIds else emptySet(),
             ratedOnly = spec.ratedOnly,
+            catchUpOnly = spec.catchUpOnly,
         )
     }
 }

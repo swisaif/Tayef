@@ -265,7 +265,11 @@ class BrowseViewModel(
                     // Calcul des groupes (quelques centaines de noms) : hors du thread principal.
                     // « Les mieux notés » (ticket #6) : nombre de films notés, une requête de comptage locale.
                     val rated = if (type == ContentType.MOVIE) ratedMovieCount() else 0
-                    val layout = withContext(Dispatchers.Default) { CatalogLayoutBuilder.build(type, categories, counts, ratedCount = rated) }
+                    // « Replay » (ticket #146) : chaînes qui annoncent un rattrapage, une requête de comptage locale.
+                    val catchUp = if (type == ContentType.LIVE) attempt { repository.catchUpCounts() }.getOrDefault(emptyMap()) else emptyMap()
+                    val layout = withContext(Dispatchers.Default) {
+                        CatalogLayoutBuilder.build(type, categories, counts, ratedCount = rated, catchUpCounts = catchUp)
+                    }
                     // Première actualisation en cours : les catégories arrivent avant les premiers contenus. Une section sans
                     // contenu *et* incomplète reste « inconnue » (ses raccourcis restent proposés, rien ne saute à une autre
                     // section, aucun second téléchargement n'est déclenché).

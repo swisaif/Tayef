@@ -116,6 +116,8 @@ class RoomCatalogStore(
         // SQLite limite le nombre de variables d'une requête : lots de 500.
         ids.distinct().chunked(ID_CHUNK).flatMap { chunk -> dao.itemsByIds(sourceId, type.name, chunk) }.map { it.toItem() }
 
+    override suspend fun catchUpCounts(sourceId: String): Map<String?, Int> = dao.catchUpCounts(sourceId).associate { it.categoryId to it.n }
+
     override suspend fun beginSync(sourceId: String, type: ContentType): SectionWriter {
         val state = dao.syncState(sourceId, type.name)
         val previous = state?.generation ?: 0L

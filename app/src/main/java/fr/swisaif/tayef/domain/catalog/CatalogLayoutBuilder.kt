@@ -28,10 +28,12 @@ object CatalogLayoutBuilder {
         rules: LiveCategoryRules = LiveCategoryRules.DEFAULT,
         /** Films avec une note exploitable ([MovieRating]) dans l'index local : 0 = pas de groupe « Les mieux notés ». */
         ratedCount: Int = 0,
+        /** Chaînes qui annoncent un rattrapage, par catégorie (index local) : vide = pas de groupe « Replay ». */
+        catchUpCounts: Map<String?, Int> = emptyMap(),
     ): SectionLayout = when (type) {
         ContentType.SERIES -> SectionLayout(type, series(categories, counts))
         ContentType.MOVIE -> SectionLayout(type, movies(categories, counts, ratedCount))
-        ContentType.LIVE -> SectionLayout(type, live(categories, counts, rules))
+        ContentType.LIVE -> SectionLayout(type, live(categories, counts, rules, catchUpCounts))
     }
 
     // ----------------------------------------------------------------- Séries
@@ -167,7 +169,12 @@ object CatalogLayoutBuilder {
 
     // ------------------------------------------------------------------- Live
 
-    private fun live(categories: List<Category>, counts: Map<String?, Int>, rules: LiveCategoryRules): List<GroupSpec> {
+    private fun live(
+        categories: List<Category>,
+        counts: Map<String?, Int>,
+        rules: LiveCategoryRules,
+        catchUpCounts: Map<String?, Int>,
+    ): List<GroupSpec> {
         val total = counts.values.sum()
         if (total <= 0) return emptyList()
         val visible = withItems(categories, counts)
@@ -252,8 +259,34 @@ object CatalogLayoutBuilder {
 
         // Un groupe qui reprendrait à lui seul tout le catalogue ferait doublon avec « Toutes les chaînes ».
         val redundant = groups.size == 1 && groups.single().itemCount == total
-        val themed = if (redundant) emptyList() else groups
+        val themed = if (redundant) ArrayList() else groups
+        replay(visible, placed.filter { it.tunisian }.mapTo(HashSet()) { it.category.id }, catchUpCounts, total)?.let { replay ->
+            // Juste après « Tunisie / Maghreb » ; sans lui, avant « Toutes les chaînes » (jamais le groupe ouvert d'office).
+            val maghreb = themed.indexOfFirst { it.id == GroupId.LIVE_MAGHREB }
+            themed.add(if (maghreb >= 0) maghreb + 1 else themed.size, replay)
+        }
         return themed + GroupSpec(GroupId.LIVE_ALL, CategoryScope.All, total, emptyList())
+    }
+
+    /**
+     * « Replay » (ticket #146) : seulement les chaînes qui **annoncent** un rattrapage (`tv_archive`, index local), dans les
+     * catégories du serveur qui en ont ; ces catégories, sous leur nom d'origine, servent de filtres (s'il y en a au moins
+     * deux). Tunisiennes d'abord, comme « Tunisie / Maghreb ». Aucun groupe sans rattrapage annoncé, ni s'il reprendrait
+     * toutes les chaînes (doublon de « Toutes les chaînes », où le repère « Revoir » suffit).
+     */
+    private fun replay(visible: List<Category>, tunisianIds: Set<String>, catchUpCounts: Map<String?, Int>, total: Int): GroupSpec? {
+        val cats = visible.filter { (catchUpCounts[it.id] ?: 0) > 0 }
+        val ids = cats.mapTo(LinkedHashSet()) { it.id }
+        val n = count(ids, catchUpCounts)
+        if (n <= 0 || n >= total) return null
+        return GroupSpec(
+            GroupId.LIVE_REPLAY,
+            CategoryScope.Only(ids),
+            n,
+            categoryOptions(cats, catchUpCounts),
+            priorityCategoryIds = ids.filterTo(LinkedHashSet()) { it in tunisianIds },
+            catchUpOnly = true,
+        )
     }
 
     // ---------------------------------------------------------------- Commun

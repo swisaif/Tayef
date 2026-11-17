@@ -50,10 +50,10 @@ import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import fr.swisaif.tayef.R
-import fr.swisaif.tayef.ui.common.ParentalUnlockDialog
 import fr.swisaif.tayef.data.AppContainer
 import fr.swisaif.tayef.data.CatalogItem
 import fr.swisaif.tayef.data.ContentType
@@ -75,6 +75,7 @@ import fr.swisaif.tayef.ui.common.ContentMenuState
 import fr.swisaif.tayef.ui.common.ContentMenuTarget
 import fr.swisaif.tayef.ui.common.FavoriteBadge
 import fr.swisaif.tayef.ui.common.OpeningFocus
+import fr.swisaif.tayef.ui.common.ParentalUnlockDialog
 import fr.swisaif.tayef.ui.common.RemoteImage
 import fr.swisaif.tayef.ui.common.addedLabel
 import fr.swisaif.tayef.ui.common.catalogIndicator
@@ -606,6 +607,15 @@ private fun LiveChannelRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            // Ticket #146 : repère des chaînes qui annoncent un rattrapage (« Revoir » dans le menu d'appui long).
+            channel.archiveDays?.let { days ->
+                Text(
+                    stringResource(R.string.live_catchup_badge, days),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = AppColors.Marquee,
+                    maxLines = 1,
+                )
+            }
             if (isFavorite) FavoriteBadge(size = 36.dp)
         }
     }
