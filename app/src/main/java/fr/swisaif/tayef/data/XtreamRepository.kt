@@ -545,14 +545,23 @@ class XtreamRepository(
      * début lisible.
      */
     fun replayItem(streamId: String, channelName: String, programme: ArchiveProgramme): PlayItem? {
-        val c = creds()
-        val (url, fallback) = CatchUp.urls(c.server, Uri.encode(c.username), Uri.encode(c.password), streamId, programme) ?: return null
+        val (url, fallback) = replayUrls(streamId, programme, 0) ?: return null
         return PlayItem(
             title = programme.title.ifBlank { channelName },
             url = url,
             fallbackUrl = fallback,
             subtitle = channelName,
+            replay = ReplaySource(streamId, programme),
         )
+    }
+
+    /**
+     * Adresses d'archive (forme « chemin », puis « requête » de secours) commençant à la minute [offsetMinutes] du
+     * programme : avance, retour et reprise d'un programme revu (ticket #87). `null` sans compte ou sans heure lisible.
+     */
+    fun replayUrls(streamId: String, programme: ArchiveProgramme, offsetMinutes: Int): Pair<String, String>? {
+        val c = credentials ?: return null
+        return CatchUp.urls(c.server, Uri.encode(c.username), Uri.encode(c.password), streamId, programme, offsetMinutes)
     }
 
     // ------------------------------------------------------------- Recherche

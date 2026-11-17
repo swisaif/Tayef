@@ -85,5 +85,20 @@ class ReplayRepositoryTest {
         assertNull(item.progress)
         assertNull(item.favorite)
         assertNull(item.liveStreamId)
+        assertEquals(ReplaySource("42", programme), item.replay)
+        assertEquals(30 * 60_000L, item.replay!!.lengthMs)
+    }
+
+    @Test
+    fun `addresses at a later minute of the programme ask for the remaining minutes, both forms`() = runBlocking<Unit> {
+        val repo = repository()
+        val programme = repo.archiveGuide("42").first()
+        val (path, query) = repo.replayUrls("42", programme, 12)!!
+        val c = Fixtures.credentials()
+        assertTrue(path, path.endsWith("/timeshift/${c.username}/${c.password}/18/2026-11-16:08-12/42.ts"))
+        assertTrue(query, query.contains("stream=42&start=2026-11-16:08-12&duration=18"))
+        assertEquals(repo.replayItem("42", "Chaîne fictive", programme)!!.url, repo.replayUrls("42", programme, 0)!!.first)
+
+        assertNull("sans compte, aucune adresse", repository().also { it.logout() }.replayUrls("42", programme, 12))
     }
 }

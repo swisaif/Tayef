@@ -471,6 +471,13 @@
     <string name="replay_none">لا يعرض دليل هذه القناة أي برنامج لإعادة المشاهدة.</string>
     <string name="replay_no_archive">هذه القناة لا تعلن عن إعادة المشاهدة.</string>
     <string name="replay_failed">تعذّرت قراءة دليل القناة.</string>
+    <string name="player_replay_position">التشغيل عند %1$s</string>
+    <string name="stream_info_replay_seek">التقديم / الإرجاع</string>
+    <string name="stream_info_replay_seek_stream">داخل البث</string>
+    <string name="stream_info_replay_seek_minute">بالدقيقة (عنوان جديد)</string>
+    <string name="stream_info_replay_form">عنوان الأرشيف</string>
+    <string name="stream_info_replay_form_path">صيغة المسار</string>
+    <string name="stream_info_replay_form_query">صيغة الاستعلام (احتياطية)</string>
     <string name="player_subtitle_file_add">إضافة ملف ترجمة…</string>
     <string name="player_subtitle_file_remove">إزالة الملف المضاف</string>
     <string name="player_subtitle_file_label">ملف مضاف</string>

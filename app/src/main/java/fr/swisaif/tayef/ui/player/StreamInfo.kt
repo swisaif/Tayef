@@ -91,6 +91,10 @@ data class StreamSnapshot(
     val bufferedMs: Long? = null,
     val bandwidthBps: Long? = null,
     val droppedFrames: Int = 0,
+    /** Programme revu (#87) : le flux permet-il d'avancer et reculer ? `null` hors rattrapage. */
+    val replaySeekable: Boolean? = null,
+    /** Programme revu : forme « requête » (secours) de l'adresse d'archive en cours ; `null` hors rattrapage. Jamais l'adresse. */
+    val replayQueryForm: Boolean? = null,
 )
 
 /** Instantané des formats en cours et des mesures de [stats] ; à lire sur le fil du lecteur (fil principal). */
@@ -117,15 +121,25 @@ fun StreamStatsListener.snapshot(player: ExoPlayer): StreamSnapshot {
     )
 }
 
-/** Page « Infos du flux » des réglages du lecteur : relue chaque seconde, seulement ce que Media3 annonce. */
+/**
+ * Page « Infos du flux » des réglages du lecteur : relue chaque seconde, seulement ce que Media3 annonce. Programme revu
+ * ([replayQueryForm] non nul) : si le flux permet d'avancer et reculer, et la forme d'adresse d'archive utilisée.
+ */
 @UnstableApi
 @Composable
-fun StreamInfoPage(player: ExoPlayer, stats: StreamStatsListener) {
-    var snapshot by remember { mutableStateOf(stats.snapshot(player)) }
+fun StreamInfoPage(player: ExoPlayer, stats: StreamStatsListener, replayQueryForm: () -> Boolean? = { null }) {
+    fun read(): StreamSnapshot {
+        val queryForm = replayQueryForm()
+        return stats.snapshot(player).copy(
+            replaySeekable = queryForm?.let { player.isCurrentMediaItemSeekable },
+            replayQueryForm = queryForm,
+        )
+    }
+    var snapshot by remember { mutableStateOf(read()) }
     LaunchedEffect(player) {
         while (true) {
             delay(1_000)
-            snapshot = stats.snapshot(player)
+            snapshot = read()
         }
     }
     StreamInfoContent(snapshot)
@@ -167,6 +181,12 @@ private fun streamLines(s: StreamSnapshot): List<Pair<String, String>> = buildLi
     }
     s.bandwidthBps?.let { add(stringResource(R.string.stream_info_network) to bitrateLabel(it)) }
     if (s.width != null || s.audioCodec != null) add(stringResource(R.string.stream_info_dropped) to s.droppedFrames.toString())
+    s.replaySeekable?.let { seekable ->
+        add(stringResource(R.string.stream_info_replay_seek) to stringResource(if (seekable) R.string.stream_info_replay_seek_stream else R.string.stream_info_replay_seek_minute))
+    }
+    s.replayQueryForm?.let { query ->
+        add(stringResource(R.string.stream_info_replay_form) to stringResource(if (query) R.string.stream_info_replay_form_query else R.string.stream_info_replay_form_path))
+    }
 }
 
 @Composable

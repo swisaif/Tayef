@@ -1,5 +1,6 @@
 package fr.swisaif.tayef.data
 
+import fr.swisaif.tayef.domain.catalog.ArchiveProgramme
 import fr.swisaif.tayef.domain.progress.ProgressTarget
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -249,7 +250,15 @@ data class PlayItem(
     /** Favori basculé depuis le lecteur : la chaîne, le film, ou la série d'un épisode. */
     val favorite: FavoriteItem? = null,
     val info: PlayInfo? = null,
+    /** Programme revu (rattrapage, ticket #87) : de quoi recomposer l'adresse à une autre minute. Aucune adresse ni identifiant. */
+    val replay: ReplaySource? = null,
 )
+
+/** Chaîne et programme d'un rattrapage : le lecteur demande au dépôt l'adresse à la minute voulue ([ReplaySource.programme]). */
+data class ReplaySource(val streamId: String, val programme: ArchiveProgramme) {
+    /** Durée du programme selon le guide du serveur. */
+    val lengthMs: Long get() = (programme.endMs - programme.startMs).coerceAtLeast(0)
+}
 
 /** File de lecture partagée entre l'écran appelant et le lecteur (zapping, épisode suivant). */
 class PlaybackQueue {
