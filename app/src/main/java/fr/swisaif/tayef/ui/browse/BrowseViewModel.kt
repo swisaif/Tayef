@@ -68,6 +68,15 @@ import kotlinx.coroutines.withContext
  *
  * Contexte de session : chemin = groupe et filtres (préfixe `local:`, valide sans catalogue), défilement et focus.
  */
+/** Entrées de la requête des contenus, regroupées (au-delà de cinq flux, `combine` n'a pas de forme typée). */
+private data class Inputs(
+    val selection: BrowseSelection,
+    val layouts: Map<ContentType, SectionLayout>,
+    val favorites: List<FavoriteItem>,
+    val recents: List<String>,
+    val sourceOrder: Set<ContentType>,
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class BrowseViewModel(
     private val repository: XtreamRepository,
@@ -82,6 +91,8 @@ class BrowseViewModel(
     /** Sections (films, séries) affichées dans l'ordre de la source (ticket #93), mémorisé par section. */
     private val sourceOrderTypes: Flow<Set<ContentType>> = flowOf(emptySet()),
     private val saveSourceOrder: suspend (ContentType, Boolean) -> Unit = { _, _ -> },
+    /** Ticket #146 : chaînes qui annoncent un rattrapage (bouton « Rattrapage » du Direct). */
+    private val catchUpIds: Flow<Set<String>> = flowOf(emptySet()),
 ) : ViewModel() {
 
     data class UiState(
@@ -195,9 +206,12 @@ class BrowseViewModel(
 
     /** Contenus du groupe, par pages. `cachedIn` : survit aux changements de configuration et aux retours d'écran. */
     val items: Flow<PagingData<CatalogItem>> = combine(
-        selectionFlow, layoutsFlow, favoriteItems, recentIds, sourceOrderState,
-    ) { selection, layouts, favorites, recents, sourceOrder ->
-        queryFor(selection, layouts, favorites, recents, sourceOrder)
+        combine(selectionFlow, layoutsFlow, favoriteItems, recentIds, sourceOrderState) { selection, layouts, favorites, recents, sourceOrder ->
+            Inputs(selection, layouts, favorites, recents, sourceOrder)
+        },
+        catchUpIds,
+    ) { inputs, catchUp ->
+        queryFor(inputs.selection, inputs.layouts, inputs.favorites, inputs.recents, inputs.sourceOrder, catchUp)
     }
         .distinctUntilChanged()
         .flatMapLatest { query ->
@@ -334,6 +348,7 @@ class BrowseViewModel(
         favorites: List<FavoriteItem>,
         recents: List<String>,
         sourceOrder: Set<ContentType>,
+        catchUp: Set<String>,
     ): CatalogQuery? {
         val sourceId = repository.sourceId ?: return null
         val spec = BrowseQueries.shortcuts(family, layouts).firstOrNull { it.id == selection.group }?.spec ?: return null
@@ -341,6 +356,7 @@ class BrowseViewModel(
             Subset.ALL -> emptySet()
             Subset.FAVORITES -> favorites.filter { it.type == spec.id.type && it.sourceId == sourceId }.mapTo(HashSet()) { it.id }
             Subset.RECENT -> if (spec.id.type == ContentType.LIVE) recents.toSet() else emptySet()
+            Subset.CATCHUP -> if (spec.id.type == ContentType.LIVE) catchUp else emptySet()
         }
         val order = BrowseQueries.chosenOrder(spec, spec.id.type in sourceOrder)
         return BrowseQueries.query(sourceId, selection.pruned(spec), spec, subsetIds, order)

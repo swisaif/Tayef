@@ -140,6 +140,7 @@ class BrowseViewModelTest {
         sync: MutableStateFlow<SyncState> = MutableStateFlow(SyncState()),
         sourceOrder: MutableStateFlow<Set<ContentType>> = MutableStateFlow(emptySet()),
         saved: MutableList<Pair<ContentType, Boolean>> = mutableListOf(),
+        catchUp: Set<String> = emptySet(),
     ) = viewModels.track(BrowseViewModel(
         repository = repository,
         sessionState = SessionStateManager(InMemorySnapshotStore(), clock, scope),
@@ -152,6 +153,7 @@ class BrowseViewModelTest {
         initialGroupKey = group,
         sourceOrderTypes = sourceOrder,
         saveSourceOrder = { t, enabled -> saved += t to enabled },
+        catchUpIds = flowOf(catchUp),
     )).loaded()
 
     private suspend fun BrowseViewModel.ids() = items.asSnapshot().map { it.id }
@@ -307,6 +309,21 @@ class BrowseViewModelTest {
 
         vm.toggleSubset(Subset.RECENT)
         assertEquals(listOf("104"), vm.ids())
+    }
+
+    @Test
+    fun `the catch up subset keeps only the channels announcing an archive, in the shown group`() = runBlocking<Unit> {
+        val vm = viewModel(synced(), BrowseFamily.LIVE, ContentType.LIVE, catchUp = setOf("103", "104"))
+        vm.select(GroupId.LIVE_ALL)
+
+        vm.toggleSubset(Subset.CATCHUP)
+        assertEquals(listOf("103", "104"), vm.ids())
+
+        vm.select(GroupId.LIVE_BEIN)
+        assertEquals("seulement celles du groupe affiché", listOf("104"), vm.ids())
+
+        vm.toggleSubset(Subset.CATCHUP)
+        assertEquals("bouton relâché : toutes les chaînes du groupe", listOf("104"), vm.ids())
     }
 
     // ----------------------------------------------------------- Erreurs et contexte

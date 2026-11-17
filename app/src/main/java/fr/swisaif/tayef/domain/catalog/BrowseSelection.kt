@@ -25,7 +25,8 @@ enum class BrowseFamily(val types: List<ContentType>) {
 }
 
 /** Sous-ensemble personnel affiché dans le groupe courant : tout, les favoris, ou les chaînes regardées récemment. */
-enum class Subset { ALL, FAVORITES, RECENT }
+/** Sous-ensemble personnel ; [CATCHUP] (Direct) : chaînes qui annoncent un rattrapage (ticket #146). */
+enum class Subset { ALL, FAVORITES, RECENT, CATCHUP }
 
 /** Raccourci principal affiché côte à côte ; [spec] vaut `null` tant que le catalogue de sa section n'est pas connu. */
 data class Shortcut(val id: GroupId, val spec: GroupSpec?)

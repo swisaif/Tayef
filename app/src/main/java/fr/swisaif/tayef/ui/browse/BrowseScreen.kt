@@ -50,10 +50,10 @@ import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import fr.swisaif.tayef.R
-import fr.swisaif.tayef.ui.common.ParentalUnlockDialog
 import fr.swisaif.tayef.data.AppContainer
 import fr.swisaif.tayef.data.CatalogItem
 import fr.swisaif.tayef.data.ContentType
@@ -75,6 +75,7 @@ import fr.swisaif.tayef.ui.common.ContentMenuState
 import fr.swisaif.tayef.ui.common.ContentMenuTarget
 import fr.swisaif.tayef.ui.common.FavoriteBadge
 import fr.swisaif.tayef.ui.common.OpeningFocus
+import fr.swisaif.tayef.ui.common.ParentalUnlockDialog
 import fr.swisaif.tayef.ui.common.RemoteImage
 import fr.swisaif.tayef.ui.common.addedLabel
 import fr.swisaif.tayef.ui.common.catalogIndicator
@@ -98,9 +99,12 @@ import fr.swisaif.tayef.ui.navigation.PlayAction
 import fr.swisaif.tayef.ui.theme.AppColors
 import fr.swisaif.tayef.ui.theme.Design
 import fr.swisaif.tayef.ui.theme.TayefType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -138,6 +142,9 @@ fun BrowseScreen(
             initialGroupKey = groupKey,
             sourceOrderTypes = container.settings.sourceOrderTypes,
             saveSourceOrder = container.settings::setSourceOrder,
+            catchUpIds = container.repository.updates(ContentType.LIVE)
+                .mapLatest { attempt { container.repository.catchUpChannelIds() }.getOrDefault(emptySet()) }
+                .flowOn(Dispatchers.IO),
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -304,6 +311,7 @@ fun BrowseScreen(
                             when (state.selection.subset) {
                                 Subset.FAVORITES -> R.string.browse_filtered_favorites_empty
                                 Subset.RECENT -> R.string.browse_filtered_recent_empty
+                                Subset.CATCHUP -> R.string.browse_filtered_catchup_empty
                                 Subset.ALL -> if (state.selection.isFiltered) R.string.browse_empty_filtered else R.string.empty_category
                             },
                         ),
@@ -606,6 +614,15 @@ private fun LiveChannelRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            // Ticket #146 : repère des chaînes qui annoncent un rattrapage (« Revoir » dans le menu d'appui long).
+            channel.archiveDays?.let { days ->
+                Text(
+                    stringResource(R.string.live_catchup_badge, days),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = AppColors.Marquee,
+                    maxLines = 1,
+                )
+            }
             if (isFavorite) FavoriteBadge(size = 36.dp)
         }
     }

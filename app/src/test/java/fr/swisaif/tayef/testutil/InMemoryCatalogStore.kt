@@ -102,6 +102,11 @@ class InMemoryCatalogStore : CatalogStore {
     override suspend fun itemsByIds(sourceId: String, type: ContentType, ids: Collection<String>): List<CatalogItem> =
         synchronized(lock) { ids.distinct().mapNotNull { rows[Triple(sourceId, type, it)]?.item } }
 
+    override suspend fun catchUpChannelIds(sourceId: String): Set<String> = synchronized(lock) {
+        rows.filter { (key, row) -> key.first == sourceId && key.second == ContentType.LIVE && row.item.archiveDays != null }
+            .keys.mapTo(HashSet()) { it.third }
+    }
+
     override suspend fun query(query: CatalogQuery, limit: Int, offset: Int): List<CatalogItem> = synchronized(lock) {
         matching(query).drop(offset).take(limit).map { it.item }
     }

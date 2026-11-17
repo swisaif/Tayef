@@ -477,6 +477,9 @@
     <string name="player_subtitle_file_invalid">ملف غير معروف: SRT أو VTT فقط.</string>
     <string name="search_voice">إملاء</string>
     <string name="search_voice_prompt">قل ما تبحث عنه</string>
+    <string name="browse_catchup_channels">إعادة المشاهدة</string>
+    <string name="browse_filtered_catchup_empty">لا توجد قناة في هذه المجموعة تعلن عن إعادة المشاهدة.</string>
+    <string name="live_catchup_badge">إعادة · %1$d ي</string>
     <string name="sync_diag_compact">آخر ضغط لقاعدة البيانات</string>
     <string name="sync_diag_compact_none">لا شيء منذ التشغيل</string>
     <string name="sync_diag_note">قياسات على هذا الجهاز منذ تشغيل Tayef. مدد وأحجام فقط: لا عنوان ولا معرّفات.</string>

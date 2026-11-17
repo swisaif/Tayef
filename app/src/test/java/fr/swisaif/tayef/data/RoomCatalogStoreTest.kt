@@ -68,6 +68,18 @@ class RoomCatalogStoreTest {
     }
 
     @Test
+    fun `catch up channels are the live channels announcing an archive, per source`() = runBlocking<Unit> {
+        fun channel(id: String, days: Int?) = CatalogItem(id = id, title = "Chaîne $id", image = null, type = ContentType.LIVE, categoryId = "1", archiveDays = days)
+        write("a", ContentType.LIVE, channel("1", 7), channel("2", null), channel("3", 3))
+        write("b", ContentType.LIVE, channel("9", 7))
+        write("a", ContentType.MOVIE, movie("1", "Film"))
+
+        assertEquals(setOf("1", "3"), store.catchUpChannelIds("a"))
+        assertEquals(setOf("9"), store.catchUpChannelIds("b"))
+        assertEquals(emptySet<String>(), store.catchUpChannelIds("absente"))
+    }
+
+    @Test
     fun `a channel keeps its announced catch up and guide id, and gets them when the source starts announcing them`() = runBlocking<Unit> {
         val plain = CatalogItem(id = "5", title = "Chaîne fictive", image = null, type = ContentType.LIVE, categoryId = "1", num = "5")
         write("a", ContentType.LIVE, plain, at = 10L)

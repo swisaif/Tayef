@@ -279,6 +279,12 @@ fun BrowseToolbar(
                 onClick = { onToggleSubset(Subset.RECENT) },
                 selected = selection.subset == Subset.RECENT,
             )
+            ToolbarButton(
+                label = stringResource(R.string.browse_catchup_channels),
+                icon = R.drawable.ic_tayef_restart,
+                onClick = { onToggleSubset(Subset.CATCHUP) },
+                selected = selection.subset == Subset.CATCHUP,
+            )
         } else if (resumeCount > 0) {
             ToolbarButton(stringResource(R.string.action_resume), R.drawable.ic_tayef_recent, onResume)
         }
@@ -324,6 +330,7 @@ fun ActiveFilters(selection: BrowseSelection, group: GroupSpec?, modifier: Modif
         when (selection.subset) {
             Subset.FAVORITES -> ActivePill(stringResource(R.string.section_favorites))
             Subset.RECENT -> ActivePill(stringResource(R.string.browse_recent_channels))
+            Subset.CATCHUP -> ActivePill(stringResource(R.string.browse_catchup_channels))
             Subset.ALL -> Unit
         }
     }

@@ -158,6 +158,9 @@ interface CatalogStore {
     /** Éléments par identifiants (cartes « Continuer la lecture », favoris) ; l'ordre n'est pas garanti. */
     suspend fun itemsByIds(sourceId: String, type: ContentType, ids: Collection<String>): List<CatalogItem>
 
+    /** Identifiants des chaînes qui annoncent un rattrapage (ticket #146). */
+    suspend fun catchUpChannelIds(sourceId: String): Set<String>
+
     suspend fun beginSync(sourceId: String, type: ContentType): SectionWriter
 
     /** Efface le catalogue d'une source (suppression ou remplacement de la source). */
