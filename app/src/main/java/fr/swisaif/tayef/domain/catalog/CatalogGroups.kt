@@ -31,6 +31,8 @@ enum class GroupId(val key: String, val type: ContentType) {
     OTHER_MOVIES("movies-other", ContentType.MOVIE),
 
     LIVE_MAGHREB("live-maghreb", ContentType.LIVE),
+    /** « Replay » : seulement les chaînes qui annoncent un rattrapage (ticket #146). */
+    LIVE_REPLAY("live-replay", ContentType.LIVE),
     LIVE_BEIN("live-bein", ContentType.LIVE),
     LIVE_SPORT("live-sport", ContentType.LIVE),
     LIVE_NEWS("live-news", ContentType.LIVE),
@@ -114,6 +116,8 @@ data class GroupSpec(
     val order: ItemOrder? = null,
     /** Seulement les contenus avec une note exploitable ([MovieRating]). */
     val ratedOnly: Boolean = false,
+    /** Seulement les chaînes qui annoncent un rattrapage (« Replay », ticket #146). */
+    val catchUpOnly: Boolean = false,
 ) {
     /** Dimensions présentes, dans l'ordre d'affichage. */
     val dimensions: List<FilterDimension> get() = filters.map { it.dimension }.distinct()

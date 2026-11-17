@@ -145,6 +145,7 @@ internal object CatalogSql {
         }
         if (query.collapseVariants) sql.append(" AND item.isPrimary = 1")
         if (query.ratedOnly) sql.append(" AND $RATING_EXPR > 0 AND $RATING_EXPR <= 10")
+        if (query.catchUpOnly) sql.append(" AND item.archiveDays IS NOT NULL")
         sql.append(languageFilter(query.languages, args))
         return sql.toString()
     }

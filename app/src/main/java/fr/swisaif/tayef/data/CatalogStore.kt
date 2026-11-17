@@ -72,6 +72,8 @@ data class CatalogQuery(
     val languages: Set<String>? = null,
     /** Catégories masquées par l'utilisateur (ticket #85) : leurs éléments sont exclus ; sans catégorie, toujours gardés. */
     val excludedCategories: Set<String> = emptySet(),
+    /** Seulement les chaînes qui annoncent un rattrapage (groupe « Replay », ticket #146). */
+    val catchUpOnly: Boolean = false,
 )
 
 /** Périmètre d'une recherche limitée à un groupe : une seule section, et les catégories de ce groupe. */
@@ -158,8 +160,8 @@ interface CatalogStore {
     /** Éléments par identifiants (cartes « Continuer la lecture », favoris) ; l'ordre n'est pas garanti. */
     suspend fun itemsByIds(sourceId: String, type: ContentType, ids: Collection<String>): List<CatalogItem>
 
-    /** Identifiants des chaînes qui annoncent un rattrapage (ticket #146). */
-    suspend fun catchUpChannelIds(sourceId: String): Set<String>
+    /** Nombre de chaînes qui annoncent un rattrapage, par catégorie (groupe « Replay », ticket #146). */
+    suspend fun catchUpCounts(sourceId: String): Map<String?, Int>
 
     suspend fun beginSync(sourceId: String, type: ContentType): SectionWriter
 

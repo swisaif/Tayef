@@ -102,9 +102,9 @@ class InMemoryCatalogStore : CatalogStore {
     override suspend fun itemsByIds(sourceId: String, type: ContentType, ids: Collection<String>): List<CatalogItem> =
         synchronized(lock) { ids.distinct().mapNotNull { rows[Triple(sourceId, type, it)]?.item } }
 
-    override suspend fun catchUpChannelIds(sourceId: String): Set<String> = synchronized(lock) {
+    override suspend fun catchUpCounts(sourceId: String): Map<String?, Int> = synchronized(lock) {
         rows.filter { (key, row) -> key.first == sourceId && key.second == ContentType.LIVE && row.item.archiveDays != null }
-            .keys.mapTo(HashSet()) { it.third }
+            .values.groupingBy { it.item.categoryId }.eachCount()
     }
 
     override suspend fun query(query: CatalogQuery, limit: Int, offset: Int): List<CatalogItem> = synchronized(lock) {
@@ -157,6 +157,7 @@ class InMemoryCatalogStore : CatalogStore {
                 (query.ids == null || row.item.id in query.ids) &&
                 (!query.collapseVariants || row.primary) &&
                 (!query.ratedOnly || MovieRating.score(row.item.rating) != null) &&
+                (!query.catchUpOnly || row.item.archiveDays != null) &&
                 row.keeps(query.languages) &&
                 (row.item.categoryId == null || row.item.categoryId !in query.excludedCategories) &&
                 (tokens.isEmpty() || tokens.all { t -> row.norm.split(' ').any { w -> w.startsWith(t) } })

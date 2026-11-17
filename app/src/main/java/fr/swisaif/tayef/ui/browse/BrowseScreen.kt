@@ -99,12 +99,9 @@ import fr.swisaif.tayef.ui.navigation.PlayAction
 import fr.swisaif.tayef.ui.theme.AppColors
 import fr.swisaif.tayef.ui.theme.Design
 import fr.swisaif.tayef.ui.theme.TayefType
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -142,9 +139,6 @@ fun BrowseScreen(
             initialGroupKey = groupKey,
             sourceOrderTypes = container.settings.sourceOrderTypes,
             saveSourceOrder = container.settings::setSourceOrder,
-            catchUpIds = container.repository.updates(ContentType.LIVE)
-                .mapLatest { attempt { container.repository.catchUpChannelIds() }.getOrDefault(emptySet()) }
-                .flowOn(Dispatchers.IO),
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -311,7 +305,6 @@ fun BrowseScreen(
                             when (state.selection.subset) {
                                 Subset.FAVORITES -> R.string.browse_filtered_favorites_empty
                                 Subset.RECENT -> R.string.browse_filtered_recent_empty
-                                Subset.CATCHUP -> R.string.browse_filtered_catchup_empty
                                 Subset.ALL -> if (state.selection.isFiltered) R.string.browse_empty_filtered else R.string.empty_category
                             },
                         ),

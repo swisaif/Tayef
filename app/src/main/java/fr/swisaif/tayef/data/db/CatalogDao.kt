@@ -109,9 +109,12 @@ interface CatalogDao {
     @Query("SELECT * FROM item WHERE sourceId = :sourceId AND type = :type AND id IN (:ids)")
     suspend fun itemsByIds(sourceId: String, type: String, ids: List<String>): List<ItemEntity>
 
-    /** Chaînes qui annoncent un rattrapage (ticket #146). */
-    @Query("SELECT id FROM item WHERE sourceId = :sourceId AND type = 'LIVE' AND archiveDays IS NOT NULL")
-    suspend fun catchUpChannelIds(sourceId: String): List<String>
+    /** Chaînes qui annoncent un rattrapage, par catégorie (ticket #146). */
+    @Query(
+        "SELECT categoryId, COUNT(*) AS n FROM item WHERE sourceId = :sourceId AND type = 'LIVE' AND archiveDays IS NOT NULL " +
+            "GROUP BY categoryId",
+    )
+    suspend fun catchUpCounts(sourceId: String): List<CategoryCount>
 
     /** Lignes aux positions `[from, to[` de la source (index `sourceId, type, position`) : un lot qui n'a pas bougé (#132). */
     @Query("SELECT * FROM item WHERE sourceId = :sourceId AND type = :type AND position >= :from AND position < :to")

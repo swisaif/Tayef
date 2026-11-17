@@ -526,8 +526,11 @@ class XtreamRepository(
 
     // ------------------------------------------------------------- Rattrapage (ticket #87)
 
-    /** Chaînes qui annoncent un rattrapage (index local, ticket #146) ; vide sans source. */
-    suspend fun catchUpChannelIds(): Set<String> = sourceId?.let { store.catchUpChannelIds(it) }.orEmpty()
+    /** Chaînes qui annoncent un rattrapage par catégorie (index local, groupe « Replay », ticket #146), catégories masquées exclues. */
+    suspend fun catchUpCounts(): Map<String?, Int> {
+        val id = sourceId ?: return emptyMap()
+        return store.catchUpCounts(id).withoutHidden(ContentType.LIVE)
+    }
 
     /** Jours de rattrapage annoncés par la chaîne (index local), `null` sans rattrapage ou chaîne verrouillée. */
     suspend fun replayDays(channelId: String): Int? = findItem(ContentType.LIVE, channelId)?.archiveDays

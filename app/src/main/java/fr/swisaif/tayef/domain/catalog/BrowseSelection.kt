@@ -25,8 +25,7 @@ enum class BrowseFamily(val types: List<ContentType>) {
 }
 
 /** Sous-ensemble personnel affiché dans le groupe courant : tout, les favoris, ou les chaînes regardées récemment. */
-/** Sous-ensemble personnel ; [CATCHUP] (Direct) : chaînes qui annoncent un rattrapage (ticket #146). */
-enum class Subset { ALL, FAVORITES, RECENT, CATCHUP }
+enum class Subset { ALL, FAVORITES, RECENT }
 
 /** Raccourci principal affiché côte à côte ; [spec] vaut `null` tant que le catalogue de sa section n'est pas connu. */
 data class Shortcut(val id: GroupId, val spec: GroupSpec?)
@@ -163,9 +162,11 @@ object BrowseQueries {
             ids = if (selection.subset == Subset.ALL) null else subsetIds,
             order = order ?: spec.order ?: defaultOrder(type),
             // Variantes d'une chaîne et versions d'une même œuvre (#109) : une seule carte, les autres depuis la fiche.
-            collapseVariants = true,
+            // « Replay » : chaque chaîne avec rattrapage, la variante qui l'annonce n'étant pas toujours la principale.
+            collapseVariants = !spec.catchUpOnly,
             priorityCategoryIds = if (selection.options.isEmpty()) spec.priorityCategoryIds else emptySet(),
             ratedOnly = spec.ratedOnly,
+            catchUpOnly = spec.catchUpOnly,
         )
     }
 }

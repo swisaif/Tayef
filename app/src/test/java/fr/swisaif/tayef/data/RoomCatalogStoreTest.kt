@@ -68,15 +68,23 @@ class RoomCatalogStoreTest {
     }
 
     @Test
-    fun `catch up channels are the live channels announcing an archive, per source`() = runBlocking<Unit> {
-        fun channel(id: String, days: Int?) = CatalogItem(id = id, title = "Chaîne $id", image = null, type = ContentType.LIVE, categoryId = "1", archiveDays = days)
-        write("a", ContentType.LIVE, channel("1", 7), channel("2", null), channel("3", 3))
-        write("b", ContentType.LIVE, channel("9", 7))
+    fun `catch up counts and queries keep only the live channels announcing an archive, per source and category`() = runBlocking<Unit> {
+        fun channel(id: String, category: String?, days: Int?) =
+            CatalogItem(id = id, title = "Chaîne $id", image = null, type = ContentType.LIVE, categoryId = category, archiveDays = days)
+        write("a", ContentType.LIVE, channel("1", "1", 7), channel("2", "1", null), channel("3", "1", 3), channel("4", "2", 7), channel("5", null, 1))
+        write("b", ContentType.LIVE, channel("9", "1", 7))
         write("a", ContentType.MOVIE, movie("1", "Film"))
 
-        assertEquals(setOf("1", "3"), store.catchUpChannelIds("a"))
-        assertEquals(setOf("9"), store.catchUpChannelIds("b"))
-        assertEquals(emptySet<String>(), store.catchUpChannelIds("absente"))
+        assertEquals(mapOf("1" to 2, "2" to 1, null to 1), store.catchUpCounts("a"))
+        assertEquals(mapOf<String?, Int>("1" to 1), store.catchUpCounts("b"))
+        assertEquals(emptyMap<String?, Int>(), store.catchUpCounts("absente"))
+
+        suspend fun ids(query: CatalogQuery) = store.query(query, 50, 0).map { it.id }
+        val catchUp = CatalogQuery("a", ContentType.LIVE, order = ItemOrder.SOURCE, catchUpOnly = true)
+        assertEquals(listOf("1", "3", "4", "5"), ids(catchUp))
+        assertEquals(listOf("1", "3"), ids(catchUp.copy(categories = CategoryScope.Only(setOf("1")))))
+        assertEquals(4, store.queryCount(catchUp))
+        assertEquals("sans le drapeau, toutes les chaînes", 5, store.queryCount(catchUp.copy(catchUpOnly = false)))
     }
 
     @Test
