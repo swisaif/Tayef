@@ -319,10 +319,22 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
         exoPlayer.playWhenReady = play
     }
 
+    /**
+     * Recharge le programme revu **là où il en est** (minute entamée), jamais au début de l'adresse en cours : erreur,
+     * nouvel essai, autre forme d'adresse. Media3 relit un flux qui ne permet pas de se déplacer depuis son début.
+     */
+    fun reloadReplayHere(source: ReplaySource, play: Boolean) {
+        val here = replayPositionMs(source)
+        replayTargetMs = null
+        loadReplayAt(source, ReplaySeek.startMinute(here, source.lengthMs), play)
+    }
+
     /** Où l'on s'est arrêté dans le programme (rien si la lecture vient de commencer, oublié s'il est vu jusqu'au bout). */
     fun saveReplay(ended: Boolean = false) {
         val source = replaySource() ?: return
         val sourceId = container.repository.sourceId ?: return
+        // Fin déjà traitée (reprise oubliée) : la sortie qui suit ne la réenregistre pas.
+        if (!ended && exoPlayer.playbackState == Player.STATE_ENDED) return
         val positionMs = if (ended) source.lengthMs else replayPositionMs(source)
         appScope.launch { attempt { container.replayResume.save(sourceId, source.streamId, source.programme, positionMs, clock.nowMs()) } }
     }
@@ -471,6 +483,10 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
 
     fun retry() {
         error = null
+        replaySource()?.let { source ->
+            reloadReplayHere(source, play = true)
+            return
+        }
         exoPlayer.prepare()
         exoPlayer.play()
     }
@@ -517,9 +533,12 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
         val fallback = current.fallbackUrl ?: return
         usingFallback = !usingFallback
         error = null
-        // Programme revu : l'autre forme d'adresse, à la minute en cours (jamais un retour silencieux au début).
-        val replayUrl = replaySource()?.let { replayUrlAt(it, replayMinute) }
-        exoPlayer.setMediaItem(mediaItemFor(replayUrl ?: if (usingFallback) fallback else current.url, externalSubtitle, externalLabel))
+        // Programme revu : l'autre forme d'adresse, là où en est la lecture (jamais un retour silencieux au début).
+        replaySource()?.let { source ->
+            reloadReplayHere(source, play = true)
+            return
+        }
+        exoPlayer.setMediaItem(mediaItemFor(if (usingFallback) fallback else current.url, externalSubtitle, externalLabel))
         exoPlayer.prepare()
         exoPlayer.play()
     }
@@ -843,9 +862,13 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
                         // Certains serveurs refusent le HLS : on retente en MPEG-TS. Programme revu (#87) : forme
                         // « requête » de l'adresse, à la minute en cours.
                         usingFallback = true
-                        val replayUrl = replaySource()?.let { replayUrlAt(it, replayMinute) }
-                        exoPlayer.setMediaItem(mediaItemFor(replayUrl ?: fallback))
-                        exoPlayer.prepare()
+                        val source = replaySource()
+                        if (source != null) {
+                            reloadReplayHere(source, exoPlayer.playWhenReady)
+                        } else {
+                            exoPlayer.setMediaItem(mediaItemFor(fallback))
+                            exoPlayer.prepare()
+                        }
                     }
                     else -> {
                         tracker.flush(snapshot())

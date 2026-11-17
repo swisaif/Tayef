@@ -56,6 +56,14 @@ class ReplaySeekTest {
     }
 
     @Test
+    fun `after an error, playback starts again at the minute being watched, not at the start of the current address`() {
+        // Adresse commencée à la minute 3, 25 min 40 s lues depuis : on repart de la minute 28, pas de la minute 3.
+        val here = ReplaySeek.position(3, 25 * minute + 40 * second, hourProgramme)
+        assertEquals(28 * minute + 40 * second, here)
+        assertEquals(28, ReplaySeek.startMinute(here, hourProgramme))
+    }
+
+    @Test
     fun `random jumps always go the pressed way, stay in the programme and leave a minute to play`() {
         val rnd = Random(87)
         repeat(20_000) {
