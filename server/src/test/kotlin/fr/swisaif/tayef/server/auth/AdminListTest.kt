@@ -14,6 +14,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import java.sql.Timestamp
 import javax.sql.DataSource
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -73,14 +74,22 @@ class AdminListTest {
         return login("admin@example.invalid", adminPassword)
     }
 
-    /** [count] demandes de compte ; chaque troisième est ensuite activée (le reste reste en attente). */
+    /**
+     * [count] demandes de compte ; chaque troisième est activée (le reste reste en attente). Une seule requête : créer
+     * des centaines de comptes un par un (une connexion et une validation chacun) dépasse le délai d'un test d'application.
+     */
     private fun fill(server: Server, count: Int) {
-        val ids = (1..count).map { i ->
-            val email = "ami$i@example.invalid"
-            check(server.store.request(email, email, "empreinte_fictive", clock.now))
-            checkNotNull(server.store.byEmailKey(email)).id
+        server.dataSource.connection.use { c ->
+            c.prepareStatement(
+                "INSERT INTO account (email, email_key, password_hash, status, role, created_at) " +
+                    "SELECT 'ami' || n || '@example.invalid', 'ami' || n || '@example.invalid', 'empreinte_fictive', " +
+                    "CASE WHEN n % 3 = 0 THEN 'active' ELSE 'pending' END, 'user', ? FROM generate_series(1, ?) AS n",
+            ).use { st ->
+                st.setTimestamp(1, Timestamp(clock.now))
+                st.setInt(2, count)
+                check(st.executeUpdate() == count)
+            }
         }
-        ids.filterIndexed { i, _ -> (i + 1) % 3 == 0 }.forEach { server.store.decide(it, AccountStatus.ACTIVE, clock.now) }
     }
 
     private class Page(val ids: List<Long>, val statuses: List<String>, val next: Long?)
