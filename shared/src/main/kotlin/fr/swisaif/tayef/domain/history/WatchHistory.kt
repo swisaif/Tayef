@@ -106,8 +106,8 @@ object WatchHistory {
             when (nextRecord?.let { policy.status(it) }) {
                 null, WatchStatus.NOT_STARTED ->
                     return HistoryEntry(key, latest, UpNext(next.contentId, next.season, next.number), latest.updatedAt)
-                WatchStatus.STARTED -> return HistoryEntry(key, nextRecord!!, null, latest.updatedAt)
-                WatchStatus.WATCHED -> current = nextRecord!!
+                WatchStatus.STARTED -> return HistoryEntry(key, nextRecord, null, latest.updatedAt)
+                WatchStatus.WATCHED -> current = nextRecord
             }
         }
         return relevant
