@@ -12,6 +12,8 @@ import fr.swisaif.tayef.domain.catalog.ContentLanguage
 import fr.swisaif.tayef.domain.catalog.CoverCandidate
 import fr.swisaif.tayef.domain.catalog.DetailExtras
 import fr.swisaif.tayef.domain.catalog.FuzzyMatcher
+import fr.swisaif.tayef.domain.catalog.GuideQuality
+import fr.swisaif.tayef.domain.catalog.GuideSample
 import fr.swisaif.tayef.domain.catalog.SearchTextNormalizer
 import fr.swisaif.tayef.domain.progress.DurationHint
 import fr.swisaif.tayef.domain.progress.EpisodeRef
@@ -535,6 +537,33 @@ class XtreamRepository(
     /** Jours de rattrapage annoncés par la chaîne (index local), `null` sans rattrapage ou chaîne verrouillée. */
     suspend fun replayDays(channelId: String): Int? = findItem(ContentType.LIVE, channelId)?.archiveDays
 
+    /**
+     * Test du guide (ticket #88), avant toute grille : [sampleSize] chaînes réparties dans toute la liste du Direct
+     * (catégories masquées et verrouillées exclues), le guide de chacune lu une fois (`get_simple_data_table`), l'une
+     * après l'autre ; [onProgress] après chaque chaîne. Rien n'est enregistré ni journalisé.
+     */
+    suspend fun guideCheck(sampleSize: Int = GUIDE_SAMPLE, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): GuideCheck {
+        val c = creds()
+        val all = CatalogQuery(c.sourceId, ContentType.LIVE, order = ItemOrder.SOURCE)
+        val channels = queryCount(all)
+        val withGuideId = queryCount(all.copy(guideIdOnly = true))
+        val sample = GuideQuality.sampleOffsets(channels, sampleSize).mapNotNull { queryPage(all, 1, it).firstOrNull() }
+        val samples = sample.mapIndexed { index, channel ->
+            val started = clock.elapsedMs()
+            val result = try {
+                val (element, bytes) = api.measuredElement(c, "get_simple_data_table", "stream_id" to channel.id)
+                GuideSample(channel.title, parseArchiveGuide(element), bytes, clock.elapsedMs() - started)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                GuideSample(channel.title, emptyList(), 0, clock.elapsedMs() - started, failed = true)
+            }
+            onProgress(index + 1, sample.size)
+            result
+        }
+        return GuideCheck(channels, withGuideId, GuideQuality.summarize(samples, clock.nowMs()))
+    }
+
     /** Guide de la chaîne avec l'heure de début écrite par le serveur et son drapeau d'archive (`get_simple_data_table`). */
     suspend fun archiveGuide(streamId: String): List<ArchiveProgramme> =
         parseArchiveGuide(api.element(creds(), "get_simple_data_table", "stream_id" to streamId))
@@ -545,14 +574,23 @@ class XtreamRepository(
      * début lisible.
      */
     fun replayItem(streamId: String, channelName: String, programme: ArchiveProgramme): PlayItem? {
-        val c = creds()
-        val (url, fallback) = CatchUp.urls(c.server, Uri.encode(c.username), Uri.encode(c.password), streamId, programme) ?: return null
+        val (url, fallback) = replayUrls(streamId, programme, 0) ?: return null
         return PlayItem(
             title = programme.title.ifBlank { channelName },
             url = url,
             fallbackUrl = fallback,
             subtitle = channelName,
+            replay = ReplaySource(streamId, programme),
         )
+    }
+
+    /**
+     * Adresses d'archive (forme « chemin », puis « requête » de secours) commençant à la minute [offsetMinutes] du
+     * programme : avance, retour et reprise d'un programme revu (ticket #87). `null` sans compte ou sans heure lisible.
+     */
+    fun replayUrls(streamId: String, programme: ArchiveProgramme, offsetMinutes: Int): Pair<String, String>? {
+        val c = credentials ?: return null
+        return CatchUp.urls(c.server, Uri.encode(c.username), Uri.encode(c.password), streamId, programme, offsetMinutes)
     }
 
     // ------------------------------------------------------------- Recherche
@@ -1022,6 +1060,9 @@ class XtreamRepository(
     }
 
     companion object {
+        /** Chaînes lues par le test du guide (ticket #88) : assez pour une tendance, une requête chacune. */
+        const val GUIDE_SAMPLE = 20
+
         /** Attente maximale des verrous au démarrage (ticket #86) : le réglage est lu en quelques dizaines de millisecondes. */
         const val LOCKS_WAIT_MS = 2_000L
 

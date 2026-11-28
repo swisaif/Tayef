@@ -159,6 +159,7 @@ class InMemoryCatalogStore : CatalogStore {
                 (!query.collapseVariants || row.primary) &&
                 (!query.ratedOnly || MovieRating.score(row.item.rating) != null) &&
                 (!query.catchUpOnly || row.item.archiveDays != null) &&
+                (!query.guideIdOnly || row.item.epgChannelId != null) &&
                 row.keeps(query.languages) &&
                 (row.item.categoryId == null || row.item.categoryId !in query.excludedCategories) &&
                 (tokens.isEmpty() || tokens.all { t -> row.norm.split(' ').any { w -> w.startsWith(t) } })

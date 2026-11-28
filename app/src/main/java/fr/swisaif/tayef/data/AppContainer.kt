@@ -131,6 +131,9 @@ class AppContainer(context: Context) {
     /** Chaînes LIVE regardées récemment (raccourci « Récentes ») : donnée utilisateur, hors catalogue. */
     val recentChannels = RecentChannelsStore(appContext.settingsDataStore)
 
+    /** Reprise des programmes revus (rattrapage, ticket #87), par source : donnée utilisateur, hors catalogue. */
+    val replayResume = ReplayResumeStore(appContext.settingsDataStore, json)
+
     /** Catégories masquées par l'utilisateur, par source (ticket #85) : donnée utilisateur, hors catalogue. */
     val hiddenCategories = HiddenCategoriesStore(appContext.settingsDataStore)
 
@@ -371,6 +374,7 @@ class AppContainer(context: Context) {
         progress.clearAll()
         history.clearAll()
         recentChannels.clearAll()
+        replayResume.clearAll()
         hiddenCategories.clearAll()
         parental.lockedCategories.clearAll()
         searchHistory.clearAll()

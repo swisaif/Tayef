@@ -49,6 +49,23 @@ class ReplayUiTest {
     }
 
     @Test
+    fun `a started programme says where it resumes, at the whole minute the address will start`() {
+        val positions = mapOf("2026-11-16 08:00:00" to 12 * 60_000L + 40_000L)
+        val state = ReplayState.Ready(listOf(ReplayDay(20_408, listOf(journal))), today = 20_408)
+        rule.setContent { TayefTheme { ReplayContent(state, positions) {} } }
+        rule.onNodeWithText("Commencé, reprise à 12:00 · Résumé fictif").assertExists()
+    }
+
+    @Test
+    fun `resume position - floored to the minute, nothing when barely started or unknown`() {
+        assertEquals(12 * 60_000L, resumePositionMs(journal, mapOf("2026-11-16 08:00:00" to 12 * 60_000L + 40_000L)))
+        assertEquals(null, resumePositionMs(journal, mapOf("2026-11-16 08:00:00" to 40_000L)))
+        assertEquals(null, resumePositionMs(journal, emptyMap()))
+        assertEquals(null, resumePositionMs(journal.copy(serverStart = null), mapOf("2026-11-16 08:00:00" to 12 * 60_000L)))
+        assertEquals("jamais au-delà de la dernière minute", 29 * 60_000L, resumePositionMs(journal, mapOf("2026-11-16 08:00:00" to 45 * 60_000L)))
+    }
+
+    @Test
     fun `nothing to replay is said plainly`() {
         rule.setContent { TayefTheme { ReplayContent(ReplayState.Empty) {} } }
         rule.onNodeWithText("Le guide de cette chaîne ne donne aucun programme à revoir.").assertExists()
