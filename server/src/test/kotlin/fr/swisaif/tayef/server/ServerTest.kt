@@ -37,6 +37,7 @@ class ServerTest {
     }
 
     private val secret = "fixture_password_not_real"
+    private val KEY = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { it.toByte() })
 
     @Test
     fun `health is ok with the database, and the site is never indexed`() {
@@ -135,6 +136,7 @@ class ServerTest {
         val env = mapOf(
             "TAYEF_DB_URL" to "jdbc:postgresql://example.invalid/tayef", "TAYEF_DB_USER" to "fixture_user",
             "TAYEF_DB_PASSWORD" to secret, "TAYEF_PUBLIC_ORIGIN" to "https://example.invalid",
+            "TAYEF_CREDENTIALS_KEY" to KEY,
         )
         val config = ServerConfig.fromEnvironment(env)
         assertEquals("127.0.0.1", config.host)
@@ -142,6 +144,11 @@ class ServerTest {
         assertEquals(secret, config.database.password)
         // L'adresse publique du site n'est pas un secret ; l'accès à la base, si.
         assertFalse(config.toString().contains(secret) || config.toString().contains("fixture_user") || config.toString().contains("jdbc:"))
+        assertFalse("clé de chiffrement affichée", config.toString().contains(KEY))
+        // Sans clé de chiffrement des abonnements, le serveur refuse de démarrer (#160) ; l'erreur ne répète pas la valeur.
+        assertEquals("Variable d'environnement manquante : TAYEF_CREDENTIALS_KEY", assertThrows(IllegalStateException::class.java) { ServerConfig.fromEnvironment(env - "TAYEF_CREDENTIALS_KEY") }.message)
+        val badKey = assertThrows(IllegalStateException::class.java) { ServerConfig.fromEnvironment(env + ("TAYEF_CREDENTIALS_KEY" to "fixture_key_not_real")) }
+        assertFalse(badKey.message!!.contains("fixture_key_not_real"))
 
         assertEquals(9000, ServerConfig.fromEnvironment(env + ("TAYEF_PORT" to "9000") + ("TAYEF_HOST" to "0.0.0.0")).port)
         val missing = assertThrows(IllegalStateException::class.java) { ServerConfig.fromEnvironment(env - "TAYEF_DB_PASSWORD") }

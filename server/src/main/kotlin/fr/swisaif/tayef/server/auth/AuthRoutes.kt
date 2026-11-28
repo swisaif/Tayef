@@ -125,13 +125,13 @@ private suspend fun ApplicationCall.admin(auth: AuthService): Account? {
     return null
 }
 
-private fun ApplicationCall.sessionToken(): String? = request.cookies[SESSION_COOKIE, CookieEncoding.RAW]
+internal fun ApplicationCall.sessionToken(): String? = request.cookies[SESSION_COOKIE, CookieEncoding.RAW]
 
 /**
  * Vrai si la requête peut modifier quelque chose : origine attendue, ou absente sur une requête sans cookie de session
  * (client hors navigateur). Les lectures (`GET`) ne sont pas concernées.
  */
-private fun ApplicationCall.sameOrigin(publicOrigin: String): Boolean {
+internal fun ApplicationCall.sameOrigin(publicOrigin: String): Boolean {
     if (request.httpMethod == HttpMethod.Get || request.httpMethod == HttpMethod.Head) return true
     val origin = request.headers[HttpHeaders.Origin]
     return when {
@@ -151,9 +151,9 @@ private fun sessionCookie(token: String, maxAge: Int) = Cookie(
     extensions = mapOf("SameSite" to "Strict"),
 )
 
-private suspend fun ApplicationCall.unauthorized() = respond(HttpStatusCode.Unauthorized, ErrorBody("unauthorized"))
+internal suspend fun ApplicationCall.unauthorized() = respond(HttpStatusCode.Unauthorized, ErrorBody("unauthorized"))
 
-private suspend fun ApplicationCall.forbidden() = respond(HttpStatusCode.Forbidden, ErrorBody("forbidden"))
+internal suspend fun ApplicationCall.forbidden() = respond(HttpStatusCode.Forbidden, ErrorBody("forbidden"))
 
 private suspend fun ApplicationCall.notFound() = respond(HttpStatusCode.NotFound, ErrorBody("not_found"))
 

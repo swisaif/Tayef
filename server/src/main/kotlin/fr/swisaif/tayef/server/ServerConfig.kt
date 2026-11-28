@@ -1,5 +1,7 @@
 package fr.swisaif.tayef.server
 
+import fr.swisaif.tayef.server.subscription.CredentialKey
+
 /**
  * Configuration du serveur, lue dans les variables d'environnement (ticket #155) : rien de secret dans le dépôt, et
  * jamais affichée en clair dans un journal ([DatabaseConfig.toString] masque tout).
@@ -7,9 +9,17 @@ package fr.swisaif.tayef.server
  * - `TAYEF_DB_URL`, `TAYEF_DB_USER`, `TAYEF_DB_PASSWORD` : base PostgreSQL (obligatoires) ;
  * - `TAYEF_HOST` (défaut `127.0.0.1`, seulement la machine elle-même) et `TAYEF_PORT` (défaut 8080) ;
  * - `TAYEF_PUBLIC_ORIGIN` (obligatoire) : adresse publique du site, `https://domaine` (ou `http://localhost:port` en
- *   développement), sans chemin ; les requêtes qui modifient quelque chose doivent venir de là (#157).
+ *   développement), sans chemin ; les requêtes qui modifient quelque chose doivent venir de là (#157) ;
+ * - `TAYEF_CREDENTIALS_KEY` (obligatoire) : clé de chiffrement des abonnements Xtream, 32 octets en base64
+ *   (`openssl rand -base64 32`), jamais dans la base ni dans Git (#160) ; le serveur refuse de démarrer sans elle.
  */
-data class ServerConfig(val host: String, val port: Int, val publicOrigin: String, val database: DatabaseConfig) {
+data class ServerConfig(
+    val host: String,
+    val port: Int,
+    val publicOrigin: String,
+    val database: DatabaseConfig,
+    val credentialKey: CredentialKey,
+) {
 
     companion object {
         fun fromEnvironment(env: Map<String, String> = System.getenv()): ServerConfig = ServerConfig(
@@ -25,6 +35,7 @@ data class ServerConfig(val host: String, val port: Int, val publicOrigin: Strin
                 user = env.required("TAYEF_DB_USER"),
                 password = env.required("TAYEF_DB_PASSWORD"),
             ),
+            credentialKey = CredentialKey.parse(env.required("TAYEF_CREDENTIALS_KEY")),
         )
 
         private val ORIGIN = Regex("""^(https://[a-z0-9.-]+(:\d{1,5})?|http://(localhost|127\.0\.0\.1)(:\d{1,5})?)$""")
