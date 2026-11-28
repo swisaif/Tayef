@@ -137,6 +137,9 @@ enum class CatalogSection(
 
     /** Colonne de l'identifiant de la source de la section dans sa table (`stream_id` ou `series_id`). */
     val idColumn: String get() = if (this == SERIES) "series_id" else "stream_id"
+
+    /** Colonne de l'adresse de l'image (logo, affiche, jaquette) ; adresse du fournisseur : jamais envoyée au navigateur (#168). */
+    val imageColumn: String get() = if (this == SERIES) "cover" else "icon"
 }
 
 /** Toutes les tables de la copie d'une source, les enfants d'abord : supprimées ensemble quand la source change (#164, #165). */

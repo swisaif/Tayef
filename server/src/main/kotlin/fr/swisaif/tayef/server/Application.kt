@@ -28,6 +28,8 @@ import kotlinx.coroutines.withContext
 import fr.swisaif.tayef.server.auth.AuthService
 import fr.swisaif.tayef.server.auth.authRoutes
 import fr.swisaif.tayef.server.catalog.CatalogSync
+import fr.swisaif.tayef.server.images.ImageService
+import fr.swisaif.tayef.server.images.imageRoutes
 import fr.swisaif.tayef.server.catalog.catalogRoutes
 import fr.swisaif.tayef.server.subscription.SubscriptionService
 import fr.swisaif.tayef.server.subscription.subscriptionRoutes
@@ -61,6 +63,7 @@ fun Application.tayefModule(
     subscriptions: SubscriptionService? = null,
     catalog: CatalogSync? = null,
     sync: SyncService? = null,
+    images: ImageService? = null,
 ) {
     // Corps de requête bornés (#157) : les routes ne reçoivent que de petits JSON (e-mail, mot de passe…), sauf les envois
     // de synchronisation de la reprise et des favoris (#170), jusqu'à 200 écritures.
@@ -96,6 +99,7 @@ fun Application.tayefModule(
         subscriptions?.let { subscriptionRoutes(auth, it, publicOrigin) }
         catalog?.let { catalogRoutes(auth, it, publicOrigin) }
         sync?.let { syncRoutes(auth, it, publicOrigin) }
+        images?.let { imageRoutes(auth, it) }
         get("/api/health") {
             val databaseUp = withContext(Dispatchers.IO) {
                 runCatching { dataSource.connection.use { it.isValid(HEALTH_TIMEOUT_S) } }.getOrDefault(false)
