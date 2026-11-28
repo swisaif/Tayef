@@ -5,6 +5,8 @@ import fr.swisaif.tayef.server.auth.AccountStore
 import fr.swisaif.tayef.server.auth.AuthService
 import fr.swisaif.tayef.server.auth.LoginThrottle
 import fr.swisaif.tayef.server.auth.PasswordHasher
+import fr.swisaif.tayef.server.device.DeviceService
+import fr.swisaif.tayef.server.device.DeviceStore
 import fr.swisaif.tayef.server.net.GuardedClient
 import fr.swisaif.tayef.server.subscription.CredentialCipher
 import fr.swisaif.tayef.server.subscription.SubscriptionService
@@ -44,9 +46,11 @@ fun main(args: Array<String>) {
     }
 
     val subscriptions = SubscriptionService(SubscriptionStore(dataSource), CredentialCipher(config.credentialKey), XtreamClient(GuardedClient()), clock)
+    // Connexion de la box par code (#171) : essais de validation limités par compte, séparément des connexions.
+    val devices = DeviceService(DeviceStore(dataSource), clock, approvals = LoginThrottle(clock))
     Runtime.getRuntime().addShutdownHook(Thread { dataSource.close() })
     embeddedServer(Netty, host = config.host, port = config.port) {
-        tayefModule(dataSource, auth, config.publicOrigin, subscriptions)
+        tayefModule(dataSource, auth, config.publicOrigin, subscriptions, devices)
     }.start(wait = true)
 }
 

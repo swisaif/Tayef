@@ -27,6 +27,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import fr.swisaif.tayef.server.auth.AuthService
 import fr.swisaif.tayef.server.auth.authRoutes
+import fr.swisaif.tayef.server.device.DeviceService
+import fr.swisaif.tayef.server.device.deviceRoutes
 import fr.swisaif.tayef.server.subscription.SubscriptionService
 import fr.swisaif.tayef.server.subscription.subscriptionRoutes
 import kotlinx.serialization.Serializable
@@ -53,6 +55,7 @@ fun Application.tayefModule(
     auth: AuthService,
     publicOrigin: String,
     subscriptions: SubscriptionService? = null,
+    devices: DeviceService? = null,
 ) {
     // Corps de requête bornés (#157) : les routes ne reçoivent que de petits JSON (e-mail, mot de passe…).
     install(RequestBodyLimit) { bodyLimit { MAX_BODY_BYTES } }
@@ -85,6 +88,7 @@ fun Application.tayefModule(
     routing {
         authRoutes(auth, publicOrigin)
         subscriptions?.let { subscriptionRoutes(auth, it, publicOrigin) }
+        devices?.let { deviceRoutes(auth, it, publicOrigin) }
         get("/api/health") {
             val databaseUp = withContext(Dispatchers.IO) {
                 runCatching { dataSource.connection.use { it.isValid(HEALTH_TIMEOUT_S) } }.getOrDefault(false)

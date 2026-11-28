@@ -135,7 +135,10 @@ class AccountStore(private val dataSource: DataSource) {
                 st.executeUpdate()
             }
             if (updated == 0) return@transaction Decision.NOT_FOUND
-            if (status != AccountStatus.ACTIVE) revokeAll(c, id, nowMs)
+            if (status != AccountStatus.ACTIVE) {
+                revokeAll(c, id, nowMs)
+                revokeDevices(c, id, nowMs)
+            }
             Decision.DONE
         }
     }
@@ -179,6 +182,14 @@ class AccountStore(private val dataSource: DataSource) {
 
     private fun revokeAll(c: Connection, accountId: Long, nowMs: Long): Int =
         c.prepareStatement("UPDATE session SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL").use { st ->
+            st.setTimestamp(1, Timestamp(nowMs))
+            st.setLong(2, accountId)
+            st.executeUpdate()
+        }
+
+    /** Coupe aussi les box connectées du compte (ticket #171), dans la même transaction que la décision. */
+    private fun revokeDevices(c: Connection, accountId: Long, nowMs: Long): Int =
+        c.prepareStatement("UPDATE device_token SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL").use { st ->
             st.setTimestamp(1, Timestamp(nowMs))
             st.setLong(2, accountId)
             st.executeUpdate()
