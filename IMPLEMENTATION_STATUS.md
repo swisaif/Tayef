@@ -21,7 +21,7 @@ Garder ce fichier sous ~60 lignes : l'état actuel seulement. Le suivi des tâch
 
 ## Problèmes connus
 
-- Tests instables : certains tests de ViewModel dépassent parfois leur délai de 10 s dans la suite complète, jamais seuls (`BrowseViewModelTest`, `DetailFavoritesTest`) ; cause à trouver, #149. DataStore 1.1.7 : lire pendant la toute première écriture d'un fichier ne lève plus `FileNotFoundException` (#44, `DataStoreFirstWriteRaceTest`).
+- Tests instables (#149) : causes trouvées et corrigées. `BrowseViewModelTest` : `BrowseViewModel.publish` lisait `loading` avant de l'écrire (course quand la fin du premier chargement reprend sur un autre fil que le constructeur), corrigé et gardé par un test de répétition ; `DetailFavoritesTest` : première écriture d'un DataStore neuf croisant sa première lecture, évitée par une lecture préalable dans `DataStoreFixture` (mécanisme interne à DataStore 1.1.7, non isolé dans son code). Reproduction : `./gradlew testDebugUnitTest -PtestCpus=2` ; `app/build/timeout-diagnostics.txt` garde l'état des fils au moment d'un délai. DataStore 1.1.7 : lire pendant la toute première écriture d'un fichier ne lève plus `FileNotFoundException` (#44, `DataStoreFirstWriteRaceTest`). Deux échecs de `DatabaseMaintenanceTest` (taille du WAL, `auto_vacuum`) constatés sur le poste Windows de développement, déjà présents avant #149 et sans rapport (non vérifiés sous Linux).
 - Lint : 0 erreur, 206 avertissements.
 
 ## Prochaine action

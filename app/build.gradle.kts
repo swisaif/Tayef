@@ -151,6 +151,13 @@ composeCompiler {
     stabilityConfigurationFile = layout.projectDirectory.file("compose-stability.conf")
 }
 
+// Ticket #149 : `-PtestCpus=2` simule une machine à 2 processeurs pour les tests (JVM de test seulement). Les tests de
+// ViewModel qui dépendent de l'ordre de plusieurs fils (calcul hors du fil principal) n'échouaient que sur de petites
+// machines : c'est ainsi que la course de `BrowseViewModel.publish` a été reproduite. Absent = comportement habituel.
+tasks.withType<Test>().configureEach {
+    (findProperty("testCpus") as String?)?.let { jvmArgs("-XX:ActiveProcessorCount=$it") }
+}
+
 // Ticket #52 : le profil généré (app/src/main/generated/baselineProfiles) est inclus dans les versions release et
 // optimized. Génération : voir docs/BASELINE_PROFILE.md (émulateur Android TV 13+ ; la box sous Android 9 non rootée ne
 // peut pas générer, mais profite du profil et sert aux mesures).

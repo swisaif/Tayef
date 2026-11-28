@@ -109,6 +109,9 @@ class BrowseViewModel(
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
+    /** Sérialise [publish] ; déclaré avant `init` : le premier chargement peut publier pendant le constructeur. */
+    private val publishLock = Any()
+
     private val selectionFlow = MutableStateFlow(BrowseSelection())
     private val sourceOrderState = MutableStateFlow<Set<ContentType>>(emptySet())
     private val layoutsFlow = MutableStateFlow<Map<ContentType, SectionLayout>>(emptyMap())
@@ -280,7 +283,7 @@ class BrowseViewModel(
             loadGroupCovers(layouts)
             val syncing = !(attempt { repository.isComplete(shown) }.getOrDefault(true))
             val error = failure?.takeIf { layouts[shown] == null }?.toUserMessage()
-            publish(loading = false, error = error, syncing = syncing)
+            publish { it.copy(loading = false, error = error, syncing = syncing) }
         }
     }
 
@@ -302,32 +305,37 @@ class BrowseViewModel(
         return attempt { repository.queryCount(CatalogQuery(sourceId, ContentType.MOVIE, ratedOnly = true)) }.getOrDefault(0)
     }
 
-    /** Recalcule l'état affiché depuis la sélection et les groupes : groupe valide, filtres existants. */
-    private fun publish(loading: Boolean = _state.value.loading, error: String? = _state.value.error, syncing: Boolean = _state.value.syncing) {
-        val layouts = layoutsFlow.value
-        val shortcuts = BrowseQueries.shortcuts(family, layouts)
-        var selection = selectionFlow.value
-        val group = BrowseQueries.initialGroup(initialType, selection.group, shortcuts)
-        if (group != null && group != selection.group) selection = selection.withGroup(group)
-        val spec = shortcuts.firstOrNull { it.id == selection.group }?.spec
-        if (spec != null) selection = selection.pruned(spec)
-        if (selection != selectionFlow.value) selectionFlow.value = selection
-        val shown = spec?.id?.type ?: currentType()
-        _state.update {
-            it.copy(
-                loading = loading,
-                error = error,
-                shortcuts = shortcuts,
-                selection = selection,
-                group = spec,
-                syncing = syncing,
-                orderChoice = BrowseQueries.offersOrderChoice(spec),
-                sourceOrder = BrowseQueries.chosenOrder(spec, shown in sourceOrderState.value) != null,
-                hiddenCategories = repository.hiddenCategories(shown).size,
-                lockedCategories = repository.lockedCategories(shown).size,
-                // Section connue et complète, mais sans aucun contenu : message plutôt qu'un écran vide.
-                empty = !loading && error == null && spec == null && layouts[shown]?.groups?.isEmpty() == true,
-            )
+    /**
+     * Recalcule l'état affiché depuis la sélection et les groupes : groupe valide, filtres existants. [change] ajuste
+     * `loading`, `error` ou `syncing` : il s'applique à l'état **courant au moment de l'écriture**, jamais à une valeur lue
+     * avant (ticket #149 : une valeur lue avant, puis écrite après la fin du chargement par un autre fil, remettait
+     * `loading` à vrai pour toujours). Le recalcul entier est sérialisé : deux appels simultanés ne s'écrasent pas.
+     */
+    private fun publish(change: (UiState) -> UiState = { it }) {
+        synchronized(publishLock) {
+            val layouts = layoutsFlow.value
+            val shortcuts = BrowseQueries.shortcuts(family, layouts)
+            var selection = selectionFlow.value
+            val group = BrowseQueries.initialGroup(initialType, selection.group, shortcuts)
+            if (group != null && group != selection.group) selection = selection.withGroup(group)
+            val spec = shortcuts.firstOrNull { it.id == selection.group }?.spec
+            if (spec != null) selection = selection.pruned(spec)
+            if (selection != selectionFlow.value) selectionFlow.value = selection
+            val shown = spec?.id?.type ?: currentType()
+            _state.update { current ->
+                val base = change(current)
+                base.copy(
+                    shortcuts = shortcuts,
+                    selection = selection,
+                    group = spec,
+                    orderChoice = BrowseQueries.offersOrderChoice(spec),
+                    sourceOrder = BrowseQueries.chosenOrder(spec, shown in sourceOrderState.value) != null,
+                    hiddenCategories = repository.hiddenCategories(shown).size,
+                    lockedCategories = repository.lockedCategories(shown).size,
+                    // Section connue et complète, mais sans aucun contenu : message plutôt qu'un écran vide.
+                    empty = !base.loading && base.error == null && spec == null && layouts[shown]?.groups?.isEmpty() == true,
+                )
+            }
         }
         publishContext()
     }
