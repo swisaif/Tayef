@@ -79,7 +79,7 @@ class CatalogSyncTest {
 
     private fun activeAccount(env: Env, email: String): Long = runBlocking {
         env.auth.request(email, password)
-        val id = env.auth.accounts(AccountStatus.PENDING).single { it.email == email }.id
+        val id = env.auth.accounts(AccountStatus.PENDING).items.single { it.email == email }.id
         env.auth.decide(id, AccountStatus.ACTIVE)
         id
     }
@@ -223,7 +223,8 @@ class CatalogSyncTest {
             when (request.queryParameters["action"]) {
                 null -> respondText(fake.userInfo())
                 "get_live_categories" -> respondText("[]")
-                else -> respondText(channels(1, 10))
+                "get_live_streams" -> respondText(channels(1, 10))
+                else -> respondText("[]")
             }
         }
         env.catalog.request(id)

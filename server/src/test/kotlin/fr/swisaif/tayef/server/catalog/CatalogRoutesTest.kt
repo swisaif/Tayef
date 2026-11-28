@@ -78,12 +78,14 @@ class CatalogRoutesTest {
         }
     }
 
+    /** Le fournisseur répond aux six actions de la synchronisation ; [streams] décide de la réponse des chaînes du Direct. */
     private fun provider(streams: suspend ApplicationCall.() -> Unit) {
         fake.handler = {
             when (request.queryParameters["action"]) {
                 null -> respondText(fake.userInfo(), ContentType.Application.Json)
                 "get_live_categories" -> respondText("""[{"category_id":"1","category_name":"Films"}]""", ContentType.Application.Json)
-                else -> streams()
+                "get_live_streams" -> streams()
+                else -> respondText("[]", ContentType.Application.Json)
             }
         }
     }
@@ -92,7 +94,7 @@ class CatalogRoutesTest {
 
     private fun activeToken(server: Server, email: String, subscribe: Boolean): Pair<Long, String> = runBlocking {
         server.auth.request(email, password)
-        val id = server.auth.accounts(AccountStatus.PENDING).single { it.email == email }.id
+        val id = server.auth.accounts(AccountStatus.PENDING).items.single { it.email == email }.id
         server.auth.decide(id, AccountStatus.ACTIVE)
         val token = (server.auth.login(email, password) as LoginResult.Success).token
         if (subscribe) {

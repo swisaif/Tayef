@@ -6,55 +6,45 @@ import java.sql.SQLException
 import java.sql.Timestamp
 import javax.sql.DataSource
 
-/** Une chaîne du Direct telle qu'elle est gardée (ticket #164) : ni l'adresse du serveur ni les identifiants. */
-class LiveRow(
-    val streamId: String,
-    val name: String,
-    val icon: String?,
-    val categoryId: String?,
-    val num: String?,
-    val archiveDays: Int?,
-    val epgChannelId: String?,
-)
-
 /** Ce que la base sait de la copie d'une source. */
-class CatalogRecord(val lastSyncAtMs: Long?, val liveCount: Int, val lastFailureAtMs: Long?, val lastFailure: String?)
+class CatalogRecord(
+    val lastSyncAtMs: Long?,
+    val liveCount: Int,
+    val movieCount: Int,
+    val seriesCount: Int,
+    val lastFailureAtMs: Long?,
+    val lastFailure: String?,
+) {
+    fun count(section: CatalogSection): Int = when (section) {
+        CatalogSection.LIVE -> liveCount
+        CatalogSection.MOVIE -> movieCount
+        CatalogSection.SERIES -> seriesCount
+    }
+}
 
 /**
- * Écriture des chaînes dans la transaction de remplacement : les lignes arrivent une à une (lecture en flux), elles sont
- * écrites par lots ([batchSize]) ; rien n'est gardé en mémoire au-delà d'un lot. Une chaîne déjà vue dans la même réponse
- * (même identifiant) remplace la précédente, comme sur la box.
+ * Écriture des lignes d'une section dans la transaction de remplacement : elles arrivent une à une (lecture en flux), elles
+ * sont écrites par lots ([batchSize]) ; rien n'est gardé en mémoire au-delà d'un lot. Un élément déjà vu dans la même réponse
+ * (même identifiant) remplace le précédent, comme sur la box.
  */
-class LiveSink internal constructor(
+class RowSink internal constructor(
     connection: Connection,
     private val sourceId: String,
+    section: CatalogSection,
     private val batchSize: Int,
     private val onBatchWritten: () -> Unit,
-    /** Nombre de chaînes de la copie remplacée. */
+    /** Nombre d'éléments de la copie remplacée. */
     val previousCount: Int,
 ) {
-    private val statement = connection.prepareStatement(
-        "INSERT INTO live_stream (source_id, stream_id, position, name, icon, category_id, num, archive_days, epg_channel_id) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (source_id, stream_id) DO UPDATE SET position = EXCLUDED.position, " +
-            "name = EXCLUDED.name, icon = EXCLUDED.icon, category_id = EXCLUDED.category_id, num = EXCLUDED.num, " +
-            "archive_days = EXCLUDED.archive_days, epg_channel_id = EXCLUDED.epg_channel_id",
-    )
+    private val statement = connection.prepareStatement(section.insertSql)
     private var pending = 0
 
-    /** Chaînes lues jusqu'ici (doublons compris). */
+    /** Éléments lus jusqu'ici (doublons compris). */
     var count = 0
         private set
 
-    fun add(row: LiveRow) {
-        statement.setString(1, sourceId)
-        statement.setString(2, row.streamId)
-        statement.setInt(3, count)
-        statement.setString(4, row.name)
-        statement.setString(5, row.icon)
-        statement.setString(6, row.categoryId)
-        statement.setString(7, row.num)
-        if (row.archiveDays != null) statement.setInt(8, row.archiveDays) else statement.setNull(8, java.sql.Types.INTEGER)
-        statement.setString(9, row.epgChannelId)
+    fun add(row: CatalogRow) {
+        row.bind(statement, sourceId, count)
         statement.addBatch()
         count++
         if (++pending >= batchSize) flush()
@@ -71,9 +61,10 @@ class LiveSink internal constructor(
 }
 
 /**
- * Copie du catalogue du Direct en base (ticket #164), uniquement par requêtes paramétrées. Le remplacement est **atomique** :
- * une seule transaction supprime l'ancienne copie, écrit la nouvelle et date la synchronisation ; une erreur ou un refus
- * (`rollback`) laisse l'ancienne copie intacte, et les lecteurs ne voient la nouvelle qu'une fois validée.
+ * Copie du catalogue en base (tickets #164 et #165), uniquement par requêtes paramétrées (les noms de tables viennent de
+ * [CatalogSection], jamais d'une saisie). Le remplacement d'une section est **atomique** : une seule transaction supprime son
+ * ancienne copie, écrit la nouvelle et met son compteur à jour ; une erreur ou un refus (`rollback`) laisse l'ancienne copie
+ * intacte, et les lecteurs ne voient la nouvelle qu'une fois validée.
  */
 class CatalogStore(private val dataSource: DataSource) {
 
@@ -99,10 +90,16 @@ class CatalogStore(private val dataSource: DataSource) {
     fun record(sourceId: String): CatalogRecord? = dataSource.connection.use { c -> record(c, sourceId) }
 
     private fun record(c: Connection, sourceId: String): CatalogRecord? =
-        c.prepareStatement("SELECT last_sync_at, live_count, last_failure_at, last_failure FROM catalog_state WHERE source_id = ?").use { st ->
+        c.prepareStatement(
+            "SELECT last_sync_at, live_count, movie_count, series_count, last_failure_at, last_failure FROM catalog_state WHERE source_id = ?",
+        ).use { st ->
             st.setString(1, sourceId)
             st.executeQuery().use { rs ->
-                if (rs.next()) CatalogRecord(rs.getTimestamp(1)?.time, rs.getInt(2), rs.getTimestamp(3)?.time, rs.getString(4)) else null
+                if (rs.next()) {
+                    CatalogRecord(rs.getTimestamp(1)?.time, rs.getInt(2), rs.getInt(3), rs.getInt(4), rs.getTimestamp(5)?.time, rs.getString(6))
+                } else {
+                    null
+                }
             }
         }
 
@@ -120,52 +117,80 @@ class CatalogStore(private val dataSource: DataSource) {
         }
     }
 
-    /** Note l'échec d'une synchronisation (code neutre) ; sans effet si l'abonnement a disparu entre-temps. */
-    fun recordFailure(sourceId: String, code: String, nowMs: Long) {
-        try {
-            dataSource.connection.use { c ->
-                c.prepareStatement(
-                    "INSERT INTO catalog_state (source_id, last_failure_at, last_failure) VALUES (?, ?, ?) " +
-                        "ON CONFLICT (source_id) DO UPDATE SET last_failure_at = EXCLUDED.last_failure_at, last_failure = EXCLUDED.last_failure",
-                ).use { st ->
-                    st.setString(1, sourceId)
-                    st.setTimestamp(2, Timestamp(nowMs))
-                    st.setString(3, code)
-                    st.executeUpdate()
-                }
+    /** Une synchronisation complète (toutes les sections) a réussi : date de réussite, échec effacé. */
+    fun markSynced(sourceId: String, nowMs: Long) = ignoringVanishedSource {
+        dataSource.connection.use { c ->
+            c.prepareStatement(
+                "INSERT INTO catalog_state (source_id, last_sync_at) VALUES (?, ?) ON CONFLICT (source_id) DO UPDATE SET " +
+                    "last_sync_at = EXCLUDED.last_sync_at, last_failure_at = NULL, last_failure = NULL",
+            ).use { st ->
+                st.setString(1, sourceId)
+                st.setTimestamp(2, Timestamp(nowMs))
+                st.executeUpdate()
             }
+        }
+    }
+
+    /** Note l'échec d'une synchronisation (code neutre) ; sans effet si l'abonnement a disparu entre-temps. */
+    fun recordFailure(sourceId: String, code: String, nowMs: Long) = ignoringVanishedSource {
+        dataSource.connection.use { c ->
+            c.prepareStatement(
+                "INSERT INTO catalog_state (source_id, last_failure_at, last_failure) VALUES (?, ?, ?) " +
+                    "ON CONFLICT (source_id) DO UPDATE SET last_failure_at = EXCLUDED.last_failure_at, last_failure = EXCLUDED.last_failure",
+            ).use { st ->
+                st.setString(1, sourceId)
+                st.setTimestamp(2, Timestamp(nowMs))
+                st.setString(3, code)
+                st.executeUpdate()
+            }
+        }
+    }
+
+    /** L'abonnement a été supprimé ou remplacé entre-temps : plus rien à noter. Le message de l'erreur n'est jamais gardé. */
+    private inline fun ignoringVanishedSource(block: () -> Unit) {
+        try {
+            block()
         } catch (e: SQLException) {
-            // L'abonnement a été supprimé ou remplacé : plus rien à noter. Le message de l'erreur n'est jamais gardé.
+            // rien
+        }
+    }
+
+    /** Éléments de la section déjà gardés (pour les refus de séries inconnues). */
+    fun hasItem(sourceId: String, section: CatalogSection, itemId: String): Boolean = dataSource.connection.use { c ->
+        c.prepareStatement("SELECT 1 FROM ${section.itemTable} WHERE source_id = ? AND ${section.idColumn} = ?").use { st ->
+            st.setString(1, sourceId)
+            st.setString(2, itemId)
+            st.executeQuery().use { it.next() }
         }
     }
 
     /**
-     * Remplace la copie de [sourceId] : [produce] reçoit le [LiveSink] et lit la réponse du fournisseur en flux ; il rend
-     * `null` si tout va bien, ou un code d'échec. Dans ce cas, comme en cas d'exception, **rien n'est changé**. Une réponse
-     * vide alors qu'une copie existe est un échec (`empty_answer`) : un fournisseur qui répond mal ne vide pas le catalogue.
-     * Rend le code d'échec, ou `null` si la copie a été remplacée.
+     * Remplace la copie de [section] : [produce] reçoit le [RowSink] et lit la réponse du fournisseur en flux ; il rend `null` si
+     * tout va bien, ou un code d'échec. Dans ce cas, comme en cas d'exception, **rien n'est changé**. Une réponse **vide** (ou sans
+     * catégories) alors qu'une copie de la section existe est un échec (`empty_answer`) : un fournisseur qui répond mal ne vide pas
+     * le catalogue. Rend le code d'échec, ou `null` si la copie a été remplacée.
      */
-    fun replaceLive(
+    fun replaceSection(
         sourceId: String,
+        section: CatalogSection,
         categories: List<Category>,
-        nowMs: Long,
         batchSize: Int,
         onBatchWritten: () -> Unit,
-        produce: (LiveSink) -> String?,
+        produce: (RowSink) -> String?,
     ): String? = dataSource.connection.use { c ->
         c.autoCommit = false
-        var sink: LiveSink? = null
+        var sink: RowSink? = null
         try {
-            val previous = record(c, sourceId)?.liveCount ?: 0
+            val previous = record(c, sourceId)?.count(section) ?: 0
             if (categories.isEmpty() && previous > 0) return@use "empty_answer"
-            for (table in listOf("live_stream", "live_category")) {
+            for (table in listOf(section.itemTable, section.categoryTable)) {
                 c.prepareStatement("DELETE FROM $table WHERE source_id = ?").use { st ->
                     st.setString(1, sourceId)
                     st.executeUpdate()
                 }
             }
-            insertCategories(c, sourceId, categories)
-            sink = LiveSink(c, sourceId, batchSize, onBatchWritten, previous)
+            insertCategories(c, sourceId, section, categories)
+            sink = RowSink(c, sourceId, section, batchSize, onBatchWritten, previous)
             val failure = produce(sink) ?: run {
                 sink.flush()
                 if (sink.count == 0 && previous > 0) "empty_answer" else null
@@ -174,7 +199,7 @@ class CatalogStore(private val dataSource: DataSource) {
                 c.rollback()
                 return@use failure
             }
-            writeState(c, sourceId, countRows(c, sourceId), nowMs)
+            writeCount(c, sourceId, section, countRows(c, sourceId, section))
             c.commit()
             null
         } catch (e: Throwable) {
@@ -189,9 +214,9 @@ class CatalogStore(private val dataSource: DataSource) {
         }
     }
 
-    private fun insertCategories(c: Connection, sourceId: String, categories: List<Category>) {
+    private fun insertCategories(c: Connection, sourceId: String, section: CatalogSection, categories: List<Category>) {
         c.prepareStatement(
-            "INSERT INTO live_category (source_id, category_id, name, parent_id, position) VALUES (?, ?, ?, ?, ?) " +
+            "INSERT INTO ${section.categoryTable} (source_id, category_id, name, parent_id, position) VALUES (?, ?, ?, ?, ?) " +
                 "ON CONFLICT (source_id, category_id) DO UPDATE SET name = EXCLUDED.name, parent_id = EXCLUDED.parent_id, position = EXCLUDED.position",
         ).use { st ->
             categories.forEachIndexed { index, category ->
@@ -206,22 +231,20 @@ class CatalogStore(private val dataSource: DataSource) {
         }
     }
 
-    /** Chaînes réellement gardées (une chaîne répétée dans la réponse n'est gardée qu'une fois). */
-    private fun countRows(c: Connection, sourceId: String): Int =
-        c.prepareStatement("SELECT count(*) FROM live_stream WHERE source_id = ?").use { st ->
+    /** Éléments réellement gardés (un élément répété dans la réponse n'est gardé qu'une fois). */
+    private fun countRows(c: Connection, sourceId: String, section: CatalogSection): Int =
+        c.prepareStatement("SELECT count(*) FROM ${section.itemTable} WHERE source_id = ?").use { st ->
             st.setString(1, sourceId)
             st.executeQuery().use { rs -> rs.next(); rs.getInt(1) }
         }
 
-    private fun writeState(c: Connection, sourceId: String, liveCount: Int, nowMs: Long) {
+    private fun writeCount(c: Connection, sourceId: String, section: CatalogSection, count: Int) {
         c.prepareStatement(
-            "INSERT INTO catalog_state (source_id, last_sync_at, live_count, last_failure_at, last_failure) VALUES (?, ?, ?, NULL, NULL) " +
-                "ON CONFLICT (source_id) DO UPDATE SET last_sync_at = EXCLUDED.last_sync_at, live_count = EXCLUDED.live_count, " +
-                "last_failure_at = NULL, last_failure = NULL",
+            "INSERT INTO catalog_state (source_id, ${section.countColumn}) VALUES (?, ?) " +
+                "ON CONFLICT (source_id) DO UPDATE SET ${section.countColumn} = EXCLUDED.${section.countColumn}",
         ).use { st ->
             st.setString(1, sourceId)
-            st.setTimestamp(2, Timestamp(nowMs))
-            st.setInt(3, liveCount)
+            st.setInt(2, count)
             st.executeUpdate()
         }
     }

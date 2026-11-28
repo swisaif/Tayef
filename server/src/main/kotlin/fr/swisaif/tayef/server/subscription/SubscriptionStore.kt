@@ -1,5 +1,6 @@
 package fr.swisaif.tayef.server.subscription
 
+import fr.swisaif.tayef.server.catalog.CATALOG_TABLES
 import java.sql.ResultSet
 import java.sql.Timestamp
 import javax.sql.DataSource
@@ -60,7 +61,7 @@ class SubscriptionStore(private val dataSource: DataSource) {
     }
 
     private fun deleteCatalog(c: java.sql.Connection, sourceId: String) {
-        listOf("live_stream", "live_category", "catalog_state").forEach { table ->
+        CATALOG_TABLES.forEach { table ->
             c.prepareStatement("DELETE FROM $table WHERE source_id = ?").use { st ->
                 st.setString(1, sourceId)
                 st.executeUpdate()
