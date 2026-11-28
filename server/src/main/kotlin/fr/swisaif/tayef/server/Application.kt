@@ -27,10 +27,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import fr.swisaif.tayef.server.auth.AuthService
 import fr.swisaif.tayef.server.auth.authRoutes
+import fr.swisaif.tayef.server.catalog.CatalogSync
+import fr.swisaif.tayef.server.catalog.catalogRoutes
 import fr.swisaif.tayef.server.device.DeviceService
 import fr.swisaif.tayef.server.device.deviceRoutes
 import fr.swisaif.tayef.server.subscription.SubscriptionService
 import fr.swisaif.tayef.server.subscription.subscriptionRoutes
+import fr.swisaif.tayef.server.sync.SYNC_MAX_BODY_BYTES
+import fr.swisaif.tayef.server.sync.SYNC_PATHS
+import fr.swisaif.tayef.server.sync.SyncService
+import fr.swisaif.tayef.server.sync.syncRoutes
 import kotlinx.serialization.Serializable
 import javax.sql.DataSource
 
@@ -55,10 +61,13 @@ fun Application.tayefModule(
     auth: AuthService,
     publicOrigin: String,
     subscriptions: SubscriptionService? = null,
+    catalog: CatalogSync? = null,
+    sync: SyncService? = null,
     devices: DeviceService? = null,
 ) {
-    // Corps de requête bornés (#157) : les routes ne reçoivent que de petits JSON (e-mail, mot de passe…).
-    install(RequestBodyLimit) { bodyLimit { MAX_BODY_BYTES } }
+    // Corps de requête bornés (#157) : les routes ne reçoivent que de petits JSON (e-mail, mot de passe…), sauf les envois
+    // de synchronisation de la reprise et des favoris (#170), jusqu'à 200 écritures.
+    install(RequestBodyLimit) { bodyLimit { call -> if (call.request.path() in SYNC_PATHS) SYNC_MAX_BODY_BYTES else MAX_BODY_BYTES } }
     install(DefaultHeaders) {
         header("X-Robots-Tag", "noindex, nofollow")
         header("X-Content-Type-Options", "nosniff")
@@ -88,6 +97,8 @@ fun Application.tayefModule(
     routing {
         authRoutes(auth, publicOrigin)
         subscriptions?.let { subscriptionRoutes(auth, it, publicOrigin) }
+        catalog?.let { catalogRoutes(auth, it, publicOrigin) }
+        sync?.let { syncRoutes(auth, it, publicOrigin) }
         devices?.let { deviceRoutes(auth, it, publicOrigin) }
         get("/api/health") {
             val databaseUp = withContext(Dispatchers.IO) {

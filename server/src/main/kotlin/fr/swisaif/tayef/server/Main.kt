@@ -5,6 +5,8 @@ import fr.swisaif.tayef.server.auth.AccountStore
 import fr.swisaif.tayef.server.auth.AuthService
 import fr.swisaif.tayef.server.auth.LoginThrottle
 import fr.swisaif.tayef.server.auth.PasswordHasher
+import fr.swisaif.tayef.server.catalog.CatalogStore
+import fr.swisaif.tayef.server.catalog.CatalogSync
 import fr.swisaif.tayef.server.device.DeviceService
 import fr.swisaif.tayef.server.device.DeviceStore
 import fr.swisaif.tayef.server.net.GuardedClient
@@ -12,6 +14,8 @@ import fr.swisaif.tayef.server.subscription.CredentialCipher
 import fr.swisaif.tayef.server.subscription.SubscriptionService
 import fr.swisaif.tayef.server.subscription.SubscriptionStore
 import fr.swisaif.tayef.server.subscription.XtreamClient
+import fr.swisaif.tayef.server.sync.SyncService
+import fr.swisaif.tayef.server.sync.SyncStore
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import java.io.BufferedReader
@@ -46,11 +50,23 @@ fun main(args: Array<String>) {
     }
 
     val subscriptions = SubscriptionService(SubscriptionStore(dataSource), CredentialCipher(config.credentialKey), XtreamClient(GuardedClient()), clock)
+    // Catalogue du Direct (#164) : même client gardé que la vérification, mais ses propres limites (réponses de plusieurs Mio).
+    val catalog = CatalogSync(
+        source = subscriptions::source,
+        store = CatalogStore(dataSource),
+        http = GuardedClient(readTimeoutMs = 30_000, callTimeoutMs = 900_000, maxConcurrent = 2),
+        clock = clock,
+        refreshMs = config.catalogRefreshHours * 60L * 60 * 1000,
+    )
+    subscriptions.attach(catalog)
+    catalog.startScheduler()
+    // Reprise et favoris partagés avec la box (#170), rangés sous la source de l'abonnement du compte.
+    val sync = SyncService(subscriptions::sourceId, SyncStore(dataSource), clock)
     // Connexion de la box par code (#171) : essais de validation limités par compte, séparément des connexions.
     val devices = DeviceService(DeviceStore(dataSource), clock, approvals = LoginThrottle(clock))
-    Runtime.getRuntime().addShutdownHook(Thread { dataSource.close() })
+    Runtime.getRuntime().addShutdownHook(Thread { catalog.close(); dataSource.close() })
     embeddedServer(Netty, host = config.host, port = config.port) {
-        tayefModule(dataSource, auth, config.publicOrigin, subscriptions, devices)
+        tayefModule(dataSource, auth, config.publicOrigin, subscriptions, catalog, sync = sync, devices = devices)
     }.start(wait = true)
 }
 

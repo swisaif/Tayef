@@ -155,6 +155,11 @@ class ServerTest {
         assertEquals("Variable d'environnement manquante : TAYEF_DB_PASSWORD", missing.message)
         assertThrows(IllegalStateException::class.java) { ServerConfig.fromEnvironment(env + ("TAYEF_PORT" to "99999")) }
         assertEquals("https://example.invalid", config.publicOrigin)
+        assertEquals("12 heures par défaut (#164)", 12, config.catalogRefreshHours)
+        assertEquals(6, ServerConfig.fromEnvironment(env + ("TAYEF_CATALOG_REFRESH_HOURS" to "6")).catalogRefreshHours)
+        listOf("0", "169", "x", "").forEach { bad ->
+            assertThrows(bad, IllegalStateException::class.java) { ServerConfig.fromEnvironment(env + ("TAYEF_CATALOG_REFRESH_HOURS" to bad)) }
+        }
         listOf("http://example.invalid", "https://example.invalid/", "https://example.invalid/chemin", "example.invalid").forEach { bad ->
             assertThrows(bad, IllegalStateException::class.java) { ServerConfig.fromEnvironment(env + ("TAYEF_PUBLIC_ORIGIN" to bad)) }
         }

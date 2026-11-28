@@ -9,7 +9,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Ce que le fournisseur annonce de l'abonnement ; `null` quand il ne le dit pas (rien n'est inventé). */
 class ProviderInfo(val expiresAtMs: Long?, val maxConnections: Int?) {
@@ -49,13 +48,8 @@ class XtreamClient(
     private val json = Json { isLenient = true }
 
     suspend fun check(credentials: XtreamCredentials): ProviderCheck = withContext(io) {
-        val base = credentials.serverUrl.toHttpUrlOrNull() ?: return@withContext ProviderCheck.Unreachable
         // Les identifiants passent dans la requête (c'est le protocole Xtream), codés par OkHttp ; jamais dans un journal.
-        val url = base.newBuilder()
-            .addPathSegment("player_api.php")
-            .addQueryParameter("username", credentials.username)
-            .addQueryParameter("password", credentials.password)
-            .build()
+        val url = credentials.playerApiUrl() ?: return@withContext ProviderCheck.Unreachable
         when (val result = http.fetch(url, MAX_BYTES)) {
             FetchResult.Blocked -> ProviderCheck.BlockedAddress
             FetchResult.Busy -> ProviderCheck.Busy
