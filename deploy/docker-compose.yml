@@ -53,6 +53,9 @@ services:
       TAYEF_DB_PASSWORD: ${TAYEF_DB_PASSWORD:?TAYEF_DB_PASSWORD manque dans deploy/.env}
       TAYEF_PUBLIC_ORIGIN: https://${TAYEF_DOMAIN:?TAYEF_DOMAIN manque dans deploy/.env}
       TAYEF_CREDENTIALS_KEY: ${TAYEF_CREDENTIALS_KEY:?TAYEF_CREDENTIALS_KEY manque dans deploy/.env}
+      # Heures entre deux synchronisations du catalogue d'un abonnement (#164), de 1 à 168. Jamais vide : le serveur la
+      # refuserait ; 12 si deploy/.env ne la donne pas.
+      TAYEF_CATALOG_REFRESH_HOURS: ${TAYEF_CATALOG_REFRESH_HOURS:-12}
       # Seul proxy de confiance : Caddy, à adresse fixe (limite par client réel, ticket #162).
       TAYEF_TRUSTED_PROXIES: 172.30.0.10
     networks:
