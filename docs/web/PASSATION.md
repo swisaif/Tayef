@@ -30,6 +30,8 @@ tickets peut avoir changé : le vérifier avec `gh` avant d'agir.
 ## 3. Outils et pièges connus (session cloud)
 
 - Construire : `bash ./gradlew …` (le script n'est pas exécutable), avec `ANDROID_HOME=/opt/android-sdk`.
+  **Serveur** : compilation séparée, `bash ./gradlew -p server test` (base PostgreSQL de test démarrée par les tests,
+  sans Docker, aussi en root). Un changement de `shared` se vérifie avec les deux commandes.
   Vérification complète : `bash ./gradlew testDebugUnitTest lintDebug assembleDebug` (+ `assembleRelease` si le build
   change). Compter les tests dans `app/build/test-results/testDebugUnitTest/*.xml`.
 - **Tests instables** (#149) : des tests de ViewModel (`BrowseViewModelTest`, `DetailFavoritesTest`) dépassent parfois
@@ -49,6 +51,9 @@ tickets peut avoir changé : le vérifier avec `gh` avant d'agir.
 | #148 `claude/rattrapage-lecteur` | #87 | Programme revu : barre du programme, ±10 s / +30 s (dans le flux ou nouvelle adresse à la minute), reprise | Essai sur la box (photo « Infos du flux » pendant un programme revu) |
 | #150 `claude/guide-mesure` | #88 | Réglages → « Test du guide » (mesure avant toute grille) | Photo du test sur la box ; la grille #88 se décide sur ces chiffres |
 | #153 `claude/module-shared` | #152 | Module `shared` (règles et modèles sortis de `app`, mêmes paquets) | Vérification complète faite le 28/11 (code 0, 1885 tests, lint identique à `main`, release construite) ; reste l'essai de la version release sur la box |
+
+| #156 `claude/serveur-squelette` | #155 | Squelette du serveur (base de la PR : `claude/module-shared`) | **Changer sa base en `main` après la fusion de #153**, avant de la fusionner |
+| #154 `claude/web-passation` | #151 | Ce document | Peut être fusionnée à tout moment |
 
 - Après chaque fusion, si #153 passe après #148/#150 : déplacer leurs nouveaux fichiers de règles
   (`domain/player/ReplaySeek.kt`, `domain/catalog/GuideQuality.kt`) dans `shared/src/main/kotlin/…`, et résoudre le
@@ -70,6 +75,10 @@ tickets peut avoir changé : le vérifier avec `gh` avant d'agir.
 - **But** : regarder Films, Séries, Direct depuis un navigateur (PC, téléphone), partout, avec un **compte Tayef** ;
   la reprise d'un épisode commencé sur le web se retrouve sur la box (même abonnement IPTV des deux côtés).
 - **Kotlin partout, même dépôt**, modules : `app` (box), `shared` (règles et modèles), `server` (Ktor), `web` (interface).
+- **Serveur en compilation séparée** (ADR-151-01, #155) : Kotlin 2.3.21 et Ktor 3.6.2 dans `server/gradle/libs.versions.toml`,
+  car la version de Ktor compatible avec le Kotlin de la box (3.0.3) a des failles connues derrière un proxy. La box reste
+  en Kotlin 2.0.21. Règle : `.github/instructions/server.instructions.md` (journal sans paramètres ni message d'erreur,
+  jamais de secret dans un chemin, requêtes paramétrées, migrations figées, tests contre PostgreSQL réel).
 - **Comptes** : inscription sur demande, **chaque compte validé par l'administrateur** dans un tableau de bord (valider,
   refuser, suspendre, couper les sessions, limiter les lectures simultanées par compte, voir lectures et débit). Site
   **non indexé**. Mot de passe Tayef en **Argon2id** ; identifiants Xtream **chiffrés** (clé hors base et hors Git) ;
@@ -102,7 +111,9 @@ tickets peut avoir changé : le vérifier avec `gh` avant d'agir.
    serveur ? le navigateur lit-il, à travers le relais, une chaîne, un film MKV, un épisode, sur PC, Android, iPhone ?
    le serveur IPTV répond-il en https ? débit depuis l'étranger. Interface web (Compose Multiplatform web ou pages
    générées par le serveur) à trancher ici.
-5. Serveur : squelette Ktor + PostgreSQL + migrations ; comptes, sessions, tableau de bord administrateur.
+5. ~~Serveur : squelette~~ : fait (#155, PR #156). **Prochaine étape : les comptes** (inscription sur demande, validation
+   par l'administrateur, Argon2id, sessions côté serveur révocables, limite d'essais), avec la première migration `V1`.
+   Puis le tableau de bord administrateur.
 6. Serveur : catalogue (synchronisation avec `JsonListReader` et les règles de `shared`), recherche, images réduites, relais.
 7. Web : connexion, Direct / Films / Séries, recherche, lecteur, test de débit, reprise et favoris.
 8. Box : « Compte Tayef » par code, synchronisation de la reprise et des favoris (la box reste autonome sans serveur).
