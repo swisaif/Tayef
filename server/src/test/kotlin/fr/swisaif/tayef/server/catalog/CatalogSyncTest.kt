@@ -79,7 +79,7 @@ class CatalogSyncTest {
 
     private fun activeAccount(env: Env, email: String): Long = runBlocking {
         env.auth.request(email, password)
-        val id = env.auth.accounts(AccountStatus.PENDING).single { it.email == email }.id
+        val id = env.auth.accounts(AccountStatus.PENDING).items.single { it.email == email }.id
         env.auth.decide(id, AccountStatus.ACTIVE)
         id
     }

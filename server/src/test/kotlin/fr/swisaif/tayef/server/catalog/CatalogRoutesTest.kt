@@ -92,7 +92,7 @@ class CatalogRoutesTest {
 
     private fun activeToken(server: Server, email: String, subscribe: Boolean): Pair<Long, String> = runBlocking {
         server.auth.request(email, password)
-        val id = server.auth.accounts(AccountStatus.PENDING).single { it.email == email }.id
+        val id = server.auth.accounts(AccountStatus.PENDING).items.single { it.email == email }.id
         server.auth.decide(id, AccountStatus.ACTIVE)
         val token = (server.auth.login(email, password) as LoginResult.Success).token
         if (subscribe) {
