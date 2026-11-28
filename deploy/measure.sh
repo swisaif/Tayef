@@ -35,10 +35,16 @@ def out(text=""):
 
 
 def ask(prompt):
-    if sys.stdin.isatty():
-        return getpass.getpass(prompt)
-    print(prompt, flush=True)          # essais automatiques (entrée redirigée)
-    return sys.stdin.readline().rstrip("\n")
+    """Saisie cachée, tapée deux fois (une faute de frappe ressemblerait sinon à un refus du fournisseur)."""
+    if not sys.stdin.isatty():
+        print(prompt, flush=True)      # essais automatiques (entrée redirigée)
+        return sys.stdin.readline().rstrip("\n")
+    for _ in range(3):
+        first = getpass.getpass(prompt)
+        if getpass.getpass("  Encore une fois, pour vérifier : ") == first:
+            return first
+        print("  Les deux saisies diffèrent, recommencez.", flush=True)
+    raise SystemExit("Trois fois des saisies différentes : mesure abandonnée.")
 
 
 def note(label, value):
@@ -113,6 +119,8 @@ def fetch(url, origin_host, headers=None, keep=0, max_bytes=None, max_seconds=No
     )
     req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
     start = time.monotonic()
+    read_start = None
+    chunks = []
     try:
         with opener.open(req, timeout=timeout) as resp:
             f.ttfb = time.monotonic() - start
@@ -120,7 +128,6 @@ def fetch(url, origin_host, headers=None, keep=0, max_bytes=None, max_seconds=No
             f.ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()[:40]
             f.headers = {k.lower(): v for k, v in resp.headers.items()}
             f.final_url = resp.geturl()
-            chunks = []
             kept = 0
             read_start = time.monotonic()
             while True:
@@ -135,13 +142,19 @@ def fetch(url, origin_host, headers=None, keep=0, max_bytes=None, max_seconds=No
                 if kept < keep:
                     chunks.append(chunk)
                     kept += len(chunk)
-            f.seconds = time.monotonic() - read_start
-            f.body = b"".join(chunks)[:keep] if keep else b""
     except Exception as e:  # noqa: BLE001 — catégorie seulement, jamais le message (il contiendrait l'adresse)
         f.error = category(e)
         if isinstance(e, urllib.error.HTTPError):
             f.code = e.code
+            try:
+                chunks = [e.read(min(keep, 65536))] if keep else []
+            except Exception:  # noqa: BLE001
+                chunks = []
         f.ttfb = f.ttfb if f.ttfb is not None else time.monotonic() - start
+    finally:
+        if read_start is not None:     # même coupée en cours de lecture, la mesure garde sa durée
+            f.seconds = time.monotonic() - read_start
+        f.body = b"".join(chunks)[:keep] if keep else b""
     return f
 
 
@@ -247,8 +260,10 @@ def main():
     accepted = False
     https_port = None
     max_conn = None
+    cause = None
     if f.error and f.code is None:
         note("Fournisseur joignable depuis le VPS", f"NON ({f.error})")
+        cause = "dns" if f.error.startswith("nom introuvable") else "network"
     else:
         try:
             data = json.loads(f.body.decode("utf-8", "replace"))
@@ -257,10 +272,12 @@ def main():
         if not isinstance(data, dict):
             looks_html = f.body.lstrip()[:15].lower().startswith((b"<!doctype", b"<html"))
             note("Réponse du fournisseur", describe(f) + (", page HTML au lieu de JSON (souvent un blocage)" if looks_html else ", pas du JSON"))
+            cause = "refused" if looks_html or f.code in (401, 403) else "unexpected"
         else:
             info = data.get("user_info") or {}
             server_info = data.get("server_info") or {}
             accepted = str(info.get("auth")) == "1"
+            cause = None if accepted else "credentials"
             status = re.sub(r"[^A-Za-z ]", "", str(info.get("status") or ""))[:20] or "non indiqué"
             max_conn = as_int(info.get("max_connections"))
             active = as_int(info.get("active_cons"))
@@ -278,10 +295,29 @@ def main():
                 out("  Attention : toutes les connexions de l'abonnement sont occupées ; les essais de lecture risquent d'échouer.")
     note("Redirections (connexion)", redirect_text(f))
     if not accepted:
+        explanation, conclusion = {
+            "dns": ("Adresse introuvable (DNS) : probablement une faute de frappe dans l'adresse. Relancez le script.",
+                    "adresse introuvable, probablement mal saisie : à relancer (ce n'est pas un blocage)"),
+            "network": ("Le serveur IPTV ne répond pas depuis le VPS : port mal saisi, serveur en panne, ou blocage des "
+                        "adresses d'hébergeurs.",
+                        "pas de réponse : à relancer, puis à comparer avec une mesure depuis la maison"),
+            "refused": ("Le fournisseur renvoie un refus : souvent un blocage des adresses d'hébergeurs.",
+                        "refus probable du VPS : à confirmer par une mesure depuis la maison"),
+            "unexpected": ("Réponse inattendue : adresse ou port peut-être faux.",
+                           "réponse inattendue : vérifier l'adresse et relancer"),
+            "credentials": ("Identifiants refusés : faute de frappe, ou blocage du VPS (certains fournisseurs répondent ainsi).",
+                            "identifiants refusés : vérifier la saisie, puis confirmer par une mesure depuis la maison"),
+        }[cause or "unexpected"]
+        note("Conclusion", conclusion)
         out()
-        out("Le fournisseur n'accepte pas cet abonnement depuis le VPS. Vérifiez les mêmes identifiants sur la box :")
-        out("s'ils marchent sur la box, c'est l'adresse du VPS qui est refusée (le relais ne pourra pas marcher depuis ce VPS).")
+        out(explanation)
+        if cause == "dns":
+            return finish()
+        out("Un NON ne compte qu'après une deuxième mesure. Pour savoir si c'est le VPS qui est refusé, lancez ce même script")
+        out("depuis un ordinateur à la maison (Linux, macOS, ou Windows avec WSL) : OUI à la maison et NON sur le VPS = le")
+        out("fournisseur refuse ce VPS (le relais ne pourra pas fonctionner depuis cet hébergeur).")
         return finish()
+    note("Conclusion", "le fournisseur accepte cet abonnement depuis le VPS")
 
     # 2. https
     out("2/5 Le serveur IPTV répond-il en https ?")
@@ -316,63 +352,83 @@ def main():
         c.body = b""
 
     # 4. Film : avance rapide (Range) et débit
-    out("4/5 Film : avance rapide et débit (environ 40 s)…")
+    out("4/5 Film : avance rapide et débit (environ 45 s)…")
     movies = lists["get_vod_streams"]
     if not movies:
         note("Film", "aucun film dans le catalogue")
     else:
-        movie = max(movies, key=lambda m: as_int(m.get("added")) or 0)   # le plus récent, comme le test de la box
-        ext = re.sub(r"[^A-Za-z0-9]", "", str(movie.get("container_extension") or "")) or "mp4"
-        url = f"{server}/movie/{q_user}/{q_pass}/{as_int(movie.get('stream_id'))}.{ext}"
-        note("Film essayé : format", ext.lower())
-        first = fetch(url, host, headers={"Range": "bytes=0-1023"}, max_bytes=1024)
-        total = None
-        content_range = first.headers.get("content-range", "")
-        match = re.search(r"/(\d+)$", content_range)
-        if match:
-            total = int(match.group(1))
-        note("Film : début (Range)", f"{describe(first)}, réponse en {ms(first.ttfb)}, redirections : {redirect_text(first)}")
-        if total:
-            note("Film : taille", f"{total / 1e9:.2f} Go")
-        time.sleep(3)
-        if first.code == 206 and total and total > 2_000_000:
-            mid = total // 2
-            middle = fetch(url, host, headers={"Range": f"bytes={mid}-{mid + 1023}"}, max_bytes=1024)
-            ok = middle.code == 206 and middle.size == 1024
-            note("Film : avance rapide (Range au milieu)", "OUI" if ok else f"NON ({describe(middle)}, {middle.size} octets)")
+        newest = max(movies, key=lambda m: as_int(m.get("added")) or 0)   # le plus récent, comme le test de la box
+        candidates = [newest] + [m for m in (movies[len(movies) // 3], movies[2 * len(movies) // 3]) if m is not newest]
+        failures = []
+        chosen = None
+        for movie in candidates:
+            ext = re.sub(r"[^A-Za-z0-9]", "", str(movie.get("container_extension") or "")) or "mp4"
+            url = f"{server}/movie/{q_user}/{q_pass}/{as_int(movie.get('stream_id'))}.{ext}"
+            first = fetch(url, host, headers={"Range": "bytes=0-1023"}, max_bytes=1024)
             time.sleep(3)
+            if first.error or first.size == 0:
+                failures.append(first.error or f"réponse vide ({describe(first)})")
+                continue
+            chosen = (url, ext, first)
+            break
+        if failures:
+            note("Film : essais sans réponse avant", ", ".join(failures))
+        if chosen is None:
+            note("Film", f"aucun des {len(candidates)} films essayés n'a répondu")
         else:
-            note("Film : avance rapide (Range au milieu)", "NON (le début n'a pas répondu 206)")
-        speed = fetch(url, host, max_seconds=30, timeout=20)
-        if speed.error and not speed.size:
-            note("Film : débit vers le VPS", f"échec ({speed.error})")
-        else:
-            note("Film : débit vers le VPS", f"{mbit(speed):.1f} Mbit/s sur {speed.seconds:.1f} s (premier octet en {ms(speed.ttfb)})")
+            url, ext, first = chosen
+            note("Film essayé : format", ext.lower())
+            total = None
+            match = re.search(r"/(\d+)$", first.headers.get("content-range", ""))
+            if match:
+                total = int(match.group(1))
+            note("Film : début (Range)", f"{describe(first)}, réponse en {ms(first.ttfb)}, redirections : {redirect_text(first)}")
+            if total:
+                note("Film : taille", f"{total / 1e9:.2f} Go")
+            if first.code == 206 and total and total > 2_000_000:
+                mid = total // 2
+                middle = fetch(url, host, headers={"Range": f"bytes={mid}-{mid + 1023}"}, max_bytes=1024)
+                ok = middle.code == 206 and middle.size == 1024
+                note("Film : avance rapide (Range au milieu)", "OUI" if ok else f"NON ({describe(middle)}, {middle.size} octets)")
+                time.sleep(3)
+            else:
+                note("Film : avance rapide (Range au milieu)", f"NON (le début a répondu {describe(first)}, pas 206)")
+            speed = fetch(url, host, max_seconds=30, timeout=20)
+            if not speed.size:
+                note("Film : débit vers le VPS", f"échec ({speed.error or 'réponse vide'})")
+            else:
+                cut = f", coupé ({speed.error})" if speed.error else ""
+                note("Film : débit vers le VPS",
+                     f"{mbit(speed):.1f} Mbit/s sur {speed.seconds:.1f} s (premier octet en {ms(speed.ttfb)}){cut}")
 
     # 5. Direct : MPEG-TS et HLS
-    out("5/5 Direct : flux .ts et HLS .m3u8 (environ 30 s)…")
-    channels = lists["get_live_streams"][:3]
+    out("5/5 Direct : flux .ts et HLS .m3u8 (30 s à 2 min)…")
+    every = lists["get_live_streams"]
+    channels = every[:: max(1, len(every) // 10)][:10]    # 10 chaînes réparties dans la liste
+    failures = []
     done = False
     for index, channel in enumerate(channels, start=1):
         base = f"{server}/live/{q_user}/{q_pass}/{as_int(channel.get('stream_id'))}"
         time.sleep(3)
         ts = fetch(f"{base}.ts", host, max_seconds=10, timeout=15)
-        if ts.error and not ts.size:
-            note(f"Direct chaîne n°{index} (.ts)", f"échec ({ts.error})")
+        if ts.size < 1880:                                  # moins de 10 paquets MPEG-TS : pas un flux qui lit
+            failures.append(ts.error or f"réponse vide ({describe(ts)})")
             continue
-        note(f"Direct chaîne n°{index} (.ts)", f"{describe(ts)}, {mbit(ts):.1f} Mbit/s, redirections : {redirect_text(ts)}")
+        cut = f", coupé ({ts.error})" if ts.error else ""
+        note("Direct : chaîne qui lit", f"essai n°{index} sur {len(channels)}")
+        note("Direct .ts", f"{describe(ts)}, {mbit(ts):.1f} Mbit/s, redirections : {redirect_text(ts)}{cut}")
         time.sleep(3)
         hls = fetch(f"{base}.m3u8", host, keep=65536, max_bytes=65536, timeout=15)
         text = hls.body.decode("utf-8", "replace")
         if hls.error or not text.lstrip().startswith("#EXTM3U"):
-            note(f"Direct chaîne n°{index} (HLS .m3u8)", f"NON ({describe(hls)})")
+            note("Direct HLS .m3u8", f"NON ({describe(hls)})")
         else:
             uris = [line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")]
             variants = text.count("#EXT-X-STREAM-INF")
             absolute = [u for u in uris if re.match(r"(?i)^https?://", u)]
             other = any((urllib.parse.urlsplit(u).hostname or "").lower() != host for u in absolute)
             kind = "absolues" if absolute and len(absolute) == len(uris) else ("relatives" if not absolute else "mélangées")
-            note(f"Direct chaîne n°{index} (HLS .m3u8)",
+            note("Direct HLS .m3u8",
                  f"OUI, {'liste de qualités (' + str(variants) + ')' if variants else 'liste de segments'}, "
                  f"adresses {kind}{', vers un autre serveur' if other else ''}, redirections : {redirect_text(hls)}")
             if uris:
@@ -383,13 +439,15 @@ def main():
                     target = urllib.parse.urljoin(sub.final_url or target, sub_uris[0]) if sub_uris else None
                 if target:
                     seg = fetch(target, host, max_seconds=10, timeout=15)
-                    note(f"Direct chaîne n°{index} : premier segment HLS", f"{describe(seg)}, {seg.size / 1e6:.1f} Mo, {mbit(seg):.1f} Mbit/s")
+                    note("Direct : premier segment HLS", f"{describe(seg)}, {seg.size / 1e6:.1f} Mo, {mbit(seg):.1f} Mbit/s")
         done = True
         break
+    if failures:
+        note("Direct : essais sans réponse avant", ", ".join(failures))
     if not channels:
         note("Direct", "aucune chaîne dans le catalogue")
     elif not done:
-        note("Direct", "aucune des 3 premières chaînes n'a répondu")
+        note("Direct", f"aucune des {len(channels)} chaînes essayées n'a répondu")
     return finish()
 
 

@@ -53,12 +53,16 @@ class Handler(BaseHTTPRequestHandler):
         if kind == "movie":   # redirection vers le même hôte, comme un répartiteur de charge
             return self.send(302, b"", "text/plain", {"Location": f"/lb/movie/{user}/{password}/{rest}"})
         if kind == "lb/movie":
+            if rest.startswith("599."):   # film le plus récent hors service : le script doit en essayer un autre
+                return self.send(404, b"", "text/plain")
             return self.movie()
         if rest.startswith("seg/"):   # segment HLS (adresse relative à la liste)
             return self.send(200, b"\x47" * 1_000_000, "video/mp2t")
         stream_id, ext = rest.split(".", 1)
         if stream_id == "1":     # première chaîne hors service : le script doit passer à la suivante
             return self.send(404, b"", "text/plain")
+        if stream_id == "4" and ext == "ts":   # chaîne qui répond 200 sans rien envoyer : ce n'est pas un succès
+            return self.send(200, b"", "video/mp2t")
         if ext == "m3u8":
             playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg/1.ts\n#EXTINF:4,\nseg/2.ts\n"
             return self.send(200, playlist.encode(), "application/vnd.apple.mpegurl", {})
