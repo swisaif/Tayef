@@ -20,13 +20,21 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.SQLiteMode
 
 /**
  * Entretien de la base locale (ticket #61) sur un vrai SQLite en fichier (Robolectric, JVM) : limite du journal WAL,
  * journal vidé après une actualisation validée (et seulement alors), compactage conditionnel. Données fictives uniquement.
+ *
+ * Ticket #190 : **SQLite natif** de Robolectric, explicitement. Constaté sur le poste Windows : sans cela, Robolectric
+ * prenait son ancien SQLite 3.8.7 (options de compilation génériques), qui ne connaît ni `wal_checkpoint(TRUNCATE)`
+ * (apparu en 3.8.8) ni l'`auto_vacuum = FULL` par défaut d'Android : deux tests échouaient pour cette seule raison. Le mode
+ * natif embarque le SQLite d'Android (3.32.2, `auto_vacuum = 1`, `TRUNCATE` vide le journal), celui de la box ; il donne le
+ * même résultat quel que soit le poste (mode par défaut sous Linux : non vérifié).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
 class DatabaseMaintenanceTest {
 
     private lateinit var context: Context
