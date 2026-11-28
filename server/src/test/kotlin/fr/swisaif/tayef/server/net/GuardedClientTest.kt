@@ -169,6 +169,25 @@ class GuardedClientTest {
     }
 
     @Test
+    fun `the name is resolved once, and the connection goes to the address that was checked`() {
+        // Un nom qui change de réponse (« DNS rebinding ») : permis la première fois, interne la seconde.
+        var calls = 0
+        val flipping = HostResolver { host ->
+            calls++
+            if (host == "rebind.example.invalid") listOf(java.net.InetAddress.getByName(if (calls == 1) "127.0.0.1" else "10.0.0.1")) else TestResolver.resolve(host)
+        }
+        fake.handler = { respondText("verifiée") }
+        val result = GuardedClient(flipping, allowLoopback = true, connectTimeoutMs = 500).fetch("http://rebind.example.invalid:${fake.port}/x".toHttpUrl(), 1024)
+        assertEquals("verifiée", String((result as FetchResult.Ok).body))
+        assertEquals("une seule résolution : la connexion ne refait pas de requête DNS", 1, calls)
+        // Avec une redirection : une résolution par adresse lue, pas plus.
+        calls = 0
+        fake.handler = { if (request.local.uri == "/x") { response.header(HttpHeaders.Location, "/y"); respond(HttpStatusCode.Found) } else respondText("fin") }
+        GuardedClient(flipping, allowLoopback = true, connectTimeoutMs = 500).fetch("http://example.invalid:${fake.port}/x".toHttpUrl(), 1024)
+        assertEquals(2, calls)
+    }
+
+    @Test
     fun `a name that does not resolve is unreachable, not blocked`() {
         assertSame(FetchResult.Unreachable, local().fetch("http://inconnu.example.invalid/x".toHttpUrl(), 1024))
     }

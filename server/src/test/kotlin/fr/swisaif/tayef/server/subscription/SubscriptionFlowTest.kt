@@ -375,18 +375,24 @@ class SubscriptionFlowTest {
     @Test
     fun `the provider repeats the identifiers in its answers, none reaches an answer of ours nor the log`() {
         val answers = mutableListOf<String>()
+        val statuses = mutableListOf<HttpStatusCode>()
         val logs = captureLogs {
-            flow { _ ->
-                val (_, token) = activeAccount(server(), "ami@example.invalid")
+            flow { server ->
+                val (_, token) = activeAccount(server, "ami@example.invalid")
+                suspend fun put() = client.putSubscription(token).also { answers += it.bodyAsText(); statuses += it.status }
                 fake.handler = { respondText("""{"user_info":{"auth":0,"message":"utilisateur $user mot de passe $pass inconnu"}}""") }
-                answers += client.putSubscription(token).bodyAsText()
+                put()
                 fake.handler = { respondText("erreur de $user avec $pass à $url") }
-                answers += client.putSubscription(token).bodyAsText()
+                put()
+                assertEquals("le fournisseur a bien été appelé deux fois", 2, fake.requests.size)
                 fake.close()
-                answers += client.putSubscription(token).bodyAsText()
+                put()
+                assertEquals("le troisième appel ne l'atteint plus", 2, fake.requests.size)
             }
         }
-        assertEquals(3, answers.size)
+        // Chaque appel est allé jusqu'au fournisseur (un 401 par erreur de test ferait passer les vérifications sans rien contrôler).
+        assertEquals(listOf(HttpStatusCode.UnprocessableEntity, HttpStatusCode.BadGateway, HttpStatusCode.BadGateway), statuses)
+        assertEquals(listOf("""{"error":"invalid_credentials"}""", """{"error":"unreachable"}""", """{"error":"unreachable"}"""), answers)
         assertFalse("réponses : $answers", answers.any(::leaks))
         assertFalse("journal : $logs", logs.any(::leaks))
     }
