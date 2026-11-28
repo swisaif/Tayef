@@ -465,6 +465,13 @@
     <string name="replay_none">Le guide de cette chaîne ne donne aucun programme à revoir.</string>
     <string name="replay_no_archive">Cette chaîne n’annonce pas de rattrapage.</string>
     <string name="replay_failed">Le guide de la chaîne n’a pas pu être lu.</string>
+    <string name="player_replay_position">Lecture à %1$s</string>
+    <string name="stream_info_replay_seek">Avance / retour</string>
+    <string name="stream_info_replay_seek_stream">Dans le flux</string>
+    <string name="stream_info_replay_seek_minute">À la minute (nouvelle adresse)</string>
+    <string name="stream_info_replay_form">Adresse d’archive</string>
+    <string name="stream_info_replay_form_path">Forme chemin</string>
+    <string name="stream_info_replay_form_query">Forme requête (secours)</string>
     <string name="player_subtitle_file_add">Ajouter un fichier de sous-titres…</string>
     <string name="player_subtitle_file_remove">Retirer le fichier ajouté</string>
     <string name="player_subtitle_file_label">Fichier ajouté</string>

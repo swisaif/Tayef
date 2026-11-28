@@ -66,12 +66,14 @@ import androidx.media3.ui.PlayerView
 import fr.swisaif.tayef.R
 import fr.swisaif.tayef.data.ExternalSubtitle
 import fr.swisaif.tayef.data.PlayItem
+import fr.swisaif.tayef.data.ReplaySource
 import fr.swisaif.tayef.domain.catalog.GroupSpec
 import fr.swisaif.tayef.domain.catalog.GroupId
 import fr.swisaif.tayef.data.AppContainer
 import fr.swisaif.tayef.data.EpgEntry
 import fr.swisaif.tayef.data.USER_AGENT
 import fr.swisaif.tayef.data.attempt
+import fr.swisaif.tayef.ui.common.formatDuration
 import fr.swisaif.tayef.domain.player.ArabicTrackPolicy
 import fr.swisaif.tayef.domain.player.AspectMode
 import fr.swisaif.tayef.domain.player.ChannelEntry
@@ -86,6 +88,7 @@ import fr.swisaif.tayef.domain.player.QualityLabels
 import fr.swisaif.tayef.domain.player.QualityLevel
 import fr.swisaif.tayef.domain.player.QualityPolicy
 import fr.swisaif.tayef.domain.player.RemoteAction
+import fr.swisaif.tayef.domain.player.ReplaySeek
 import fr.swisaif.tayef.domain.player.SleepTimer
 import fr.swisaif.tayef.domain.player.SubtitleEdge
 import fr.swisaif.tayef.domain.player.SubtitleMode
@@ -122,6 +125,12 @@ private class PlayerRuntime {
 private const val NEXT_EPISODE_COUNTDOWN_SECONDS = 5
 private const val TOAST_DURATION_MS = 1_400L
 private const val SEEK_SETTLE_MS = 1_500L
+
+/** Rattrapage (#87) : délai après le dernier appui avant d'appliquer un déplacement (une seule nouvelle adresse par geste). */
+private const val REPLAY_SETTLE_MS = 600L
+
+/** Rattrapage : position de reprise enregistrée au plus toutes les 15 s pendant la lecture. */
+private const val REPLAY_SAVE_EVERY_S = 15
 
 /**
  * Lecteur minimaliste (D13) : l'image seule par défaut ; une barre à quatre contrôles à la demande, masquée après
@@ -255,6 +264,10 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
     var nextCard by remember { mutableStateOf<NextCardState?>(null) }
     var scrubToken by remember { mutableIntStateOf(0) }
     var seekToken by remember { mutableIntStateOf(0) }
+    // Ticket #87 : programme revu. Minute du programme où commence l'adresse en cours, position visée pendant un geste.
+    var replayMinute by remember { mutableIntStateOf(0) }
+    var replayTargetMs by remember { mutableStateOf<Long?>(null) }
+    var replaySettleToken by remember { mutableIntStateOf(0) }
 
     /** Fenêtre modale du lecteur : erreur de lecture ou carte « Épisode suivant ». */
     fun modalOpen() = error != null || nextCard != null
@@ -284,6 +297,82 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
     fun openPanel(target: PlayerPanel) = chrome.openPanel(target)
 
     fun closePanel() = chrome.closePanel()
+
+    // ------------------------------------------------------- Rattrapage (#87)
+
+    /** Programme revu en cours (lu à chaque appel : les écouteurs du lecteur vivent plus longtemps qu'une composition). */
+    fun replaySource(): ReplaySource? = queue.items.getOrNull(index.coerceIn(0, queue.items.lastIndex))?.replay
+
+    /** Position dans le programme : minute de départ de l'adresse en cours + position du lecteur. */
+    fun replayPositionMs(source: ReplaySource): Long =
+        ReplaySeek.position(replayMinute, exoPlayer.currentPosition, source.lengthMs)
+
+    /** Adresse du programme à [minute], dans la forme en cours (chemin, ou requête si c'est elle qui a fonctionné). */
+    fun replayUrlAt(source: ReplaySource, minute: Int): String? =
+        container.repository.replayUrls(source.streamId, source.programme, minute)?.let { if (usingFallback) it.second else it.first }
+
+    fun loadReplayAt(source: ReplaySource, minute: Int, play: Boolean) {
+        val url = replayUrlAt(source, minute) ?: return
+        replayMinute = minute
+        exoPlayer.setMediaItem(mediaItemFor(url))
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = play
+    }
+
+    /**
+     * Recharge le programme revu **là où il en est** (minute entamée), jamais au début de l'adresse en cours : erreur,
+     * nouvel essai, autre forme d'adresse. Media3 relit un flux qui ne permet pas de se déplacer depuis son début.
+     */
+    fun reloadReplayHere(source: ReplaySource, play: Boolean) {
+        val here = replayPositionMs(source)
+        replayTargetMs = null
+        loadReplayAt(source, ReplaySeek.startMinute(here, source.lengthMs), play)
+    }
+
+    /** Où l'on s'est arrêté dans le programme (rien si la lecture vient de commencer, oublié s'il est vu jusqu'au bout). */
+    fun saveReplay(ended: Boolean = false) {
+        val source = replaySource() ?: return
+        val sourceId = container.repository.sourceId ?: return
+        // Fin déjà traitée (reprise oubliée) : la sortie qui suit ne la réenregistre pas.
+        if (!ended && exoPlayer.playbackState == Player.STATE_ENDED) return
+        val positionMs = if (ended) source.lengthMs else replayPositionMs(source)
+        appScope.launch { attempt { container.replayResume.save(sourceId, source.streamId, source.programme, positionMs, clock.nowMs()) } }
+    }
+
+    /**
+     * Avance ou retour de [deltaMs] dans le programme : la position visée s'affiche tout de suite et s'additionne tant que
+     * les appuis se suivent ; elle n'est appliquée qu'une fois, [REPLAY_SETTLE_MS] après le dernier ([settleReplay]).
+     */
+    fun moveReplay(source: ReplaySource, deltaMs: Long) {
+        val from = replayTargetMs ?: replayPositionMs(source)
+        val target = (from + deltaMs).coerceIn(0L, source.lengthMs)
+        replayTargetMs = target
+        position = target
+        duration = source.lengthMs
+        replaySettleToken++
+    }
+
+    /** Applique la position visée : dans le flux s'il le permet, sinon nouvelle adresse à la minute ([ReplaySeek]). */
+    fun settleReplay() {
+        val source = replaySource() ?: return
+        val target = replayTargetMs ?: return
+        replayTargetMs = null
+        val from = replayPositionMs(source)
+        val seekable = exoPlayer.isCurrentMediaItemSeekable && exoPlayer.playbackState != Player.STATE_IDLE
+        when (val jump = ReplaySeek.jump(from, target - from, replayMinute, source.lengthMs, seekable)) {
+            is ReplaySeek.Jump.InStream -> {
+                exoPlayer.seekTo(jump.playerPositionMs)
+                position = jump.programmePositionMs
+                showToast(context.getString(R.string.player_replay_position, formatDuration(jump.programmePositionMs)))
+            }
+            is ReplaySeek.Jump.Reload -> {
+                loadReplayAt(source, jump.minute, exoPlayer.playWhenReady)
+                position = jump.programmePositionMs
+                showToast(context.getString(R.string.player_replay_position, formatDuration(jump.programmePositionMs)))
+            }
+            ReplaySeek.Jump.None -> position = from
+        }
+    }
 
     fun goTo(newIndex: Int) {
         if (newIndex !in queue.items.indices || newIndex == index) return
@@ -343,8 +432,13 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
     fun togglePlay() {
         when {
             exoPlayer.playbackState == Player.STATE_ENDED -> {
-                exoPlayer.seekTo(0L)
-                exoPlayer.play()
+                val source = replaySource()
+                if (source != null) {
+                    loadReplayAt(source, 0, play = true)
+                } else {
+                    exoPlayer.seekTo(0L)
+                    exoPlayer.play()
+                }
             }
             exoPlayer.playWhenReady -> exoPlayer.pause()
             else -> {
@@ -356,6 +450,10 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
 
     fun skip(deltaMs: Long) {
         if (isLive) return
+        replaySource()?.let { source ->
+            moveReplay(source, deltaMs)
+            return
+        }
         val limit = if (duration > 0) duration else Long.MAX_VALUE
         val target = (exoPlayer.currentPosition + deltaMs).coerceIn(0L, limit)
         exoPlayer.seekTo(target)
@@ -368,6 +466,12 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
     fun seekFromBar(direction: Int, repeatCount: Int) {
         val base = if (direction < 0) currentPrefs.seekBackMs else currentPrefs.seekForwardMs
         val step = base * (1 + minOf(repeatCount, 24) / 4)
+        replaySource()?.let { source ->
+            moveReplay(source, direction * step)
+            controls = ControlsReducer.scrub(controls, true, clock.elapsedMs())
+            scrubToken++
+            return
+        }
         val limit = if (duration > 0) duration else Long.MAX_VALUE
         val target = (exoPlayer.currentPosition + direction * step).coerceIn(0L, limit)
         exoPlayer.seekTo(target)
@@ -379,6 +483,10 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
 
     fun retry() {
         error = null
+        replaySource()?.let { source ->
+            reloadReplayHere(source, play = true)
+            return
+        }
         exoPlayer.prepare()
         exoPlayer.play()
     }
@@ -425,6 +533,11 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
         val fallback = current.fallbackUrl ?: return
         usingFallback = !usingFallback
         error = null
+        // Programme revu : l'autre forme d'adresse, là où en est la lecture (jamais un retour silencieux au début).
+        replaySource()?.let { source ->
+            reloadReplayHere(source, play = true)
+            return
+        }
         exoPlayer.setMediaItem(mediaItemFor(if (usingFallback) fallback else current.url, externalSubtitle, externalLabel))
         exoPlayer.prepare()
         exoPlayer.play()
@@ -505,6 +618,7 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
         rt.autoQualityKey = null
         qualityLevels = emptyList()
         playingHeight = 0
+        replayTargetMs = null
         val startMs = when {
             isLive -> 0L
             !firstLoadDone && safeIndex == queue.startIndex -> queue.startPositionMs
@@ -518,10 +632,15 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
         val subtitle = if (isLive) null else item.progress?.let { target -> withContext(Dispatchers.IO) { container.externalSubtitles.find(target) } }
         externalSubtitle = subtitle
         rt.pendingExternal = subtitle != null
-        if (isLive) {
-            exoPlayer.setMediaItem(mediaItemFor(item.url))
-        } else {
-            exoPlayer.setMediaItem(mediaItemFor(item.url, subtitle, externalLabel), startMs)
+        val replay = item.replay
+        when {
+            isLive -> exoPlayer.setMediaItem(mediaItemFor(item.url))
+            // Programme revu (#87) : l'adresse commence à la minute de reprise ; le lecteur part du début de cette adresse.
+            replay != null -> {
+                replayMinute = ReplaySeek.startMinute(startMs, replay.lengthMs)
+                exoPlayer.setMediaItem(mediaItemFor(replayUrlAt(replay, replayMinute) ?: item.url))
+            }
+            else -> exoPlayer.setMediaItem(mediaItemFor(item.url, subtitle, externalLabel), startMs)
         }
         exoPlayer.prepare()
         if (keepPaused) showBar() else exoPlayer.play()
@@ -532,10 +651,20 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
 
     // Progression : un point par seconde ; le suivi décide quand écrire (environ toutes les 10 s).
     LaunchedEffect(Unit) {
+        var replayTicks = 0
         while (true) {
             delay(1_000)
             if (!isLive) tracker.onProgress(snapshot())
+            // Programme revu (#87) : reprise enregistrée régulièrement pendant la lecture.
+            if (replaySource() != null && exoPlayer.isPlaying && ++replayTicks % REPLAY_SAVE_EVERY_S == 0) saveReplay()
         }
+    }
+
+    // Programme revu : déplacement appliqué une fois les appuis terminés.
+    LaunchedEffect(replaySettleToken) {
+        if (replaySettleToken == 0) return@LaunchedEffect
+        delay(REPLAY_SETTLE_MS)
+        settleReplay()
     }
 
     // Déplacement stabilisé : on enregistre la nouvelle position.
@@ -548,8 +677,15 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
     // Position pour la barre de progression, seulement quand la barre est affichée.
     LaunchedEffect(controls.visible) {
         while (controls.visible) {
-            position = exoPlayer.currentPosition.coerceAtLeast(0L)
-            duration = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+            val source = replaySource()
+            if (source != null) {
+                // Programme revu : position et durée du programme selon le guide, quel que soit le flux.
+                position = replayTargetMs ?: replayPositionMs(source)
+                duration = source.lengthMs
+            } else {
+                position = exoPlayer.currentPosition.coerceAtLeast(0L)
+                duration = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+            }
             delay(500)
         }
     }
@@ -621,6 +757,7 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
                 buffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_ENDED && !isLive) {
                     tracker.onEnded(snapshot())
+                    saveReplay(ended = true)
                     requestWatchNext()
                     when {
                         sleep == SleepTimer.END_OF_ITEM -> {
@@ -643,6 +780,7 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
                 wantsPlay = playWhenReady
                 if (!playWhenReady) {
                     tracker.onPaused(snapshot())
+                    saveReplay()
                     requestWatchNext()
                 }
             }
@@ -721,10 +859,16 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
                         exoPlayer.prepare()
                     }
                     !usingFallback && fallback != null -> {
-                        // Certains serveurs refusent le HLS : on retente en MPEG-TS.
+                        // Certains serveurs refusent le HLS : on retente en MPEG-TS. Programme revu (#87) : forme
+                        // « requête » de l'adresse, à la minute en cours.
                         usingFallback = true
-                        exoPlayer.setMediaItem(mediaItemFor(fallback))
-                        exoPlayer.prepare()
+                        val source = replaySource()
+                        if (source != null) {
+                            reloadReplayHere(source, exoPlayer.playWhenReady)
+                        } else {
+                            exoPlayer.setMediaItem(mediaItemFor(fallback))
+                            exoPlayer.prepare()
+                        }
                     }
                     else -> {
                         tracker.flush(snapshot())
@@ -741,6 +885,7 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
         onDispose {
             // La progression est écrite avant la libération du player, dans la portée applicative.
             tracker.flush(snapshot())
+            saveReplay()
             requestWatchNext()
             exoPlayer.removeListener(listener)
             exoPlayer.release()
@@ -750,6 +895,7 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         exoPlayer.pause()
         tracker.flush(snapshot())
+        saveReplay()
         requestWatchNext()
         // Plus aucun appui en cours : un relâchement perdu ne doit jamais bloquer une touche au retour.
         chrome.onStop()
@@ -1069,7 +1215,7 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
                     }
                 },
                 infoContent = { InfoPage(current.info, epg, isLive) },
-                streamContent = { StreamInfoPage(exoPlayer, streamStats) },
+                streamContent = { StreamInfoPage(exoPlayer, streamStats, replayQueryForm = { if (replaySource() != null) usingFallback else null }) },
             )
             PlayerPanel.Channels -> {
                 // Groupes lus à chaque ouverture de la liste (base locale) ; la liste s'ouvre toujours sur la file en cours.

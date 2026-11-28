@@ -80,4 +80,32 @@ class CatchUpTest {
         )
         assertNull(CatchUp.urls("https://example.invalid", "u", "p", "42", programme(now, serverStart = "illisible")))
     }
+
+    @Test
+    fun `a later start is counted on the server clock text, across hours, days, months and years`() {
+        assertEquals("2026-11-16:20-25", CatchUp.startToken("2026-11-16 20:00:00", 25))
+        assertEquals("2026-11-16:21-10", CatchUp.startToken("2026-11-16 20:40:00", 30))
+        assertEquals("2026-11-17:00-15", CatchUp.startToken("2026-11-16 23:50:00", 25))
+        assertEquals("2026-12-01:00-05", CatchUp.startToken("2026-11-30 23:55", 10))
+        assertEquals("2027-01-01:00-00", CatchUp.startToken("2026-12-31 23:00:00", 60))
+        assertEquals("année bissextile", "2028-02-29:00-30", CatchUp.startToken("2028-02-28 23:45:00", 45))
+        // Nuit du passage à l'heure d'hiver à Paris : le texte du serveur est suivi tel quel, sans fuseau de l'appareil.
+        assertEquals("2026-10-25:03-10", CatchUp.startToken("2026-10-25 02:40:00", 30))
+        assertNull(CatchUp.startToken("illisible", 10))
+    }
+
+    @Test
+    fun `an address starting later asks for the remaining minutes only, never zero`() {
+        val programme = programme(now - 3 * hour, minutes = 45, serverStart = "2026-11-16 08:00:00")
+        assertEquals(45L, CatchUp.remainingMinutes(programme, 0))
+        assertEquals(25L, CatchUp.remainingMinutes(programme, 20))
+        assertEquals(1L, CatchUp.remainingMinutes(programme, 45))
+
+        val (path, query) = CatchUp.urls("https://example.invalid", "fixture_user", "fixture_password_not_real", "42", programme, offsetMinutes = 20)!!
+        assertEquals("https://example.invalid/timeshift/fixture_user/fixture_password_not_real/25/2026-11-16:08-20/42.ts", path)
+        assertEquals(
+            "https://example.invalid/streaming/timeshift.php?username=fixture_user&password=fixture_password_not_real&stream=42&start=2026-11-16:08-20&duration=25",
+            query,
+        )
+    }
 }

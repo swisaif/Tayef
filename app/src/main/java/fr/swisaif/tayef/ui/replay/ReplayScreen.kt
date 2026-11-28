@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -26,14 +27,18 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import fr.swisaif.tayef.R
 import fr.swisaif.tayef.data.AppContainer
 import fr.swisaif.tayef.data.PlayItem
+import fr.swisaif.tayef.data.ReplayResumeStore
 import fr.swisaif.tayef.data.XtreamRepository
 import fr.swisaif.tayef.domain.Clock
 import fr.swisaif.tayef.domain.catalog.ArchiveProgramme
 import fr.swisaif.tayef.domain.catalog.CatchUp
+import fr.swisaif.tayef.domain.player.ReplaySeek
 import fr.swisaif.tayef.ui.account.SettingsNavItem
 import fr.swisaif.tayef.ui.account.SettingsRow
 import fr.swisaif.tayef.ui.common.EmptyHint
 import fr.swisaif.tayef.ui.common.InitialFocus
+import fr.swisaif.tayef.ui.common.ResumeDialog
+import fr.swisaif.tayef.ui.common.formatDuration
 import fr.swisaif.tayef.ui.common.formatTime
 import fr.swisaif.tayef.ui.design.ScreenTitle
 import fr.swisaif.tayef.ui.design.TayefScreen
@@ -42,8 +47,11 @@ import fr.swisaif.tayef.ui.theme.Design
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -70,10 +78,16 @@ class ReplayViewModel(
     private val channelId: String,
     private val clock: Clock,
     private val zone: () -> TimeZone = { TimeZone.getDefault() },
+    resume: ReplayResumeStore? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<ReplayState>(ReplayState.Loading)
     val state: StateFlow<ReplayState> = _state.asStateFlow()
+
+    /** Où l'on s'est arrêté dans les programmes de la chaîne, par heure de début du serveur (reprise, ticket #87). */
+    val positions: StateFlow<Map<String, Long>> =
+        (repository.sourceId?.let { source -> resume?.observe(source, channelId) } ?: flowOf(emptyMap()))
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -106,35 +120,71 @@ class ReplayViewModel(
 /**
  * Écran « Revoir » (ticket #87), ouvert depuis le menu d'une chaîne qui annonce un rattrapage : jours à gauche (le
  * premier a le focus), programmes du jour à droite ; OK lance le programme comme un film (barre de lecture, avance et
- * retour selon ce que le flux permet). Retour revient à l'écran précédent.
+ * retour dans le programme). Un programme déjà commencé propose « Reprendre à … » (focus) ou « Recommencer depuis le
+ * début ». Retour revient à l'écran précédent.
  */
 @Composable
 fun ReplayScreen(container: AppContainer, channelId: String, channelName: String, onPlay: PlayAction) {
-    val vm: ReplayViewModel = viewModel(key = "replay_$channelId") { ReplayViewModel(container.repository, channelId, container.clock) }
+    val vm: ReplayViewModel = viewModel(key = "replay_$channelId") {
+        ReplayViewModel(container.repository, channelId, container.clock, resume = container.replayResume)
+    }
     val state by vm.state.collectAsStateWithLifecycle()
+    val positions by vm.positions.collectAsStateWithLifecycle()
+    var resumeRequest by remember { mutableStateOf<Pair<ArchiveProgramme, Long>?>(null) }
+    fun play(programme: ArchiveProgramme, fromMs: Long) {
+        vm.playItem(channelName, programme)?.let { onPlay(listOf(it), 0, false, fromMs) }
+    }
     TayefScreen {
         Column(Modifier.fillMaxSize().padding(start = Design.SafeH, end = Design.SafeH, top = Design.SafeV)) {
             ScreenTitle(stringResource(R.string.replay_title, channelName), subtitle = stringResource(R.string.replay_note))
-            ReplayContent(state) { programme ->
-                vm.playItem(channelName, programme)?.let { onPlay(listOf(it), 0, false, 0L) }
+            ReplayContent(state, positions) { programme ->
+                val resumeAt = resumePositionMs(programme, positions)
+                if (resumeAt == null) play(programme, 0L) else resumeRequest = programme to resumeAt
             }
         }
     }
+    resumeRequest?.let { (programme, resumeAt) ->
+        ResumeDialog(
+            title = programme.title.ifBlank { channelName },
+            heading = stringResource(R.string.resume_dialog_title),
+            resumeLabel = stringResource(R.string.resume_at, formatDuration(resumeAt)),
+            restartLabel = stringResource(R.string.restart_from_beginning),
+            onResume = {
+                resumeRequest = null
+                play(programme, resumeAt)
+            },
+            onRestart = {
+                resumeRequest = null
+                play(programme, 0L)
+            },
+            onDismiss = { resumeRequest = null },
+        )
+    }
+}
+
+/**
+ * Position de reprise d'un programme, ramenée à la minute où la lecture repartira (l'adresse d'archive ne connaît que des
+ * minutes) ; `null` s'il n'y a rien à reprendre.
+ */
+fun resumePositionMs(programme: ArchiveProgramme, positions: Map<String, Long>): Long? {
+    val saved = programme.serverStart?.let { positions[it] } ?: return null
+    val lengthMs = programme.endMs - programme.startMs
+    return (ReplaySeek.startMinute(saved, lengthMs) * ReplaySeek.MINUTE_MS).takeIf { it > 0 }
 }
 
 @Composable
-fun ReplayContent(state: ReplayState, onPlay: (ArchiveProgramme) -> Unit) {
+fun ReplayContent(state: ReplayState, positions: Map<String, Long> = emptyMap(), onPlay: (ArchiveProgramme) -> Unit) {
     when (state) {
         ReplayState.Loading -> EmptyHint(stringResource(R.string.replay_loading))
         ReplayState.NoArchive -> EmptyHint(stringResource(R.string.replay_no_archive))
         ReplayState.Empty -> EmptyHint(stringResource(R.string.replay_none))
         ReplayState.Failed -> EmptyHint(stringResource(R.string.replay_failed))
-        is ReplayState.Ready -> ReplayLists(state, onPlay)
+        is ReplayState.Ready -> ReplayLists(state, positions, onPlay)
     }
 }
 
 @Composable
-private fun ReplayLists(state: ReplayState.Ready, onPlay: (ArchiveProgramme) -> Unit) {
+private fun ReplayLists(state: ReplayState.Ready, positions: Map<String, Long>, onPlay: (ArchiveProgramme) -> Unit) {
     var selected by remember { mutableIntStateOf(0) }
     val day = state.days.getOrNull(selected) ?: state.days.first()
     val firstDay = remember { FocusRequester() }
@@ -157,10 +207,12 @@ private fun ReplayLists(state: ReplayState.Ready, onPlay: (ArchiveProgramme) -> 
         }
         LazyColumn(Modifier.weight(2f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(day.programmes, key = { _, p -> "${day.day}:${p.startMs}" }) { index, programme ->
+                val resume = resumePositionMs(programme, positions)?.let { stringResource(R.string.resume_available_description, formatDuration(it)) }
+                val description = programme.description.takeIf { it.isNotBlank() }?.let { if (it.length > 120) it.take(117) + "…" else it }
                 SettingsRow(
                     label = "${formatTime(programme.startMs)} – ${formatTime(programme.endMs)}  ${programme.title.ifBlank { "—" }}",
                     onClick = { onPlay(programme) },
-                    note = programme.description.takeIf { it.isNotBlank() }?.let { if (it.length > 120) it.take(117) + "…" else it },
+                    note = listOfNotNull(resume, description).joinToString(" · ").takeIf { it.isNotEmpty() },
                     modifier = if (index == 0) Modifier.focusRequester(firstProgramme) else Modifier,
                 )
             }

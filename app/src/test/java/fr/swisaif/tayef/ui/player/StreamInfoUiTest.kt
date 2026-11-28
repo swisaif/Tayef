@@ -44,6 +44,22 @@ class StreamInfoUiTest {
     }
 
     @Test
+    fun `a replayed programme tells how it moves and which archive address form is used, never the address`() {
+        compose.setContent { TayefTheme { StreamInfoContent(StreamSnapshot(replaySeekable = false, replayQueryForm = true)) } }
+        compose.onNodeWithText("Avance / retour").assertExists()
+        compose.onNodeWithText("À la minute (nouvelle adresse)").assertExists()
+        compose.onNodeWithText("Adresse d’archive").assertExists()
+        compose.onNodeWithText("Forme requête (secours)").assertExists()
+    }
+
+    @Test
+    fun `outside a replay, no catch up line`() {
+        compose.setContent { TayefTheme { StreamInfoContent(StreamSnapshot(width = 1920, height = 1080)) } }
+        compose.onNodeWithText("Avance / retour").assertDoesNotExist()
+        compose.onNodeWithText("Adresse d’archive").assertDoesNotExist()
+    }
+
+    @Test
     fun `nothing announced yet`() {
         compose.setContent { TayefTheme { StreamInfoContent(StreamSnapshot()) } }
         compose.onNodeWithText("Aucune information du flux pour le moment.").assertExists()
