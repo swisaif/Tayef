@@ -1,5 +1,5 @@
 ---
-applyTo: "app/src/main/java/**/ui/player/**,app/src/main/java/**/domain/player/**,app/src/main/java/**/domain/progress/**"
+applyTo: "app/src/main/java/**/ui/player/**,app/src/main/java/**/domain/player/**,app/src/main/java/**/domain/progress/**,shared/src/main/kotlin/**/domain/player/**,shared/src/main/kotlin/**/domain/progress/**"
 ---
 # Lecteur Media3 et progression
 

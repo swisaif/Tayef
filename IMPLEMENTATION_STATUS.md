@@ -4,6 +4,7 @@ Garder ce fichier sous ~60 lignes : l'état actuel seulement. Le suivi des tâch
 
 | Zone | État | Reste à vérifier |
 |---|---|---|
+| Modules (#152) | `app` (la box) + `shared` (règles et modèles en Kotlin JVM, mêmes paquets, préparé pour le serveur de Tayef web #151) ; garde-fou API 24 `SharedModuleApiTest` | Version réduite (R8) sur Xiaomi Box après le déplacement |
 | Navigation (D22) | `BrowseScreen` par grands groupes + filtres, Paging 3 ; focus d'ouverture gardé (`OpeningFocus` : carrousel, premier contenu, « Filtres » si vide ; jamais après un appui, #47, JVM) | Xiaomi Box : focus d'ouverture (#47, #42), défilement, restauration |
 | Visuels des groupes (#8) | `GroupCovers` (domaine, testé) : un visuel par groupe, tiré de la base locale (catégories, plus récents, mieux notés), sans réseau ni fiche détaillée ; choisi une fois, stable ; repli local | Rendu réel du carrousel sur Xiaomi Box |
 | Catalogue | Room `tayef.db` v6, FTS4, `CatalogSync` par section ; langue des films et séries (étiquette du titre, `ContentLanguage`), autres que FR/EN/AR masquées par défaut (#108). Performance : recherche et actualisation corrigées (jointure FTS en ordre forcé, déclencheurs FTS limités aux changements de titre, validation des variantes en une requête ; resynchronisation : lignes inchangées ni recalculées ni réécrites, version des règles calculées dans `sync_state` (#132) ; colonnes calculées en un passage et réparties sur les cœurs, lots de 10 000 après un premier de 1 000 (#134) ; listes du serveur lues en flux sans arbre JSON, seuls les champs utiles (`JsonListReader`, #136) ; sondes `CatalogPerfProbeTest` et `ResyncProbeTest`, JVM ; diagnostic de synchronisation dans Réglages, #123/#130) | Mémoire et premier affichage sur appareil ; durée réelle d'une première charge et d'une actualisation sur la box (non mesurée) ; effet du filtre de langue sur la box |
@@ -19,7 +20,7 @@ Garder ce fichier sous ~60 lignes : l'état actuel seulement. Le suivi des tâch
 
 ## Problèmes connus
 
-- Aucun test instable observé : suite complète verte (1 616 tests, 0 échec) sur 3 passages consécutifs, voir `TEST_REPORT.md`. DataStore 1.1.7 : lire pendant la toute première écriture d'un fichier ne lève plus `FileNotFoundException` (#44, `DataStoreFirstWriteRaceTest`).
+- Tests instables : certains tests de ViewModel dépassent parfois leur délai de 10 s dans la suite complète, jamais seuls (`BrowseViewModelTest`, `DetailFavoritesTest`) ; cause à trouver, #149. DataStore 1.1.7 : lire pendant la toute première écriture d'un fichier ne lève plus `FileNotFoundException` (#44, `DataStoreFirstWriteRaceTest`).
 - Lint : 0 erreur, 206 avertissements.
 
 ## Prochaine action

@@ -1108,10 +1108,13 @@ fun PlayerScreen(container: AppContainer, onExit: () -> Unit) {
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             val target = current.progress
-            val subtitle = if (!isLive && target?.season != null && target.episode != null) {
+            // Copies locales : un type d'un autre module (shared, #152) ne permet pas la conversion automatique après test.
+            val season = target?.season
+            val episode = target?.episode
+            val subtitle = if (!isLive && season != null && episode != null) {
                 listOfNotNull(
                     current.subtitle,
-                    stringResource(R.string.player_season_episode_short, target.season, target.episode),
+                    stringResource(R.string.player_season_episode_short, season, episode),
                 ).joinToString(" · ")
             } else {
                 current.subtitle

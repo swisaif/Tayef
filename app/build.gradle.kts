@@ -95,6 +95,8 @@ androidComponents {
 }
 
 dependencies {
+    // Ticket #152 : règles et modèles (domain, Models, CatalogStore, JsonListReader), mêmes paquets qu'avant.
+    implementation(project(":shared"))
     implementation(libs.androidx.core.ktx)
     // Ticket #52 : installe le Baseline Profile (code précompilé des parcours principaux) sur la box.
     implementation(libs.androidx.profileinstaller)
@@ -142,6 +144,11 @@ dependencies {
     // Versions : celles de la BOM Compose. ui-test-manifest déclare l'activité de test dans le manifeste de debug.
     testImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
+}
+
+// Ticket #152 : stabilité, pour Compose, des classes du module shared (compilées hors de app) : voir compose-stability.conf.
+composeCompiler {
+    stabilityConfigurationFile = layout.projectDirectory.file("compose-stability.conf")
 }
 
 // Ticket #52 : le profil généré (app/src/main/generated/baselineProfiles) est inclus dans les versions release et

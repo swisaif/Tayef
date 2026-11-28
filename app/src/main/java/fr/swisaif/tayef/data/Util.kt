@@ -8,17 +8,6 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.Locale
 import javax.net.ssl.SSLException
-import kotlin.coroutines.cancellation.CancellationException
-
-/** Comme runCatching, mais laisse passer l'annulation des coroutines. */
-inline fun <T> attempt(block: () -> T): Result<T> =
-    try {
-        Result.success(block())
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Throwable) {
-        Result.failure(e)
-    }
 
 fun Throwable.toUserMessage(): String = when (this) {
     is UnknownHostException -> UserText.get(R.string.error_host_not_found, "Serveur introuvable. Vérifie l’adresse.")
