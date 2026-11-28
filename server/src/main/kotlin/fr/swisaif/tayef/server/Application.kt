@@ -1,0 +1,90 @@
+package fr.swisaif.tayef.server
+
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.install
+import io.ktor.server.application.log
+import io.ktor.server.plugins.BadRequestException
+import io.ktor.server.plugins.NotFoundException
+import io.ktor.server.plugins.PayloadTooLargeException
+import io.ktor.server.plugins.UnsupportedMediaTypeException
+import io.ktor.server.plugins.calllogging.CallLogging
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.plugins.defaultheaders.DefaultHeaders
+import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.request.httpMethod
+import io.ktor.server.request.path
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import javax.sql.DataSource
+
+/** État du serveur pour la surveillance : jamais de version, d'adresse ni de détail technique. */
+@Serializable
+data class Health(val status: String, val database: String)
+
+/** Réponse d'erreur : un code court, jamais le message de l'exception (il pourrait contenir une adresse ou un identifiant). */
+@Serializable
+data class ErrorBody(val error: String)
+
+/**
+ * Serveur de Tayef web (ticket #155) : squelette, sans fonction utilisateur encore.
+ *
+ * - En-têtes : le site n'est pas indexé (`X-Robots-Tag`, `robots.txt`), pas d'affichage dans un cadre, pas de référent.
+ * - Journal des requêtes : méthode, **chemin seul** et code de réponse. Jamais les paramètres de l'adresse : les adresses
+ *   Xtream contiennent l'utilisateur et le mot de passe.
+ * - Erreurs : réponse courte et générique ; le journal ne garde que le type d'erreur et le chemin.
+ */
+fun Application.tayefModule(dataSource: DataSource) {
+    install(DefaultHeaders) {
+        header("X-Robots-Tag", "noindex, nofollow")
+        header("X-Content-Type-Options", "nosniff")
+        header("X-Frame-Options", "DENY")
+        header("Referrer-Policy", "no-referrer")
+    }
+    install(ContentNegotiation) { json() }
+    install(CallLogging) {
+        format { call -> requestLogLine(call) }
+    }
+    install(StatusPages) {
+        // Erreurs de la requête elle-même (corps mal formé, type non accepté, trop gros) : code précis, sans détail.
+        exception<BadRequestException> { call, _ -> call.respond(HttpStatusCode.BadRequest, ErrorBody("bad_request")) }
+        exception<NotFoundException> { call, _ -> call.respond(HttpStatusCode.NotFound, ErrorBody("not_found")) }
+        exception<UnsupportedMediaTypeException> { call, _ ->
+            call.respond(HttpStatusCode.UnsupportedMediaType, ErrorBody("unsupported_media_type"))
+        }
+        exception<PayloadTooLargeException> { call, _ -> call.respond(HttpStatusCode.PayloadTooLarge, ErrorBody("payload_too_large")) }
+        exception<Throwable> { call, cause ->
+            call.application.log.error("Erreur interne (${cause::class.java.simpleName}) sur ${call.request.path()}")
+            call.respond(HttpStatusCode.InternalServerError, ErrorBody("internal"))
+        }
+    }
+    routing {
+        get("/api/health") {
+            val databaseUp = withContext(Dispatchers.IO) {
+                runCatching { dataSource.connection.use { it.isValid(HEALTH_TIMEOUT_S) } }.getOrDefault(false)
+            }
+            if (databaseUp) {
+                call.respond(HttpStatusCode.OK, Health("ok", "ok"))
+            } else {
+                call.respond(HttpStatusCode.ServiceUnavailable, Health("degraded", "unavailable"))
+            }
+        }
+        get("/robots.txt") {
+            call.respondText("User-agent: *\nDisallow: /\n", ContentType.Text.Plain)
+        }
+    }
+}
+
+/** Ligne du journal d'une requête : méthode, chemin sans paramètres, code de réponse. */
+internal fun requestLogLine(call: ApplicationCall): String =
+    "${call.request.httpMethod.value} ${call.request.path()} -> ${call.response.status()?.value ?: "-"}"
+
+private const val HEALTH_TIMEOUT_S = 2
