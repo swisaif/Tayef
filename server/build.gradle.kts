@@ -38,6 +38,7 @@ dependencies {
     implementation(libs.ktor.server.call.logging)
     implementation(libs.ktor.server.body.limit)
     implementation(libs.bouncycastle)
+    implementation(libs.okhttp)
     implementation(libs.logback.classic)
 
     implementation(libs.postgresql)

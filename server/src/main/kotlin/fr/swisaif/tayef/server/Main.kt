@@ -5,9 +5,11 @@ import fr.swisaif.tayef.server.auth.AccountStore
 import fr.swisaif.tayef.server.auth.AuthService
 import fr.swisaif.tayef.server.auth.LoginThrottle
 import fr.swisaif.tayef.server.auth.PasswordHasher
+import fr.swisaif.tayef.server.net.GuardedClient
 import fr.swisaif.tayef.server.subscription.CredentialCipher
 import fr.swisaif.tayef.server.subscription.SubscriptionService
 import fr.swisaif.tayef.server.subscription.SubscriptionStore
+import fr.swisaif.tayef.server.subscription.XtreamClient
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import java.io.BufferedReader
@@ -41,7 +43,7 @@ fun main(args: Array<String>) {
         exitProcess(code)
     }
 
-    val subscriptions = SubscriptionService(SubscriptionStore(dataSource), CredentialCipher(config.credentialKey), clock)
+    val subscriptions = SubscriptionService(SubscriptionStore(dataSource), CredentialCipher(config.credentialKey), XtreamClient(GuardedClient()), clock)
     Runtime.getRuntime().addShutdownHook(Thread { dataSource.close() })
     embeddedServer(Netty, host = config.host, port = config.port) {
         tayefModule(dataSource, auth, config.publicOrigin, subscriptions)
