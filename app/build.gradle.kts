@@ -95,6 +95,8 @@ androidComponents {
 }
 
 dependencies {
+    // Ticket #152 : règles et modèles (domain, Models, CatalogStore, JsonListReader), mêmes paquets qu'avant.
+    implementation(project(":shared"))
     implementation(libs.androidx.core.ktx)
     // Ticket #52 : installe le Baseline Profile (code précompilé des parcours principaux) sur la box.
     implementation(libs.androidx.profileinstaller)

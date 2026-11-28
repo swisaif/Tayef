@@ -84,7 +84,7 @@ data class SeriesStream(
  * Champs lus des grandes listes en flux (ticket #136), dans l'ordre de [ListFields.names] ; tout autre champ est sauté.
  * Mêmes valeurs par défaut que les classes ci-dessus (`null` d'un champ non nul → texte vide, comme `coerceInputValues`).
  */
-internal object StreamFields {
+object StreamFields {
     val LIVE = ListFields(
         listOf("num", "name", "stream_id", "stream_icon", "category_id", "tv_archive", "tv_archive_duration", "epg_channel_id"),
     ) { v ->

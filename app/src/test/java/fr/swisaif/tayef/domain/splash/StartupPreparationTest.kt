@@ -732,8 +732,10 @@ class StartupPreparationTest {
     fun `startup code never blocks a thread nor sleeps before the requests`() {
         val module = listOf(File("").absoluteFile, File("app").absoluteFile).first { File(it, "src/main").isDirectory }
         val main = File(module, "src/main/java/fr/swisaif/tayef")
+        // Ticket #152 : les règles du démarrage (domain/splash) vivent dans le module shared.
+        val shared = File(module.parentFile, "shared/src/main/kotlin/fr/swisaif/tayef")
         val files = listOf(
-            File(main, "domain/splash").listFiles { f -> f.extension == "kt" }!!.toList(),
+            File(shared, "domain/splash").listFiles { f -> f.extension == "kt" }!!.toList().also { assertTrue("règles du démarrage introuvables", it.isNotEmpty()) },
             File(main, "ui/splash").listFiles { f -> f.extension == "kt" }!!.toList(),
             listOf(File(main, "MainActivity.kt")),
         ).flatten()

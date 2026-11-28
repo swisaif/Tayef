@@ -152,9 +152,10 @@ class InMemoryCatalogStore : CatalogStore {
     private fun matching(query: CatalogQuery): List<Row> {
         val tokens = SearchTextNormalizer.tokens(query.text)
         val phrase = tokens.joinToString(" ")
+        val ids = query.ids // copie locale : propriété d'un autre module (shared, #152)
         val selected = rowsOf(query.sourceId, query.type).filter { row ->
             query.categories.accepts(row.item.categoryId) &&
-                (query.ids == null || row.item.id in query.ids) &&
+                (ids == null || row.item.id in ids) &&
                 (!query.collapseVariants || row.primary) &&
                 (!query.ratedOnly || MovieRating.score(row.item.rating) != null) &&
                 (!query.catchUpOnly || row.item.archiveDays != null) &&

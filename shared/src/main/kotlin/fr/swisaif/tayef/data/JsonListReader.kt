@@ -27,7 +27,7 @@ class ListFields<T : Any>(val names: List<String>, val build: (Array<String?>) -
  * Les octets structurants (guillemets, accolades, virgules…) sont tous ASCII : en UTF-8, aucun octet d'un caractère
  * multi-octets ne peut être pris pour l'un d'eux, d'où la lecture directe des octets.
  */
-internal class JsonListReader(
+class JsonListReader(
     private val input: InputStream,
     private val names: List<String>,
     bufferBytes: Int = BUFFER_BYTES,
