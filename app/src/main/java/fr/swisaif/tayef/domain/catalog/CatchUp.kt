@@ -1,5 +1,8 @@
 package fr.swisaif.tayef.domain.catalog
 
+import java.util.Calendar
+import java.util.GregorianCalendar
+import java.util.Locale
 import java.util.TimeZone
 
 /**
@@ -56,25 +59,52 @@ object CatchUp {
 
     fun dayNumber(ms: Long, zone: TimeZone = TimeZone.getDefault()): Long = Math.floorDiv(ms + zone.getOffset(ms), DAY_MS)
 
-    /** Début au format de l'adresse d'archive (« 2026-11-16:20-00 »), tiré de l'heure du serveur ; `null` si illisible. */
-    fun startToken(serverStart: String?): String? {
+    /**
+     * Début au format de l'adresse d'archive (« 2026-11-16:20-00 »), tiré de l'heure du serveur, décalé de
+     * [offsetMinutes] minutes **sur l'horloge du serveur** (le texte, jamais l'heure de l'appareil) ; `null` si illisible.
+     */
+    fun startToken(serverStart: String?, offsetMinutes: Int = 0): String? {
         val match = SERVER_START.find(serverStart?.trim().orEmpty()) ?: return null
         val (date, hour, minute) = match.destructured
-        return "$date:$hour-$minute"
+        if (offsetMinutes == 0) return "$date:$hour-$minute"
+        val (year, month, dayOfMonth) = date.split('-').map { it.toInt() }
+        // Calcul sur l'heure murale du serveur, sans fuseau : un calendrier UTC n'a ni heure d'été ni décalage.
+        val calendar = GregorianCalendar(TimeZone.getTimeZone("UTC"), Locale.ROOT).apply {
+            clear()
+            set(year, month - 1, dayOfMonth, hour.toInt(), minute.toInt())
+            add(Calendar.MINUTE, offsetMinutes)
+        }
+        return String.format(
+            Locale.ROOT, "%04d-%02d-%02d:%02d-%02d",
+            calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH) + 1, calendar.get(Calendar.DAY_OF_MONTH),
+            calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE),
+        )
     }
 
     /** Durée demandée au serveur, en minutes entières (arrondie au-dessus), au moins 1. */
     fun durationMinutes(programme: ArchiveProgramme): Long =
         ((programme.endMs - programme.startMs + 59_999) / 60_000).coerceAtLeast(1)
 
+    /** Durée restante demandée au serveur quand la lecture commence à la minute [offsetMinutes] du programme, au moins 1. */
+    fun remainingMinutes(programme: ArchiveProgramme, offsetMinutes: Int): Long =
+        (durationMinutes(programme) - offsetMinutes).coerceAtLeast(1)
+
     /**
      * Adresse d'archive du protocole Xtream, forme « chemin » (`/timeshift/utilisateur/mot de passe/durée/début/chaîne.ts`),
      * et forme « requête » de secours (`/streaming/timeshift.php?…`) essayée par le lecteur si la première échoue.
+     * [offsetMinutes] : lecture à partir de cette minute du programme (avance, retour, reprise), pour la durée restante.
      * Les identifiants arrivent déjà encodés pour une adresse ; `null` si le début du serveur est illisible.
      */
-    fun urls(server: String, encodedUser: String, encodedPassword: String, streamId: String, programme: ArchiveProgramme): Pair<String, String>? {
-        val start = startToken(programme.serverStart) ?: return null
-        val minutes = durationMinutes(programme)
+    fun urls(
+        server: String,
+        encodedUser: String,
+        encodedPassword: String,
+        streamId: String,
+        programme: ArchiveProgramme,
+        offsetMinutes: Int = 0,
+    ): Pair<String, String>? {
+        val start = startToken(programme.serverStart, offsetMinutes) ?: return null
+        val minutes = remainingMinutes(programme, offsetMinutes)
         val path = "$server/timeshift/$encodedUser/$encodedPassword/$minutes/$start/$streamId.ts"
         val query = "$server/streaming/timeshift.php?username=$encodedUser&password=$encodedPassword&stream=$streamId&start=$start&duration=$minutes"
         return path to query
