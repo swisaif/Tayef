@@ -23,6 +23,10 @@ applyTo: "server/**"
   livrées avec le code et les tests qui utilisent leurs tables.
 - **Sessions** : côté serveur, jeton opaque en cookie protégé et révocable en base ; ne pas utiliser les cookies de
   session chiffrés de Ktor (faille de falsification connue dans les versions anciennes).
+- **Comptes** (ADR-151-02) : mots de passe seulement par `PasswordHasher` (Argon2id, paramètres OWASP), jamais
+  journalisés ni renvoyés ; même réponse pour une adresse connue ou inconnue ; statut du compte vérifié à chaque requête ;
+  toute route qui modifie quelque chose vérifie l'origine (`sameOrigin`) ; routes d'administration testées en anonyme,
+  en utilisateur et en administrateur.
 - **Tests** : contre une vraie base PostgreSQL (`TestDatabase`, démarrée par les tests, sans Docker) ; jamais de
   simulation du SQL ; si la base ne démarre pas, les tests échouent. Une règle de sécurité (journal, réponses) a son test,
   prouvé en introduisant volontairement la fuite.

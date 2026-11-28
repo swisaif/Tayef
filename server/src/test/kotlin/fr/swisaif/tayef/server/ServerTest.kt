@@ -25,13 +25,24 @@ import org.junit.Test
 /** Ticket #155 : squelette du serveur contre une vraie base PostgreSQL ; rien de secret dans les réponses ni le journal. */
 class ServerTest {
 
+    private companion object {
+        const val ORIGIN = "https://example.invalid"
+
+        fun testAuth(dataSource: javax.sql.DataSource) = fr.swisaif.tayef.server.auth.AuthService(
+            fr.swisaif.tayef.server.auth.AccountStore(dataSource),
+            fr.swisaif.tayef.server.auth.PasswordHasher(fr.swisaif.tayef.server.auth.Argon2Params(64, 1, 1)),
+            fr.swisaif.tayef.server.auth.LoginThrottle(fr.swisaif.tayef.domain.SystemWallClock),
+            fr.swisaif.tayef.domain.SystemWallClock,
+        )
+    }
+
     private val secret = "fixture_password_not_real"
 
     @Test
     fun `health is ok with the database, and the site is never indexed`() {
         val (_, dataSource) = TestDatabase.fresh()
         testApplication {
-            application { tayefModule(dataSource) }
+            application { tayefModule(dataSource, testAuth(dataSource), ORIGIN) }
             val response = client.get("/api/health")
             assertEquals(HttpStatusCode.OK, response.status)
             assertEquals("""{"status":"ok","database":"ok"}""", response.bodyAsText())
@@ -50,7 +61,7 @@ class ServerTest {
         val (name, _) = TestDatabase.fresh()
         val closed = HikariDataSource(HikariConfig().apply { jdbcUrl = TestDatabase.config(name).url; username = "postgres" }).also { it.close() }
         testApplication {
-            application { tayefModule(closed) }
+            application { tayefModule(closed, testAuth(closed), ORIGIN) }
             val response = client.get("/api/health")
             assertEquals(HttpStatusCode.ServiceUnavailable, response.status)
             assertEquals("""{"status":"degraded","database":"unavailable"}""", response.bodyAsText())
@@ -63,7 +74,7 @@ class ServerTest {
         val logs = captureLogs {
             testApplication {
                 application {
-                    tayefModule(dataSource)
+                    tayefModule(dataSource, testAuth(dataSource), ORIGIN)
                     routing { get("/boom") { throw IllegalStateException("http://example.invalid/fixture_user/$secret/42.ts") } }
                 }
                 val response = client.get("/boom")
@@ -80,7 +91,7 @@ class ServerTest {
         val (_, dataSource) = TestDatabase.fresh()
         testApplication {
             application {
-                tayefModule(dataSource)
+                tayefModule(dataSource, testAuth(dataSource), ORIGIN)
                 routing { post("/echo") { call.respond(call.receive<Health>()) } }
             }
             val malformed = client.post("/echo") {
@@ -102,7 +113,7 @@ class ServerTest {
         val (_, dataSource) = TestDatabase.fresh()
         val logs = captureLogs {
             testApplication {
-                application { tayefModule(dataSource) }
+                application { tayefModule(dataSource, testAuth(dataSource), ORIGIN) }
                 client.get("/api/health?username=fixture_user&password=$secret")
             }
         }
@@ -121,17 +132,26 @@ class ServerTest {
 
     @Test
     fun `configuration comes from the environment, with safe defaults, and is never printed`() {
-        val env = mapOf("TAYEF_DB_URL" to "jdbc:postgresql://example.invalid/tayef", "TAYEF_DB_USER" to "fixture_user", "TAYEF_DB_PASSWORD" to secret)
+        val env = mapOf(
+            "TAYEF_DB_URL" to "jdbc:postgresql://example.invalid/tayef", "TAYEF_DB_USER" to "fixture_user",
+            "TAYEF_DB_PASSWORD" to secret, "TAYEF_PUBLIC_ORIGIN" to "https://example.invalid",
+        )
         val config = ServerConfig.fromEnvironment(env)
         assertEquals("127.0.0.1", config.host)
         assertEquals(8080, config.port)
         assertEquals(secret, config.database.password)
-        assertFalse(config.toString().contains(secret) || config.toString().contains("fixture_user") || config.toString().contains("example.invalid"))
+        // L'adresse publique du site n'est pas un secret ; l'accès à la base, si.
+        assertFalse(config.toString().contains(secret) || config.toString().contains("fixture_user") || config.toString().contains("jdbc:"))
 
         assertEquals(9000, ServerConfig.fromEnvironment(env + ("TAYEF_PORT" to "9000") + ("TAYEF_HOST" to "0.0.0.0")).port)
         val missing = assertThrows(IllegalStateException::class.java) { ServerConfig.fromEnvironment(env - "TAYEF_DB_PASSWORD") }
         assertEquals("Variable d'environnement manquante : TAYEF_DB_PASSWORD", missing.message)
         assertThrows(IllegalStateException::class.java) { ServerConfig.fromEnvironment(env + ("TAYEF_PORT" to "99999")) }
+        assertEquals("https://example.invalid", config.publicOrigin)
+        listOf("http://example.invalid", "https://example.invalid/", "https://example.invalid/chemin", "example.invalid").forEach { bad ->
+            assertThrows(bad, IllegalStateException::class.java) { ServerConfig.fromEnvironment(env + ("TAYEF_PUBLIC_ORIGIN" to bad)) }
+        }
+        assertEquals("http://localhost:8080", ServerConfig.fromEnvironment(env + ("TAYEF_PUBLIC_ORIGIN" to "http://localhost:8080")).publicOrigin)
     }
 
     @Test

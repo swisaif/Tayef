@@ -8,9 +8,11 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.install
 import io.ktor.server.application.log
 import io.ktor.server.plugins.BadRequestException
+import io.ktor.server.plugins.CannotTransformContentToTypeException
 import io.ktor.server.plugins.NotFoundException
 import io.ktor.server.plugins.PayloadTooLargeException
 import io.ktor.server.plugins.UnsupportedMediaTypeException
+import io.ktor.server.plugins.bodylimit.RequestBodyLimit
 import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.defaultheaders.DefaultHeaders
@@ -23,6 +25,8 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import fr.swisaif.tayef.server.auth.AuthService
+import fr.swisaif.tayef.server.auth.authRoutes
 import kotlinx.serialization.Serializable
 import javax.sql.DataSource
 
@@ -42,7 +46,9 @@ data class ErrorBody(val error: String)
  *   Xtream contiennent l'utilisateur et le mot de passe.
  * - Erreurs : réponse courte et générique ; le journal ne garde que le type d'erreur et le chemin.
  */
-fun Application.tayefModule(dataSource: DataSource) {
+fun Application.tayefModule(dataSource: DataSource, auth: AuthService, publicOrigin: String) {
+    // Corps de requête bornés (#157) : les routes ne reçoivent que de petits JSON (e-mail, mot de passe…).
+    install(RequestBodyLimit) { bodyLimit { MAX_BODY_BYTES } }
     install(DefaultHeaders) {
         header("X-Robots-Tag", "noindex, nofollow")
         header("X-Content-Type-Options", "nosniff")
@@ -57,6 +63,9 @@ fun Application.tayefModule(dataSource: DataSource) {
         // Erreurs de la requête elle-même (corps mal formé, type non accepté, trop gros) : code précis, sans détail.
         exception<BadRequestException> { call, _ -> call.respond(HttpStatusCode.BadRequest, ErrorBody("bad_request")) }
         exception<NotFoundException> { call, _ -> call.respond(HttpStatusCode.NotFound, ErrorBody("not_found")) }
+        exception<CannotTransformContentToTypeException> { call, _ ->
+            call.respond(HttpStatusCode.UnsupportedMediaType, ErrorBody("unsupported_media_type"))
+        }
         exception<UnsupportedMediaTypeException> { call, _ ->
             call.respond(HttpStatusCode.UnsupportedMediaType, ErrorBody("unsupported_media_type"))
         }
@@ -67,6 +76,7 @@ fun Application.tayefModule(dataSource: DataSource) {
         }
     }
     routing {
+        authRoutes(auth, publicOrigin)
         get("/api/health") {
             val databaseUp = withContext(Dispatchers.IO) {
                 runCatching { dataSource.connection.use { it.isValid(HEALTH_TIMEOUT_S) } }.getOrDefault(false)
@@ -88,3 +98,6 @@ internal fun requestLogLine(call: ApplicationCall): String =
     "${call.request.httpMethod.value} ${call.request.path()} -> ${call.response.status()?.value ?: "-"}"
 
 private const val HEALTH_TIMEOUT_S = 2
+
+/** Taille maximale d'un corps de requête (octets). */
+const val MAX_BODY_BYTES = 16L * 1024
