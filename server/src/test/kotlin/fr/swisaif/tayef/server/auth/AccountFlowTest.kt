@@ -17,6 +17,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -260,12 +261,92 @@ class AccountFlowTest {
     }
 
     @Test
+    fun `a session expires after its lifetime`() = flow { server ->
+        val admin = adminToken(server)
+        assertEquals(HttpStatusCode.OK, client.me(admin).status)
+        clock.now += server.auth.sessionTtlMs
+        assertEquals(HttpStatusCode.Unauthorized, client.me(admin).status)
+    }
+
+    @Test
+    fun `a full login pool answers busy, and account requests never take the login pool`() {
+        val (_, dataSource) = TestDatabase.fresh()
+        fr.swisaif.tayef.server.Database.migrate(dataSource)
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val blocking = object : PasswordHasher(Argon2Params(64, 1, 1)) {
+            @Volatile var block = false
+            override fun hash(password: String): String {
+                if (block) { entered.countDown(); gate.await() }
+                return super.hash(password)
+            }
+            override fun verify(password: String, encoded: String): Boolean {
+                if (block) { entered.countDown(); gate.await() }
+                return super.verify(password, encoded)
+            }
+        }
+        val auth = AuthService(AccountStore(dataSource), blocking, LoginThrottle(clock), clock, maxConcurrentLogins = 1, maxConcurrentRequests = 1)
+        assertNotNull(auth.bootstrapAdmin("admin@example.invalid", adminPassword))
+        runBlocking {
+            blocking.block = true
+            val held = kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) { auth.request("spam@example.invalid", password) }
+            entered.await()
+            blocking.block = false
+            assertTrue("une demande en cours n'occupe pas les connexions", auth.login("admin@example.invalid", adminPassword) is LoginResult.Success)
+            assertEquals("demandes : réserve pleine", AuthService.RequestResult.BUSY, auth.request("autre@example.invalid", password))
+            gate.countDown()
+            held.join()
+        }
+        val gate2 = java.util.concurrent.CountDownLatch(1)
+        val entered2 = java.util.concurrent.CountDownLatch(1)
+        val slow = object : PasswordHasher(Argon2Params(64, 1, 1)) {
+            @Volatile var block = true
+            override fun verify(password: String, encoded: String): Boolean {
+                if (block) { block = false; entered2.countDown(); gate2.await() }
+                return super.verify(password, encoded)
+            }
+        }
+        val auth2 = AuthService(AccountStore(dataSource), slow, LoginThrottle(clock), clock, maxConcurrentLogins = 1)
+        runBlocking {
+            val held = kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) { auth2.login("inconnu@example.invalid", password) }
+            entered2.await()
+            assertEquals("connexions : réserve pleine", LoginResult.Busy, auth2.login("admin@example.invalid", adminPassword))
+            gate2.countDown()
+            held.join()
+        }
+    }
+
+    @Test
+    fun `account requests are capped for everyone together`() = flow { _ ->
+        repeat(30) { i -> assertEquals(HttpStatusCode.Accepted, client.json("/api/accounts", """{"email":"ami$i@example.invalid","password":"$password"}""").status) }
+        val over = client.json("/api/accounts", """{"email":"encore@example.invalid","password":"$password"}""")
+        assertEquals(HttpStatusCode.TooManyRequests, over.status)
+        clock.now += 10 * LoginThrottle.MINUTE_MS
+        assertEquals(HttpStatusCode.Accepted, client.json("/api/accounts", """{"email":"encore@example.invalid","password":"$password"}""").status)
+    }
+
+    @Test
+    fun `the create-admin command reads the password, never prints it`() {
+        val server = server()
+        val out = mutableListOf<String>()
+        val logs = captureLogs {
+            assertEquals(2, fr.swisaif.tayef.server.createAdmin(server.auth, emptyList(), { adminPassword }, { out += it }, { out += it }))
+            assertEquals(1, fr.swisaif.tayef.server.createAdmin(server.auth, listOf("admin@example.invalid"), { "court" }, { out += it }, { out += it }))
+            assertEquals(1, fr.swisaif.tayef.server.createAdmin(server.auth, listOf("admin@example.invalid"), { null }, { out += it }, { out += it }))
+            assertEquals(0, fr.swisaif.tayef.server.createAdmin(server.auth, listOf("admin@example.invalid"), { adminPassword }, { out += it }, { out += it }))
+        }
+        assertTrue(out.last(), out.last().startsWith("Administrateur prêt"))
+        assertTrue((out + logs).none { it.contains(adminPassword) })
+        runBlocking { assertTrue(server.auth.login("admin@example.invalid", adminPassword) is LoginResult.Success) }
+    }
+
+    @Test
     fun `the first admin is created from the server, with a valid password only`() {
         val server = server()
         assertNull(server.auth.bootstrapAdmin("admin@example.invalid", "court"))
         val id = server.auth.bootstrapAdmin("Admin@example.invalid", adminPassword)
         assertNotNull(id)
-        val admin = server.auth.account(id!!)!!
+        val admin = runBlocking { server.auth.account(id!!) }!!
         assertEquals(AccountRole.ADMIN, admin.role)
         assertEquals(AccountStatus.ACTIVE, admin.status)
         assertEquals("même adresse : le compte est repris, pas dupliqué", id, server.auth.bootstrapAdmin("admin@EXAMPLE.invalid", adminPassword))

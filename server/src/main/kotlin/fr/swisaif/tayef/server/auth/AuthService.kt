@@ -27,30 +27,43 @@ sealed interface LoginResult {
  *
  * - Mot de passe : 10 à 128 caractères ; e-mail : 254 caractères au plus, forme `x@y.z`, unique sans tenir compte de la
  *   casse.
- * - Argon2id calculé hors des fils de requête ([hashing]) et au plus [maxConcurrentHashes] à la fois (au-delà : [LoginResult.Busy]).
+ * - Argon2id calculé hors des fils de requête ([hashing]), dans deux réserves séparées : connexions
+ *   ([maxConcurrentLogins]) et demandes de compte ([maxConcurrentRequests]) ; réserve pleine → « occupé ». Des demandes de
+ *   compte en masse ne bloquent donc pas les connexions. Demandes de compte limitées en plus à [maxRequestsPerWindow] par
+ *   [requestWindowMs], tous clients confondus.
+ * - Base de données : appels hors des fils de requête ([io]).
  * - Session : jeton aléatoire de 32 octets, seule son empreinte SHA-256 est en base ; durée [sessionTtlMs].
+ * - Risque accepté (ADR-151-02) : des connexions en masse sur des adresses inconnues peuvent occuper la réserve des
+ *   connexions ; la limite par client réel (adresse IP derrière le proxy) est un préalable à l'ouverture au public.
  */
 class AuthService(
     private val store: AccountStore,
     private val hasher: PasswordHasher,
     private val throttle: LoginThrottle,
     private val clock: Clock,
-    private val sessionTtlMs: Long = 30L * 24 * 60 * 60 * 1000,
-    maxConcurrentHashes: Int = 2,
+    val sessionTtlMs: Long = 30L * 24 * 60 * 60 * 1000,
+    maxConcurrentLogins: Int = 2,
+    maxConcurrentRequests: Int = 1,
+    private val maxRequestsPerWindow: Int = 30,
+    private val requestWindowMs: Long = 10 * 60 * 1000L,
     private val hashing: CoroutineDispatcher = Dispatchers.Default,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
     private val random: SecureRandom = SecureRandom(),
 ) {
-    private val hashSlots = Semaphore(maxConcurrentHashes)
+    private val loginSlots = Semaphore(maxConcurrentLogins)
+    private val requestSlots = Semaphore(maxConcurrentRequests)
+    private val recentRequests = ArrayDeque<Long>()
 
-    /** Empreinte d'un mot de passe aléatoire : vérifiée pour une adresse inconnue, pour que la réponse coûte autant. */
-    private val decoy: String by lazy { hasher.hash(Base64.getEncoder().encodeToString(ByteArray(24).also(random::nextBytes))) }
+    /** Empreinte d'un mot de passe aléatoire, calculée une fois au démarrage : vérifiée pour une adresse inconnue. */
+    private val decoy: String = hasher.hash(Base64.getEncoder().encodeToString(ByteArray(24).also(random::nextBytes)))
 
     /** Demande de compte ; `false` si la saisie est invalide. Une adresse déjà connue ne change rien et répond pareil. */
     suspend fun request(email: String, password: String): RequestResult {
         val cleanEmail = email.trim()
         if (!validEmail(cleanEmail) || !validPassword(password)) return RequestResult.INVALID
-        val hash = hashOrNull(password) ?: return RequestResult.BUSY
-        store.request(cleanEmail, keyOf(cleanEmail), hash, clock.nowMs())
+        if (!requestAllowed()) return RequestResult.TOO_MANY
+        val hash = withSlot(requestSlots) { hasher.hash(password) } ?: return RequestResult.BUSY
+        withContext(io) { store.request(cleanEmail, keyOf(cleanEmail), hash, clock.nowMs()) }
         return RequestResult.ACCEPTED
     }
 
@@ -58,8 +71,8 @@ class AuthService(
         val key = keyOf(email.trim())
         val wait = throttle.waitMs(key)
         if (wait > 0) return LoginResult.TooManyAttempts(wait)
-        val account = store.byEmailKey(key)
-        val matches = verifyOrNull(password, account?.passwordHash ?: decoy) ?: return LoginResult.Busy
+        val account = withContext(io) { store.byEmailKey(key) }
+        val matches = withSlot(loginSlots) { hasher.verify(password, account?.passwordHash ?: decoy) } ?: return LoginResult.Busy
         if (account == null || !matches) {
             throttle.failure(key)
             return LoginResult.Invalid
@@ -68,25 +81,25 @@ class AuthService(
         if (account.status != AccountStatus.ACTIVE) return LoginResult.NotActive(account.status)
         val token = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(TOKEN_BYTES).also(random::nextBytes))
         val now = clock.nowMs()
-        store.createSession(fingerprint(token), account.id, now, now + sessionTtlMs)
+        withContext(io) { store.createSession(fingerprint(token), account.id, now, now + sessionTtlMs) }
         return LoginResult.Success(account, token)
     }
 
     /** Compte actif de la session [token], ou `null` (inconnue, révoquée, expirée, ou compte plus actif). */
-    fun current(token: String?): Account? =
-        token?.takeIf { it.length in 1..MAX_TOKEN_LENGTH }?.let { store.sessionAccount(fingerprint(it), clock.nowMs()) }
+    suspend fun current(token: String?): Account? =
+        token?.takeIf { it.length in 1..MAX_TOKEN_LENGTH }?.let { withContext(io) { store.sessionAccount(fingerprint(it), clock.nowMs()) } }
 
-    fun logout(token: String?) {
-        token?.takeIf { it.length in 1..MAX_TOKEN_LENGTH }?.let { store.revokeSession(fingerprint(it), clock.nowMs()) }
+    suspend fun logout(token: String?) {
+        token?.takeIf { it.length in 1..MAX_TOKEN_LENGTH }?.let { withContext(io) { store.revokeSession(fingerprint(it), clock.nowMs()) } }
     }
 
-    fun accounts(status: AccountStatus?): List<Account> = store.list(status)
+    suspend fun accounts(status: AccountStatus?): List<Account> = withContext(io) { store.list(status) }
 
-    fun account(id: Long): Account? = store.byId(id)
+    suspend fun account(id: Long): Account? = withContext(io) { store.byId(id) }
 
-    fun decide(id: Long, status: AccountStatus): Decision = store.decide(id, status, clock.nowMs())
+    suspend fun decide(id: Long, status: AccountStatus): Decision = withContext(io) { store.decide(id, status, clock.nowMs()) }
 
-    fun revokeSessions(id: Long): Int? = store.byId(id)?.let { store.revokeAll(it.id, clock.nowMs()) }
+    suspend fun revokeSessions(id: Long): Int? = withContext(io) { store.byId(id)?.let { store.revokeAll(it.id, clock.nowMs()) } }
 
     /** Premier administrateur (commande du serveur) ; `null` si l'adresse ou le mot de passe ne conviennent pas. */
     fun bootstrapAdmin(email: String, password: String): Long? {
@@ -95,20 +108,26 @@ class AuthService(
         return store.upsertAdmin(cleanEmail, keyOf(cleanEmail), hasher.hash(password), clock.nowMs())
     }
 
-    private suspend fun hashOrNull(password: String): String? = withHashSlot { hasher.hash(password) }
-
-    private suspend fun verifyOrNull(password: String, encoded: String): Boolean? = withHashSlot { hasher.verify(password, encoded) }
-
-    private suspend fun <T> withHashSlot(block: () -> T): T? {
-        if (!hashSlots.tryAcquire()) return null
+    private suspend fun <T> withSlot(slots: Semaphore, block: () -> T): T? {
+        if (!slots.tryAcquire()) return null
         try {
             return withContext(hashing) { block() }
         } finally {
-            hashSlots.release()
+            slots.release()
         }
     }
 
-    enum class RequestResult { ACCEPTED, INVALID, BUSY }
+    /** Au plus [maxRequestsPerWindow] demandes de compte par [requestWindowMs], tous clients confondus. */
+    @Synchronized
+    private fun requestAllowed(): Boolean {
+        val now = clock.nowMs()
+        while (recentRequests.isNotEmpty() && now - recentRequests.first() >= requestWindowMs) recentRequests.removeFirst()
+        if (recentRequests.size >= maxRequestsPerWindow) return false
+        recentRequests.addLast(now)
+        return true
+    }
+
+    enum class RequestResult { ACCEPTED, INVALID, TOO_MANY, BUSY }
 
     companion object {
         const val MIN_PASSWORD = 10

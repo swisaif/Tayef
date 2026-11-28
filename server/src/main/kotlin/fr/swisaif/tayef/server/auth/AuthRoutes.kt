@@ -50,6 +50,7 @@ fun Route.authRoutes(auth: AuthService, publicOrigin: String) {
             when (auth.request(body.email, body.password)) {
                 AuthService.RequestResult.ACCEPTED -> call.respond(HttpStatusCode.Accepted, AccountRequested())
                 AuthService.RequestResult.INVALID -> call.respond(HttpStatusCode.BadRequest, ErrorBody("invalid_account_request"))
+                AuthService.RequestResult.TOO_MANY -> call.respond(HttpStatusCode.TooManyRequests, ErrorBody("too_many_requests"))
                 AuthService.RequestResult.BUSY -> call.busy()
             }
         }
@@ -58,7 +59,7 @@ fun Route.authRoutes(auth: AuthService, publicOrigin: String) {
             val body = call.receive<AccountRequest>()
             when (val result = auth.login(body.email, body.password)) {
                 is LoginResult.Success -> {
-                    call.response.cookies.append(sessionCookie(result.token))
+                    call.response.cookies.append(sessionCookie(result.token, maxAge = (auth.sessionTtlMs / 1000).toInt()))
                     call.respond(HttpStatusCode.OK, result.account.view())
                 }
                 LoginResult.Invalid -> call.respond(HttpStatusCode.Unauthorized, ErrorBody("invalid_credentials"))
@@ -139,7 +140,7 @@ private fun ApplicationCall.sameOrigin(publicOrigin: String): Boolean {
     }
 }
 
-private fun sessionCookie(token: String, maxAge: Int = SESSION_MAX_AGE_S) = Cookie(
+private fun sessionCookie(token: String, maxAge: Int) = Cookie(
     name = SESSION_COOKIE,
     value = token,
     encoding = CookieEncoding.RAW,
@@ -161,4 +162,3 @@ private suspend fun ApplicationCall.busy() {
     respond(HttpStatusCode.ServiceUnavailable, ErrorBody("busy"))
 }
 
-private const val SESSION_MAX_AGE_S = 30 * 24 * 60 * 60

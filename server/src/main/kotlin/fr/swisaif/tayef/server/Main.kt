@@ -24,24 +24,39 @@ fun main(args: Array<String>) {
     val auth = AuthService(AccountStore(dataSource), PasswordHasher(), LoginThrottle(clock), clock)
 
     if (args.firstOrNull() == "create-admin") {
-        val email = args.getOrNull(1) ?: run {
-            System.err.println("Usage : create-admin <e-mail> (mot de passe sur l'entrée standard)")
-            exitProcess(2)
-        }
-        val password = System.console()?.readPassword("Mot de passe (10 à 128 caractères) : ")?.let(::String)
-            ?: BufferedReader(InputStreamReader(System.`in`)).readLine()
-        val id = password?.let { auth.bootstrapAdmin(email, it) }
+        val code = createAdmin(
+            auth,
+            args.drop(1),
+            readPassword = {
+                System.console()?.readPassword("Mot de passe (10 à 128 caractères) : ")?.let(::String)
+                    ?: BufferedReader(InputStreamReader(System.`in`)).readLine()
+            },
+            out = ::println,
+            err = System.err::println,
+        )
         dataSource.close()
-        if (id == null) {
-            System.err.println("Adresse ou mot de passe invalide : rien n'a été créé.")
-            exitProcess(1)
-        }
-        println("Administrateur prêt (compte n° $id).")
-        return
+        exitProcess(code)
     }
 
     Runtime.getRuntime().addShutdownHook(Thread { dataSource.close() })
     embeddedServer(Netty, host = config.host, port = config.port) {
         tayefModule(dataSource, auth, config.publicOrigin)
     }.start(wait = true)
+}
+
+/**
+ * Commande `create-admin <e-mail>` : mot de passe lu par [readPassword] (console ou entrée standard), jamais affiché.
+ * Rend le code de sortie : 0 fait, 1 adresse ou mot de passe invalide, 2 usage.
+ */
+fun createAdmin(auth: AuthService, args: List<String>, readPassword: () -> String?, out: (String) -> Unit, err: (String) -> Unit): Int {
+    val email = args.singleOrNull() ?: run {
+        err("Usage : create-admin <e-mail> (mot de passe sur l'entrée standard)")
+        return 2
+    }
+    val id = readPassword()?.let { auth.bootstrapAdmin(email, it) } ?: run {
+        err("Adresse ou mot de passe invalide : rien n'a été créé.")
+        return 1
+    }
+    out("Administrateur prêt (compte n° $id).")
+    return 0
 }
