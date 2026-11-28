@@ -12,6 +12,8 @@ import fr.swisaif.tayef.server.subscription.CredentialCipher
 import fr.swisaif.tayef.server.subscription.SubscriptionService
 import fr.swisaif.tayef.server.subscription.SubscriptionStore
 import fr.swisaif.tayef.server.subscription.XtreamClient
+import fr.swisaif.tayef.server.sync.SyncService
+import fr.swisaif.tayef.server.sync.SyncStore
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import java.io.BufferedReader
@@ -56,9 +58,11 @@ fun main(args: Array<String>) {
     )
     subscriptions.attach(catalog)
     catalog.startScheduler()
+    // Reprise et favoris partagés avec la box (#170), rangés sous la source de l'abonnement du compte.
+    val sync = SyncService(subscriptions::sourceId, SyncStore(dataSource), clock)
     Runtime.getRuntime().addShutdownHook(Thread { catalog.close(); dataSource.close() })
     embeddedServer(Netty, host = config.host, port = config.port) {
-        tayefModule(dataSource, auth, config.publicOrigin, subscriptions, catalog)
+        tayefModule(dataSource, auth, config.publicOrigin, subscriptions, catalog, sync)
     }.start(wait = true)
 }
 
