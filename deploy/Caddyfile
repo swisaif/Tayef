@@ -1,0 +1,20 @@
+# Caddy devant le serveur Tayef (ticket #174) : certificat HTTPS automatique pour le domaine, un seul site.
+# Le domaine vient de deploy/.env (TAYEF_DOMAIN) : jamais de domaine réel dans le dépôt.
+{$TAYEF_DOMAIN} {
+	# Compression des réponses texte et JSON seulement (Caddy ne compresse pas la vidéo).
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# Tout va au serveur : /api, /stream (vidéo relayée), /img (images réduites), et les pages.
+	# Caddy remplace X-Forwarded-For par l'adresse réelle du client (il ne fait confiance à aucun en-tête reçu).
+	reverse_proxy serveur:8080 {
+		# Vidéo : envoyer chaque morceau tout de suite, sans mise en mémoire tampon.
+		flush_interval -1
+	}
+
+	# Pas de journal des accès (vie privée) : le serveur Tayef journalise seulement méthode, chemin sans paramètres et code.
+}

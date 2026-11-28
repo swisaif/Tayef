@@ -1,0 +1,11 @@
+# Contexte de construction de l'image du serveur (server/Dockerfile, ticket #174) : **liste blanche**.
+# Tout est exclu sauf ce qui sert à compiler le serveur : jamais local.properties, dev-source*.json, reverse/, deploy/.env.
+*
+!gradlew
+!gradle/wrapper/
+!shared/
+!server/
+**/build/
+**/.gradle/
+**/.kotlin/
+server/src/test/
