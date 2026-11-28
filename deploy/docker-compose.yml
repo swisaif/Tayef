@@ -1,0 +1,93 @@
+# Tayef web sur un VPS (ticket #174) : base PostgreSQL, serveur Tayef, Caddy (HTTPS automatique).
+# Mode d'emploi : docs/web/DEPLOIEMENT.md. Lancer depuis ce dossier :  docker compose up -d --build
+# Les secrets viennent de deploy/.env (jamais dans Git, modèle : .env.example).
+#
+# Seul Caddy publie des ports (80 et 443). Ne jamais ajouter de « ports: » à db ni à serveur : Docker ouvrirait ces ports
+# sur Internet même avec le pare-feu de la machine (ufw) actif.
+name: tayef
+
+# Journaux de Docker bornés (sinon ils grossissent sans fin sur le disque du VPS).
+x-journal: &journal
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    logging: *journal
+    environment:
+      POSTGRES_DB: tayef
+      POSTGRES_USER: tayef
+      POSTGRES_PASSWORD: ${TAYEF_DB_PASSWORD:?TAYEF_DB_PASSWORD manque dans deploy/.env}
+    volumes:
+      # PostgreSQL 18 : le volume se monte sur /var/lib/postgresql (et non plus …/data).
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tayef -d tayef"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - tayef
+
+  serveur:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    image: tayef-serveur:local
+    restart: unless-stopped
+    logging: *journal
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # 0.0.0.0 : écoute sur le réseau interne de Docker (le défaut 127.0.0.1 le rendrait injoignable depuis Caddy).
+      # Aucun port publié : seul Caddy l'atteint.
+      TAYEF_HOST: 0.0.0.0
+      TAYEF_PORT: "8080"
+      TAYEF_DB_URL: jdbc:postgresql://db:5432/tayef
+      TAYEF_DB_USER: tayef
+      TAYEF_DB_PASSWORD: ${TAYEF_DB_PASSWORD:?TAYEF_DB_PASSWORD manque dans deploy/.env}
+      TAYEF_PUBLIC_ORIGIN: https://${TAYEF_DOMAIN:?TAYEF_DOMAIN manque dans deploy/.env}
+      TAYEF_CREDENTIALS_KEY: ${TAYEF_CREDENTIALS_KEY:?TAYEF_CREDENTIALS_KEY manque dans deploy/.env}
+      # Heures entre deux synchronisations du catalogue d'un abonnement (#164), de 1 à 168. Jamais vide : le serveur la
+      # refuserait ; 12 si deploy/.env ne la donne pas.
+      TAYEF_CATALOG_REFRESH_HOURS: ${TAYEF_CATALOG_REFRESH_HOURS:-12}
+      # Seul proxy de confiance : Caddy, à adresse fixe (limite par client réel, ticket #162).
+      TAYEF_TRUSTED_PROXIES: 172.30.0.10
+    networks:
+      - tayef
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    logging: *journal
+    depends_on:
+      - serveur
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      TAYEF_DOMAIN: ${TAYEF_DOMAIN:?TAYEF_DOMAIN manque dans deploy/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      tayef:
+        ipv4_address: 172.30.0.10
+
+networks:
+  tayef:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:
