@@ -1,11 +1,13 @@
 package fr.swisaif.tayef.server.net
 
+import okhttp3.Call
 import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okio.Buffer
+import java.io.FilterInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.InetAddress
 import java.net.Proxy
 import java.net.UnknownHostException
@@ -43,6 +45,62 @@ sealed interface FetchResult {
 /** Levée par la résolution si une adresse est refusée ; sans message. */
 class BlockedAddressException : UnknownHostException()
 
+/** Réponse lue en flux (ticket #164) : jamais de message d'erreur ni d'adresse. */
+sealed interface ReadResult<out T> {
+    /** [value] : ce que le lecteur a produit à partir du corps ; [status] : code HTTP de la réponse. */
+    class Done<T>(val status: Int, val value: T) : ReadResult<T> {
+        override fun toString(): String = "ReadResult.Done(<masqué>)"
+    }
+
+    data object Blocked : ReadResult<Nothing>
+
+    data object Unreachable : ReadResult<Nothing>
+
+    data object TooLarge : ReadResult<Nothing>
+
+    data object Busy : ReadResult<Nothing>
+}
+
+/**
+ * Permet d'arrêter une lecture en cours **sur le réseau** : interrompre le fil ne suffit pas, une lecture bloquée sur une
+ * connexion ne se réveille que si l'appel est annulé. À créer par lecture ; [cancel] peut venir de n'importe quel fil.
+ */
+class CancelHandle {
+    @Volatile
+    private var call: Call? = null
+
+    @Volatile
+    var cancelled = false
+        private set
+
+    internal fun attach(next: Call) {
+        call = next
+        if (cancelled) next.cancel()
+    }
+
+    fun cancel() {
+        cancelled = true
+        call?.cancel()
+    }
+}
+
+/** Dépassement de la taille permise du corps (octets lus après décompression) ; interne, jamais montrée. */
+private class TooLargeException : IOException()
+
+/** Flux qui refuse de lire plus de [max] octets. */
+private class LimitedInputStream(input: InputStream, private val max: Long) : FilterInputStream(input) {
+    private var total = 0L
+
+    override fun read(): Int = super.read().also { if (it >= 0) count(1) }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) count(it.toLong()) }
+
+    private fun count(n: Long) {
+        total += n
+        if (total > max) throw TooLargeException()
+    }
+}
+
 /**
  * **Seul** client HTTP sortant du serveur (ticket #163, ADR-151-04) : toute connexion à une adresse saisie par un
  * utilisateur passe ici.
@@ -66,6 +124,7 @@ class GuardedClient(
     callTimeoutMs: Long = 20_000,
     private val maxRedirects: Int = 3,
     maxConcurrent: Int = 4,
+    private val userAgent: String = USER_AGENT,
 ) {
     private val slots = Semaphore(maxConcurrent)
 
@@ -80,64 +139,79 @@ class GuardedClient(
         .connectionPool(okhttp3.ConnectionPool(0, 1, TimeUnit.SECONDS))
         .build()
 
-    /** Lit [url] (bloquant : à appeler hors des fils de requête). Au plus [maxBytes] octets de corps. */
-    fun fetch(url: HttpUrl, maxBytes: Int): FetchResult {
-        if (!slots.tryAcquire()) return FetchResult.Busy
+    /** Lit [url] en entier (bloquant : à appeler hors des fils de requête). Au plus [maxBytes] octets de corps. */
+    fun fetch(url: HttpUrl, maxBytes: Int): FetchResult =
+        when (val result = read(url, maxBytes.toLong()) { _, input -> input.readBytes() }) {
+            is ReadResult.Done -> FetchResult.Ok(result.status, result.value)
+            ReadResult.Blocked -> FetchResult.Blocked
+            ReadResult.Unreachable -> FetchResult.Unreachable
+            ReadResult.TooLarge -> FetchResult.TooLarge
+            ReadResult.Busy -> FetchResult.Busy
+        }
+
+    /**
+     * Lit [url] **en flux** (ticket #164) : [consume] reçoit le code HTTP et le corps, lu au fil de l'eau (jamais en entier en
+     * mémoire), limité à [maxBytes] octets **décompressés** ; une [IOException] de [consume] donne `Unreachable`. Mêmes
+     * règles de garde que [fetch] à chaque adresse (y compris après redirection). [handle] : arrêt de la lecture sur le réseau.
+     * [consume] n'est appelé que pour la réponse finale (pas pour une redirection).
+     */
+    fun <T> read(url: HttpUrl, maxBytes: Long, handle: CancelHandle? = null, consume: (status: Int, input: InputStream) -> T): ReadResult<T> {
+        if (!slots.tryAcquire()) return ReadResult.Busy
         try {
             var current = url
             repeat(maxRedirects + 1) {
-                when (val hop = fetchOnce(current, maxBytes)) {
+                when (val hop = readOnce(current, maxBytes, handle, consume)) {
                     is Hop.Done -> return hop.result
                     is Hop.Redirect -> current = hop.to
                 }
             }
-            return FetchResult.Unreachable
+            return ReadResult.Unreachable
         } finally {
             slots.release()
         }
     }
 
-    private sealed interface Hop {
-        class Done(val result: FetchResult) : Hop
-        class Redirect(val to: HttpUrl) : Hop
+    private sealed interface Hop<out T> {
+        class Done<T>(val result: ReadResult<T>) : Hop<T>
+        class Redirect(val to: HttpUrl) : Hop<Nothing>
     }
 
-    private fun fetchOnce(url: HttpUrl, maxBytes: Int): Hop {
-        if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.host.isEmpty()) return Hop.Done(FetchResult.Blocked)
+    private fun <T> readOnce(url: HttpUrl, maxBytes: Long, handle: CancelHandle?, consume: (Int, InputStream) -> T): Hop<T> {
+        if (handle?.cancelled == true) return Hop.Done(ReadResult.Unreachable)
+        if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.host.isEmpty()) return Hop.Done(ReadResult.Blocked)
         val addresses = try {
             resolver.resolve(url.host)
         } catch (e: IOException) {
-            return Hop.Done(FetchResult.Unreachable)
+            return Hop.Done(ReadResult.Unreachable)
         } catch (e: RuntimeException) {
-            return Hop.Done(FetchResult.Unreachable)
+            return Hop.Done(ReadResult.Unreachable)
         }
-        if (addresses.isEmpty()) return Hop.Done(FetchResult.Unreachable)
+        if (addresses.isEmpty()) return Hop.Done(ReadResult.Unreachable)
         // Une seule adresse refusée suffit : on ne choisit pas « la bonne » parmi elles.
-        if (addresses.any { AddressGuard.isBlocked(it, allowLoopback) }) return Hop.Done(FetchResult.Blocked)
+        if (addresses.any { AddressGuard.isBlocked(it, allowLoopback) }) return Hop.Done(ReadResult.Blocked)
 
         // Connexion aux adresses vérifiées, pour ce nom seulement : aucune seconde résolution.
         val verified = Dns { name -> if (name.equals(url.host, ignoreCase = true)) addresses else throw BlockedAddressException() }
         val client = base.newBuilder().dns(verified).build()
         return try {
-            client.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
+            val call = client.newCall(Request.Builder().url(url).header("User-Agent", userAgent).get().build())
+            handle?.attach(call)
+            call.execute().use { response ->
                 if (response.isRedirect) {
-                    val next = response.header("Location")?.let { url.resolve(it) } ?: return Hop.Done(FetchResult.Unreachable)
+                    val next = response.header("Location")?.let { url.resolve(it) } ?: return Hop.Done(ReadResult.Unreachable)
                     return Hop.Redirect(next)
                 }
                 val body = response.body
-                if (body.contentLength() > maxBytes) return Hop.Done(FetchResult.TooLarge)
-                val buffer = Buffer()
-                val source = body.source()
+                if (body.contentLength() > maxBytes) return Hop.Done(ReadResult.TooLarge)
                 // Octets lus après décompression : un petit fichier compressé ne peut pas remplir la mémoire.
-                while (buffer.size <= maxBytes) {
-                    if (source.read(buffer, READ_CHUNK) == -1L) break
-                }
-                if (buffer.size > maxBytes) Hop.Done(FetchResult.TooLarge) else Hop.Done(FetchResult.Ok(response.code, buffer.readByteArray()))
+                Hop.Done(ReadResult.Done(response.code, consume(response.code, LimitedInputStream(body.byteStream(), maxBytes))))
             }
+        } catch (e: TooLargeException) {
+            Hop.Done(ReadResult.TooLarge)
         } catch (e: IOException) {
-            Hop.Done(if (e.isBlocked()) FetchResult.Blocked else FetchResult.Unreachable)
+            Hop.Done(if (e.isBlocked()) ReadResult.Blocked else ReadResult.Unreachable)
         } catch (e: RuntimeException) {
-            Hop.Done(FetchResult.Unreachable)
+            Hop.Done(ReadResult.Unreachable)
         }
     }
 
@@ -145,8 +219,9 @@ class GuardedClient(
         generateSequence(this) { it.cause }.take(MAX_CHAIN).any { it is BlockedAddressException } ||
             suppressed.any { it.isBlocked() }
 
-    private companion object {
-        const val READ_CHUNK = 8L * 1024
-        const val MAX_CHAIN = 10
+    companion object {
+        /** Même idée que la box (`Tayef/1.0 (Linux; Android TV)`) : certains fournisseurs filtrent les clients sans nom. */
+        const val USER_AGENT = "Tayef/1.0 (Linux; Web)"
+        private const val MAX_CHAIN = 10
     }
 }

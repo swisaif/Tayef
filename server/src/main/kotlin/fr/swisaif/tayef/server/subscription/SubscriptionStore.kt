@@ -23,23 +23,46 @@ class SubscriptionStore(private val dataSource: DataSource) {
      */
     fun put(accountId: Long, sealed: SealedCredentials, sourceId: String, info: ProviderInfo, nowMs: Long) {
         dataSource.connection.use { c ->
-            c.prepareStatement(
-                "INSERT INTO xtream_subscription (account_id, key_version, nonce, ciphertext, created_at, updated_at, " +
-                    "source_id, checked_at, expires_at, max_connections) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-                    "ON CONFLICT (account_id) DO UPDATE SET key_version = EXCLUDED.key_version, nonce = EXCLUDED.nonce, " +
-                    "ciphertext = EXCLUDED.ciphertext, updated_at = EXCLUDED.updated_at, source_id = EXCLUDED.source_id, " +
-                    "checked_at = EXCLUDED.checked_at, expires_at = EXCLUDED.expires_at, max_connections = EXCLUDED.max_connections",
-            ).use { st ->
-                st.setLong(1, accountId)
-                st.setInt(2, sealed.keyVersion)
-                st.setBytes(3, sealed.nonce)
-                st.setBytes(4, sealed.ciphertext)
-                st.setTimestamp(5, Timestamp(nowMs))
-                st.setTimestamp(6, Timestamp(nowMs))
-                st.setString(7, sourceId)
-                st.setTimestamp(8, Timestamp(nowMs))
-                st.setTimestamp(9, info.expiresAtMs?.let { Timestamp(it) })
-                if (info.maxConnections != null) st.setInt(10, info.maxConnections) else st.setNull(10, java.sql.Types.INTEGER)
+            c.autoCommit = false
+            try {
+                // Autre source (autre serveur ou autre utilisateur) : l'ancienne copie du catalogue est supprimée avant que
+                // l'identifiant change (elle référence l'ancien) ; même source : rien n'est touché (#164).
+                val previous = c.prepareStatement("SELECT source_id FROM xtream_subscription WHERE account_id = ? FOR UPDATE").use { st ->
+                    st.setLong(1, accountId)
+                    st.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+                }
+                if (previous != null && previous != sourceId) deleteCatalog(c, previous)
+                c.prepareStatement(
+                    "INSERT INTO xtream_subscription (account_id, key_version, nonce, ciphertext, created_at, updated_at, " +
+                        "source_id, checked_at, expires_at, max_connections) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+                        "ON CONFLICT (account_id) DO UPDATE SET key_version = EXCLUDED.key_version, nonce = EXCLUDED.nonce, " +
+                        "ciphertext = EXCLUDED.ciphertext, updated_at = EXCLUDED.updated_at, source_id = EXCLUDED.source_id, " +
+                        "checked_at = EXCLUDED.checked_at, expires_at = EXCLUDED.expires_at, max_connections = EXCLUDED.max_connections",
+                ).use { st ->
+                    st.setLong(1, accountId)
+                    st.setInt(2, sealed.keyVersion)
+                    st.setBytes(3, sealed.nonce)
+                    st.setBytes(4, sealed.ciphertext)
+                    st.setTimestamp(5, Timestamp(nowMs))
+                    st.setTimestamp(6, Timestamp(nowMs))
+                    st.setString(7, sourceId)
+                    st.setTimestamp(8, Timestamp(nowMs))
+                    st.setTimestamp(9, info.expiresAtMs?.let { Timestamp(it) })
+                    if (info.maxConnections != null) st.setInt(10, info.maxConnections) else st.setNull(10, java.sql.Types.INTEGER)
+                    st.executeUpdate()
+                }
+                c.commit()
+            } catch (e: Throwable) {
+                c.rollback()
+                throw e
+            }
+        }
+    }
+
+    private fun deleteCatalog(c: java.sql.Connection, sourceId: String) {
+        listOf("live_stream", "live_category", "catalog_state").forEach { table ->
+            c.prepareStatement("DELETE FROM $table WHERE source_id = ?").use { st ->
+                st.setString(1, sourceId)
                 st.executeUpdate()
             }
         }
