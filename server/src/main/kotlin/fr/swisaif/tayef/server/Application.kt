@@ -26,6 +26,7 @@ import io.ktor.server.routing.routing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import fr.swisaif.tayef.server.auth.AuthService
+import fr.swisaif.tayef.server.auth.ClientGuard
 import fr.swisaif.tayef.server.auth.authRoutes
 import fr.swisaif.tayef.server.catalog.CatalogSync
 import fr.swisaif.tayef.server.catalog.catalogRoutes
@@ -61,6 +62,8 @@ fun Application.tayefModule(
     subscriptions: SubscriptionService? = null,
     catalog: CatalogSync? = null,
     sync: SyncService? = null,
+    /** Limites par client réel (#162). `null` dans les essais qui n'en ont pas besoin ; toujours donné par `main`. */
+    clientGuard: ClientGuard? = null,
 ) {
     // Corps de requête bornés (#157) : les routes ne reçoivent que de petits JSON (e-mail, mot de passe…), sauf les envois
     // de synchronisation de la reprise et des favoris (#170), jusqu'à 200 écritures.
@@ -92,7 +95,7 @@ fun Application.tayefModule(
         }
     }
     routing {
-        authRoutes(auth, publicOrigin)
+        authRoutes(auth, publicOrigin, clientGuard)
         subscriptions?.let { subscriptionRoutes(auth, it, publicOrigin) }
         catalog?.let { catalogRoutes(auth, it, publicOrigin) }
         sync?.let { syncRoutes(auth, it, publicOrigin) }
