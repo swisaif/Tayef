@@ -35,6 +35,13 @@ data class Account(
 /** Résultat d'une décision de l'administrateur. */
 enum class Decision { DONE, NOT_FOUND, LAST_ADMIN }
 
+/** Une page de la liste des comptes ; voir [AccountStore.list]. */
+data class AccountPage(val items: List<Account>, val next: Long?)
+
+/** Taille de page par défaut et maximale de la liste des comptes de l'administrateur (ticket #161). */
+const val DEFAULT_PAGE_SIZE = 50
+const val MAX_PAGE_SIZE = 200
+
 /**
  * Comptes et sessions en base (ticket #157), uniquement par requêtes paramétrées. Les heures viennent de l'appelant
  * (horloge injectable). Une adresse déjà connue ne déclenche aucune erreur de la base (`ON CONFLICT DO NOTHING`) : le
@@ -86,12 +93,27 @@ class AccountStore(private val dataSource: DataSource) {
         }
     }
 
-    /** Comptes, les plus anciens d'abord ; seulement ceux de [status] s'il est donné. */
-    fun list(status: AccountStatus?): List<Account> = dataSource.connection.use { c ->
-        val sql = if (status == null) "SELECT * FROM account ORDER BY id" else "SELECT * FROM account WHERE status = ? ORDER BY id"
+    /**
+     * Une page de comptes, les plus anciens d'abord (ticket #161). [next] = identifiant du dernier compte de la page
+     * **s'il en reste après**, à passer comme `after` pour obtenir la page suivante ; `null` sur la dernière page.
+     */
+    fun list(status: AccountStatus?, after: Long, limit: Int): AccountPage = dataSource.connection.use { c ->
+        require(limit in 1..MAX_PAGE_SIZE) { "limite hors bornes" }
+        require(after >= 0) { "curseur négatif" }
+        val sql = "SELECT * FROM account WHERE id > ?" + (if (status == null) "" else " AND status = ?") + " ORDER BY id LIMIT ?"
         c.prepareStatement(sql).use { st ->
-            status?.let { st.setString(1, it.db) }
-            st.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.account()) } }
+            var index = 1
+            st.setLong(index++, after)
+            status?.let { st.setString(index++, it.db) }
+            // Une ligne de plus que demandé : sa seule présence dit qu'une page suivante existe.
+            st.setInt(index, limit + 1)
+            val rows = st.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.account()) } }
+            if (rows.size > limit) {
+                val items = rows.take(limit)
+                AccountPage(items, items.last().id)
+            } else {
+                AccountPage(rows, null)
+            }
         }
     }
 
