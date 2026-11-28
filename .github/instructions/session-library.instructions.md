@@ -1,5 +1,5 @@
 ---
-applyTo: "app/src/main/java/**/domain/session/**,app/src/main/java/**/domain/splash/**,app/src/main/java/**/ui/splash/**,app/src/main/java/**/domain/history/**,app/src/main/java/**/domain/favorites/**,app/src/main/java/**/domain/library/**,app/src/main/java/**/domain/watchnext/**,app/src/main/java/**/MainActivity.kt"
+applyTo: "app/src/main/java/**/domain/session/**,app/src/main/java/**/domain/splash/**,app/src/main/java/**/ui/splash/**,app/src/main/java/**/domain/history/**,app/src/main/java/**/domain/favorites/**,app/src/main/java/**/domain/library/**,app/src/main/java/**/domain/watchnext/**,app/src/main/java/**/MainActivity.kt,shared/src/main/kotlin/**/domain/session/**,shared/src/main/kotlin/**/domain/splash/**,shared/src/main/kotlin/**/domain/history/**,shared/src/main/kotlin/**/domain/favorites/**,shared/src/main/kotlin/**/domain/library/**,shared/src/main/kotlin/**/domain/watchnext/**"
 ---
 # Session, démarrage, bibliothèque, Watch Next
 
