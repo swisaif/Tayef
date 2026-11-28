@@ -30,3 +30,4 @@ applyTo: "server/**"
 - **Tests** : contre une vraie base PostgreSQL (`TestDatabase`, démarrée par les tests, sans Docker) ; jamais de
   simulation du SQL ; si la base ne démarre pas, les tests échouent. Une règle de sécurité (journal, réponses) a son test,
   prouvé en introduisant volontairement la fuite.
+- **Abonnements Xtream** (ADR-151-03) : adresse, utilisateur et mot de passe ne se déchiffrent que par `CredentialCipher` (appelé par `SubscriptionService.credentials`) ; ne jamais journaliser ni renvoyer le résultat ; chiffrés ensemble, liés au compte, nonce neuf à chaque écriture. Clé : `TAYEF_CREDENTIALS_KEY` (32 octets en base64), jamais en base ni dans Git. Toute classe qui porte un secret a un `toString` masqué, et aucune erreur ne recopie la saisie (`URI`, base64 et JSON la citent).

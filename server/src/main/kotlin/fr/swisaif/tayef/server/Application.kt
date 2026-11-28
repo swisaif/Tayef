@@ -27,6 +27,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import fr.swisaif.tayef.server.auth.AuthService
 import fr.swisaif.tayef.server.auth.authRoutes
+import fr.swisaif.tayef.server.subscription.SubscriptionService
+import fr.swisaif.tayef.server.subscription.subscriptionRoutes
 import kotlinx.serialization.Serializable
 import javax.sql.DataSource
 
@@ -46,7 +48,12 @@ data class ErrorBody(val error: String)
  *   Xtream contiennent l'utilisateur et le mot de passe.
  * - Erreurs : réponse courte et générique ; le journal ne garde que le type d'erreur et le chemin.
  */
-fun Application.tayefModule(dataSource: DataSource, auth: AuthService, publicOrigin: String) {
+fun Application.tayefModule(
+    dataSource: DataSource,
+    auth: AuthService,
+    publicOrigin: String,
+    subscriptions: SubscriptionService? = null,
+) {
     // Corps de requête bornés (#157) : les routes ne reçoivent que de petits JSON (e-mail, mot de passe…).
     install(RequestBodyLimit) { bodyLimit { MAX_BODY_BYTES } }
     install(DefaultHeaders) {
@@ -77,6 +84,7 @@ fun Application.tayefModule(dataSource: DataSource, auth: AuthService, publicOri
     }
     routing {
         authRoutes(auth, publicOrigin)
+        subscriptions?.let { subscriptionRoutes(auth, it, publicOrigin) }
         get("/api/health") {
             val databaseUp = withContext(Dispatchers.IO) {
                 runCatching { dataSource.connection.use { it.isValid(HEALTH_TIMEOUT_S) } }.getOrDefault(false)

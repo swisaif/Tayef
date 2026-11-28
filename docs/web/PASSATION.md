@@ -105,8 +105,8 @@ tickets peut avoir changé : le vérifier avec `gh` avant d'agir.
    le serveur IPTV répond-il en https ? débit depuis l'étranger. Interface web (Compose Multiplatform web ou pages
    générées par le serveur) à trancher ici.
 5. ~~Serveur : squelette~~ : fait (#155, PR #156). ~~Comptes~~ : faits (#157, PR #158 : demande, validation par
-   l'administrateur par l'API, Argon2id, sessions révocables, limite d'essais ; ADR-151-02). **Prochaine étape** : pages du
-   tableau de bord administrateur, ou abonnements Xtream chiffrés (au choix du propriétaire). Avant l'ouverture au public :
+   l'administrateur par l'API, Argon2id, sessions révocables, limite d'essais ; ADR-151-02). Abonnements Xtream chiffrés : faits (#160, PR #173, ADR-151-03). **Prochaine étape** : protection contre les adresses internes (SSRF), préalable à la synchronisation du catalogue ; ou pages du
+   tableau de bord administrateur. Avant l'ouverture au public :
    limite par client réel (IP du proxy de confiance) et pagination de la liste des comptes (ADR-151-02).
 6. Serveur : catalogue (synchronisation avec `JsonListReader` et les règles de `shared`), recherche, images réduites, relais.
 7. Web : connexion, Direct / Films / Séries, recherche, lecteur, test de débit, reprise et favoris.
