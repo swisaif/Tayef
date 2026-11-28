@@ -6,8 +6,13 @@
 #
 #     age -d -i cle-sauvegarde.txt tayef-AAAA-MM-JJ_HHMM.dump.age | ssh UTILISATEUR@ADRESSE_DU_VPS 'bash tayef/deploy/restore.sh --remplacer'
 #
-# REMPLACE toute la base (comptes, abonnements chiffrés, reprise) par la sauvegarde. Le serveur est arrêté pendant la
-# restauration puis redémarré. Tout ou rien : en cas d'erreur, la base reste comme avant.
+# REMPLACE toute la base (comptes, abonnements chiffrés, reprise) par la sauvegarde :
+# 1. le serveur est arrêté ;
+# 2. la sauvegarde est restaurée dans une base **neuve** (`tayef_restauration`) : une sauvegarde plus ancienne que le
+#    code (avant une migration) se restaure donc sans conflit, et le serveur la remet à niveau au démarrage ;
+# 3. seulement si tout a marché, les bases sont échangées : l'actuelle est gardée sous le nom `tayef_ancienne` (jusqu'à
+#    la restauration suivante), la neuve prend le nom `tayef` ;
+# 4. le serveur redémarre. En cas d'erreur, la base actuelle n'a pas été touchée.
 set -euo pipefail
 
 if [ "${1:-}" != "--remplacer" ]; then
@@ -22,17 +27,21 @@ fi
 
 here="$(cd "$(dirname "$0")" && pwd)"
 compose=(docker compose -f "$here/docker-compose.yml")
+# psql ne doit jamais lire l'entrée standard (c'est la sauvegarde, réservée à pg_restore) : </dev/null partout.
+sql() { "${compose[@]}" exec -T -e PGOPTIONS='-c client_min_messages=warning' db psql -U tayef -d postgres -v ON_ERROR_STOP=1 -q "$@" </dev/null; }
 
-# Commande remplaçable pour les essais (deploy/test/test_backup.sh).
-if [ -n "${TAYEF_PG_RESTORE:-}" ]; then
-    read -r -a restore <<<"$TAYEF_PG_RESTORE"
-else
-    restore=("${compose[@]}" exec -T db pg_restore -U tayef -d tayef)
+"${compose[@]}" stop serveur </dev/null
+trap '"${compose[@]}" start serveur </dev/null' EXIT
+
+sql -c "DROP DATABASE IF EXISTS tayef_restauration"
+sql -c "CREATE DATABASE tayef_restauration OWNER tayef"
+if ! "${compose[@]}" exec -T db pg_restore -U tayef -d tayef_restauration --no-owner --single-transaction --exit-on-error; then
+    sql -c "DROP DATABASE IF EXISTS tayef_restauration" || true
+    echo "Restauration ratée : la base actuelle n'a pas été modifiée." >&2
+    exit 1
 fi
-stop_server() { if [ -z "${TAYEF_PG_RESTORE:-}" ]; then "${compose[@]}" stop serveur; fi; }
-start_server() { if [ -z "${TAYEF_PG_RESTORE:-}" ]; then "${compose[@]}" start serveur; fi; }
 
-stop_server
-trap start_server EXIT
-"${restore[@]}" --clean --if-exists --no-owner --single-transaction --exit-on-error
-echo "Restauration faite."
+sql -c "DROP DATABASE IF EXISTS tayef_ancienne"
+sql -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'tayef' AND pid <> pg_backend_pid()" >/dev/null
+sql -1 -c "ALTER DATABASE tayef RENAME TO tayef_ancienne" -c "ALTER DATABASE tayef_restauration RENAME TO tayef"
+echo "Restauration faite. L'ancienne base est gardée sous le nom tayef_ancienne jusqu'à la prochaine restauration."

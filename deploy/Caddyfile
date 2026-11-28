@@ -10,7 +10,8 @@
 	}
 
 	# Tout va au serveur : /api, /stream (vidéo relayée), /img (images réduites), et les pages.
-	# Caddy remplace X-Forwarded-For par l'adresse réelle du client (il ne fait confiance à aucun en-tête reçu).
+	# Caddy transmet l'adresse du client dans X-Forwarded-For ; le serveur ne s'y fiera que pour Caddy (ticket #162, à
+	# vérifier par ses essais).
 	reverse_proxy serveur:8080 {
 		# Vidéo : envoyer chaque morceau tout de suite, sans mise en mémoire tampon.
 		flush_interval -1

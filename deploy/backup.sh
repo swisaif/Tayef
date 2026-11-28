@@ -30,7 +30,7 @@ partial="$dir/jours/.$name.partiel"
 trap 'rm -f "$partial"' EXIT
 trap 'echo "Sauvegarde ratée : rien n'"'"'a été gardé." >&2' ERR
 
-# Commande de copie de la base (remplaçable pour les essais : deploy/test/test_backup.sh).
+# Commande de copie de la base (remplaçable pour un essai sans Docker : TAYEF_PG_DUMP).
 if [ -n "${TAYEF_PG_DUMP:-}" ]; then
     read -r -a dump <<<"$TAYEF_PG_DUMP"
 else

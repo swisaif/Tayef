@@ -172,11 +172,15 @@ scp -r UTILISATEUR@ADRESSE_DU_VPS:sauvegardes-tayef .
 
 ## 9. Restaurer
 
-Remplace **toute** la base par une sauvegarde (le serveur est arrêté pendant l'opération ; tout ou rien). Garder aussi
-la même `TAYEF_CREDENTIALS_KEY` dans `.env`, sinon les abonnements restaurés sont illisibles.
+Remplace **toute** la base par une sauvegarde. Le serveur est arrêté pendant l'opération ; la sauvegarde est restaurée
+dans une base neuve, échangée avec l'actuelle **seulement si tout a marché** (l'actuelle est gardée sous le nom
+`tayef_ancienne` jusqu'à la restauration suivante). Une sauvegarde plus ancienne qu'une mise à jour se restaure aussi :
+le serveur la remet à niveau au démarrage. Garder la même `TAYEF_CREDENTIALS_KEY` dans `.env`, sinon les abonnements
+restaurés sont illisibles.
 
-**Depuis le PC** (recommandé : la clé privée ne va jamais sur le VPS ; il faut `age` et `ssh` sur le PC) — mettre la clé
-privée dans un fichier `cle-sauvegarde.txt`, puis :
+**Depuis le PC** (recommandé : la clé privée ne va jamais sur le VPS ; il faut `age` et `ssh` sur le PC). Sous Windows,
+lancer la commande dans **Git Bash, WSL ou l'invite de commandes `cmd`**, pas dans PowerShell (qui peut abîmer les
+données binaires passées d'une commande à l'autre). Mettre la clé privée dans un fichier `cle-sauvegarde.txt`, puis :
 
 ```bash
 age -d -i cle-sauvegarde.txt tayef-AAAA-MM-JJ_HHMM.dump.age | ssh UTILISATEUR@ADRESSE_DU_VPS 'bash tayef/deploy/restore.sh --remplacer'
