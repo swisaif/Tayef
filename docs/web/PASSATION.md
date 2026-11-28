@@ -44,21 +44,15 @@ tickets peut avoir changé : le vérifier avec `gh` avant d'agir.
 
 ## 4. État au 28/11/2026
 
-### PR ouvertes (ordre de fusion conseillé : #148, puis #150, puis #153)
+### PR (toutes fusionnées le 28/11/2026)
 
 | PR | Ticket | Contenu | Reste |
 |---|---|---|---|
-| #148 `claude/rattrapage-lecteur` | #87 | Programme revu : barre du programme, ±10 s / +30 s (dans le flux ou nouvelle adresse à la minute), reprise | Essai sur la box (photo « Infos du flux » pendant un programme revu) |
-| #150 `claude/guide-mesure` | #88 | Réglages → « Test du guide » (mesure avant toute grille) | Photo du test sur la box ; la grille #88 se décide sur ces chiffres |
-| #153 `claude/module-shared` | #152 | Module `shared` (règles et modèles sortis de `app`, mêmes paquets) | Vérification complète faite le 28/11 (code 0, 1885 tests, lint identique à `main`, release construite) ; reste l'essai de la version release sur la box |
-
-| #156 `claude/serveur-squelette` | #155 | Squelette du serveur (base de la PR : `claude/module-shared`) | **Changer sa base en `main` après la fusion de #153**, avant de la fusionner |
-| #154 `claude/web-passation` | #151 | Ce document | Peut être fusionnée à tout moment |
-
-- Après chaque fusion, si #153 passe après #148/#150 : déplacer leurs nouveaux fichiers de règles
-  (`domain/player/ReplaySeek.kt`, `domain/catalog/GuideQuality.kt`) dans `shared/src/main/kotlin/…`, et résoudre le
-  conflit d'imports de `data/Models.kt`. Vérifier : plus rien sous `app/…/domain/` sauf `PlayerErrors.kt`,
-  `bash ./gradlew :shared:compileKotlin` passe seul.
+| #148 | #87 (reste ouvert) | Programme revu : barre du programme, ±10 s / +30 s, reprise | **Essai sur la box** (photo « Infos du flux » pendant un programme revu) |
+| #150 | #88 (reste ouvert) | Réglages → « Test du guide » | **Photo du test sur la box** ; la grille #88 se décide sur ces chiffres |
+| #153 | #152 | Module `shared` | **Essai de la version release sur la box** |
+| #156 | #155 | Squelette du serveur (compilation séparée) | Aucune fonction utilisateur encore |
+| #154 | #151 | Ce document | — |
 
 ### Ce que #153 a appris (à garder en tête pour `shared` et le futur serveur)
 
@@ -104,8 +98,7 @@ tickets peut avoir changé : le vérifier avec `gh` avant d'agir.
 
 ## 6. Prochaines étapes, dans l'ordre
 
-1. ~~#153 : vérification complète~~ : faite le 28/11 dans la session d'origine.
-2. Fusions #148 → #150 → #153 **sur « merge » du propriétaire**, avec ses essais sur la box.
+1. ~~Vérification et fusions de #148, #150, #153, #156~~ : faites le 28/11. Restent les essais du propriétaire sur la box.
 3. Ticket : **règles du projet pour `server/` et `web/`** (fichiers `.github/instructions/server…`, `web…`) et ADR.
 4. Ticket : **étape de mesure** sur le VPS (script lancé par le propriétaire) : le fournisseur IPTV accepte-t-il ce
    serveur ? le navigateur lit-il, à travers le relais, une chaîne, un film MKV, un épisode, sur PC, Android, iPhone ?
