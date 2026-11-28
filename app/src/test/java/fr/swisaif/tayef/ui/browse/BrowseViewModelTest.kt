@@ -20,12 +20,14 @@ import fr.swisaif.tayef.testutil.FakeXtreamServer
 import fr.swisaif.tayef.testutil.Fixtures
 import fr.swisaif.tayef.testutil.InMemoryCatalogStore
 import fr.swisaif.tayef.testutil.InMemorySnapshotStore
+import fr.swisaif.tayef.testutil.TimeoutDiagnostics
 import fr.swisaif.tayef.testutil.ViewModelTracker
 import fr.swisaif.tayef.testutil.XtreamFixtures
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -130,7 +132,12 @@ class BrowseViewModelTest {
      * (sinon course entre le test et le calcul, cause des échecs intermittents de ces tests).
      */
     private suspend fun BrowseViewModel.loaded(): BrowseViewModel = apply {
-        withTimeout(10_000) { state.first { !it.loading } }
+        try {
+            withTimeout(10_000) { state.first { !it.loading } }
+        } catch (e: TimeoutCancellationException) {
+            TimeoutDiagnostics.report("BrowseViewModelTest.loaded()")
+            throw e
+        }
     }
 
     private suspend fun viewModel(

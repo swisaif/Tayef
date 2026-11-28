@@ -25,7 +25,10 @@ inline fun <reified T : Throwable> expectFailure(block: () -> Unit): T {
 suspend fun awaitCondition(description: String, timeoutMs: Long = 10_000, condition: suspend () -> Boolean) {
     val deadline = System.nanoTime() + timeoutMs * 1_000_000
     while (!condition()) {
-        if (System.nanoTime() > deadline) throw AssertionError("Délai dépassé ($timeoutMs ms) : $description")
+        if (System.nanoTime() > deadline) {
+            TimeoutDiagnostics.report("awaitCondition : $description")
+            throw AssertionError("Délai dépassé ($timeoutMs ms) : $description")
+        }
         delay(10)
     }
 }
