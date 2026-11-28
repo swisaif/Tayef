@@ -1,11 +1,16 @@
 package fr.swisaif.tayef.server.catalog
 
 import fr.swisaif.tayef.data.Category
+import fr.swisaif.tayef.data.LiveStream
+import fr.swisaif.tayef.data.SeriesStream
+import fr.swisaif.tayef.data.VodStream
 import fr.swisaif.tayef.data.JsonListReader
 import fr.swisaif.tayef.data.ListFields
 import fr.swisaif.tayef.data.StreamFields
 import fr.swisaif.tayef.domain.Clock
+import fr.swisaif.tayef.domain.catalog.AddedDate
 import fr.swisaif.tayef.domain.catalog.CatchUp
+import fr.swisaif.tayef.domain.catalog.MovieRating
 import fr.swisaif.tayef.server.net.CancelHandle
 import fr.swisaif.tayef.server.net.GuardedClient
 import fr.swisaif.tayef.server.net.ReadResult
@@ -34,7 +39,14 @@ import org.slf4j.LoggerFactory
 import java.io.InputStream
 
 /** État de la copie du catalogue d'un compte, sans aucune adresse ni message du fournisseur. */
-class CatalogStatus(val state: String, val lastSyncAtMs: Long?, val liveCount: Int, val lastFailure: String?)
+class CatalogStatus(
+    val state: String,
+    val lastSyncAtMs: Long?,
+    val liveCount: Int,
+    val movieCount: Int,
+    val seriesCount: Int,
+    val lastFailure: String?,
+)
 
 sealed interface RefreshResult {
     data object Started : RefreshResult
@@ -73,8 +85,6 @@ class CatalogSync(
     private val minManualIntervalMs: Long = 5L * 60 * 1000,
     maxConcurrentSyncs: Int = 2,
     private val batchSize: Int = 500,
-    private val maxStreamBytes: Long = 64L * 1024 * 1024,
-    private val maxStreams: Int = 250_000,
     /** Appelé après chaque lot écrit (les tests s'en servent pour prouver la lecture en flux). */
     private val onBatchWritten: () -> Unit = {},
     private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -158,7 +168,10 @@ class CatalogSync(
             record.lastFailureAtMs != null && (record.lastSyncAtMs == null || record.lastFailureAtMs > record.lastSyncAtMs) -> "failed"
             else -> "ok"
         }
-        CatalogStatus(state, record?.lastSyncAtMs, record?.liveCount ?: 0, record?.lastFailure?.takeIf { state == "failed" })
+        CatalogStatus(
+            state, record?.lastSyncAtMs, record?.liveCount ?: 0, record?.movieCount ?: 0, record?.seriesCount ?: 0,
+            record?.lastFailure?.takeIf { state == "failed" },
+        )
     }
 
     // ------------------------------------------------------------------ Synchronisation
@@ -182,14 +195,16 @@ class CatalogSync(
             null
         } ?: return
         val failure = try {
-            blocking { handle -> replace(src, handle) }
+            blocking { handle -> replaceAll(src, handle) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
             log.warn("Synchronisation du catalogue en échec (${e::class.java.simpleName})")
             "internal"
         }
-        if (failure != null) withContext(io) { store.recordFailure(src.sourceId, failure, clock.nowMs()) }
+        // Réussite seulement si toutes les sections ont réussi ; sinon le premier code d'échec. Les compteurs de chaque section
+        // réussie sont déjà écrits : une section en échec ne défait pas les autres.
+        withContext(io) { if (failure == null) store.markSynced(src.sourceId, clock.nowMs()) else store.recordFailure(src.sourceId, failure, clock.nowMs()) }
     }
 
     /**
@@ -209,19 +224,42 @@ class CatalogSync(
         }
     }
 
-    /** Remplace la copie ; rend `null` si elle l'a été, ou un code d'échec neutre. */
-    private fun replace(src: SubscriptionSource, handle: CancelHandle): String? {
+    /**
+     * Les trois sections l'une après l'autre, chacune dans sa propre transaction ; rend le premier code d'échec, ou `null`.
+     * Un échec n'arrête pas les autres sections, sauf identifiants refusés ou adresse refusée (elles échoueraient pareil).
+     */
+    private fun replaceAll(src: SubscriptionSource, handle: CancelHandle): String? {
+        var first: String? = null
+        for (section in CatalogSection.entries) {
+            val code = try {
+                replace(section, src, handle)
+            } catch (e: Exception) {
+                // Jamais le message : il peut contenir des valeurs (adresse d'un logo) ; le type suffit.
+                log.warn("Synchronisation du catalogue en échec (${e::class.java.simpleName}, ${section.name.lowercase()})")
+                "internal"
+            }
+            if (code != null) {
+                if (first == null) first = code
+                if (code == "invalid_credentials" || code == "blocked_address" || handle.cancelled) break
+            }
+        }
+        return first
+    }
+
+    /** Remplace la copie d'une section ; rend `null` si elle l'a été, ou un code d'échec neutre. */
+    private fun replace(section: CatalogSection, src: SubscriptionSource, handle: CancelHandle): String? {
         val credentials = src.credentials
-        val categoriesUrl = credentials.playerApiUrl("get_live_categories") ?: return "unreachable"
-        val streamsUrl = credentials.playerApiUrl("get_live_streams") ?: return "unreachable"
+        val categoriesUrl = credentials.playerApiUrl(section.categoriesAction) ?: return "unreachable"
+        val streamsUrl = credentials.playerApiUrl(section.streamsAction) ?: return "unreachable"
 
         // Les catégories d'abord (petite liste) : un refus du fournisseur se voit avant d'ouvrir la transaction.
         val categories = when (val result = http.read(categoriesUrl, MAX_CATEGORY_BYTES, handle) { status, input -> readCategories(status, input) }) {
             is ReadResult.Done -> result.value ?: return failureOf(result.status)
             else -> return failureOf(result)
         }
-        return store.replaceLive(src.sourceId, categories, clock.nowMs(), batchSize, onBatchWritten) { sink ->
-            when (val result = http.read(streamsUrl, maxStreamBytes, handle) { status, input -> readStreams(status, input, sink) }) {
+        val now = clock.nowMs()
+        return store.replaceSection(src.sourceId, section, categories, batchSize, onBatchWritten) { sink ->
+            when (val result = http.read(streamsUrl, section.maxBytes, handle) { status, input -> readItems(section, status, input, sink, now) }) {
                 is ReadResult.Done -> result.value
                 else -> failureOf(result)
             }
@@ -243,32 +281,67 @@ class CatalogSync(
         return out
     }
 
-    /** Lit les chaînes une à une et les confie au [sink] ; rend `null` si tout va bien, ou un code d'échec. */
-    private fun readStreams(status: Int, input: InputStream, sink: LiveSink): String? {
+    /** Lit les éléments un à un et les confie au [sink] ; rend `null` si tout va bien, ou un code d'échec. */
+    private fun readItems(section: CatalogSection, status: Int, input: InputStream, sink: RowSink, now: Long): String? {
         if (status != HTTP_OK) return failureOf(status)
-        val reader = JsonListReader(input, StreamFields.LIVE.names)
-        while (true) {
-            val values = reader.next() ?: return null
-            val stream = StreamFields.LIVE.build(values)
-            // Même règle que la box : une chaîne sans identifiant est ignorée ; rien n'est inventé.
-            if (stream.streamId.isBlank() || stream.streamId.length > MAX_ID) continue
-            sink.add(
-                LiveRow(
-                    streamId = stream.streamId,
-                    name = stream.name.clean(MAX_NAME),
-                    icon = stream.icon?.clean(MAX_URL),
-                    categoryId = stream.categoryId?.clean(MAX_ID),
-                    num = stream.num?.clean(MAX_ID),
-                    archiveDays = CatchUp.archiveDays(stream.tvArchive, stream.tvArchiveDuration),
-                    epgChannelId = stream.epgChannelId?.trim()?.takeIf { it.isNotEmpty() }?.clean(MAX_ID),
-                ),
-            )
-            if (sink.count > maxStreams) return "too_large"
+        return when (section) {
+            CatalogSection.LIVE -> readRows(input, StreamFields.LIVE.names, section, sink) { v -> liveRow(StreamFields.LIVE.build(v)) }
+            CatalogSection.MOVIE -> readRows(input, StreamFields.VOD.names, section, sink) { v -> movieRow(StreamFields.VOD.build(v), now) }
+            CatalogSection.SERIES -> readRows(input, StreamFields.SERIES.names, section, sink) { v -> seriesRow(StreamFields.SERIES.build(v), now) }
         }
     }
 
-    /** Texte borné, sans le caractère nul que PostgreSQL refuse (une seule chaîne ne doit pas faire échouer toute la copie). */
-    private fun String.clean(max: Int): String = take(max).replace("\u0000", "")
+    private inline fun readRows(input: InputStream, names: List<String>, section: CatalogSection, sink: RowSink, map: (Array<String?>) -> CatalogRow?): String? {
+        val reader = JsonListReader(input, names)
+        while (true) {
+            val values = reader.next() ?: return null
+            val row = map(values) ?: continue
+            sink.add(row)
+            if (sink.count > section.maxItems) return "too_large"
+        }
+    }
+
+    // Même règle que la box : un élément sans identifiant est ignoré ; rien n'est inventé (note, date et extension absentes → null).
+
+    private fun liveRow(s: LiveStream): CatalogRow? {
+        if (s.streamId.isBlank() || s.streamId.length > MAX_ID) return null
+        return LiveRow(
+            id = s.streamId,
+            name = s.name.clean(MAX_NAME),
+            icon = s.icon?.clean(MAX_URL),
+            categoryId = s.categoryId?.clean(MAX_ID),
+            num = s.num?.clean(MAX_ID),
+            archiveDays = CatchUp.archiveDays(s.tvArchive, s.tvArchiveDuration),
+            epgChannelId = s.epgChannelId?.trim()?.takeIf { it.isNotEmpty() }?.clean(MAX_ID),
+        )
+    }
+
+    private fun movieRow(v: VodStream, now: Long): CatalogRow? {
+        if (v.streamId.isBlank() || v.streamId.length > MAX_ID) return null
+        return MovieRow(
+            id = v.streamId,
+            name = v.name.clean(MAX_NAME),
+            icon = v.icon?.clean(MAX_URL),
+            rating = v.rating?.clean(MAX_ID),
+            ratingScore = MovieRating.score(v.rating),
+            extension = v.extension?.trim()?.takeIf { it.isNotEmpty() }?.clean(MAX_ID),
+            categoryId = v.categoryId?.clean(MAX_ID),
+            addedAtMs = AddedDate.parse(v.added, now),
+        )
+    }
+
+    private fun seriesRow(s: SeriesStream, now: Long): CatalogRow? {
+        if (s.seriesId.isBlank() || s.seriesId.length > MAX_ID) return null
+        return SeriesRow(
+            id = s.seriesId,
+            name = s.name.clean(MAX_NAME),
+            cover = s.cover?.clean(MAX_URL),
+            rating = s.rating?.clean(MAX_ID),
+            ratingScore = MovieRating.score(s.rating),
+            categoryId = s.categoryId?.clean(MAX_ID),
+            addedAtMs = AddedDate.forSeries(s.added, s.lastModified, now),
+        )
+    }
 
     private fun failureOf(status: Int): String = if (status == 401 || status == 403) "invalid_credentials" else "unreachable"
 
@@ -283,11 +356,15 @@ class CatalogSync(
         const val HTTP_OK = 200
         const val MAX_CATEGORY_BYTES = 4L * 1024 * 1024
         const val MAX_CATEGORIES = 10_000
-        const val MAX_ID = 64
-        const val MAX_NAME = 500
-        const val MAX_URL = 2048
         val CATEGORY_FIELDS = ListFields(listOf("category_id", "category_name", "parent_id")) { v ->
             Category(id = v[0] ?: "", name = v[1] ?: "", parentId = v[2])
         }
     }
 }
+
+const val MAX_ID = 64
+const val MAX_NAME = 500
+const val MAX_URL = 2048
+
+/** Texte borné, sans le caractère nul que PostgreSQL refuse (un seul élément ne doit pas faire échouer toute la copie). */
+internal fun String.clean(max: Int): String = take(max).replace("\u0000", "")

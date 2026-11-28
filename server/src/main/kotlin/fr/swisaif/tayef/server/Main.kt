@@ -52,7 +52,7 @@ fun main(args: Array<String>) {
     val catalog = CatalogSync(
         source = subscriptions::source,
         store = CatalogStore(dataSource),
-        http = GuardedClient(readTimeoutMs = 30_000, callTimeoutMs = 300_000, maxConcurrent = 2),
+        http = GuardedClient(readTimeoutMs = 30_000, callTimeoutMs = 900_000, maxConcurrent = 2),
         clock = clock,
         refreshMs = config.catalogRefreshHours * 60L * 60 * 1000,
     )
