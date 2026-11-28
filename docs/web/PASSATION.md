@@ -48,7 +48,7 @@ tickets peut avoir changé : le vérifier avec `gh` avant d'agir.
 |---|---|---|---|
 | #148 `claude/rattrapage-lecteur` | #87 | Programme revu : barre du programme, ±10 s / +30 s (dans le flux ou nouvelle adresse à la minute), reprise | Essai sur la box (photo « Infos du flux » pendant un programme revu) |
 | #150 `claude/guide-mesure` | #88 | Réglages → « Test du guide » (mesure avant toute grille) | Photo du test sur la box ; la grille #88 se décide sur ces chiffres |
-| #153 `claude/module-shared` | #152 | Module `shared` (règles et modèles sortis de `app`, mêmes paquets) | **Ne pas fusionner** avant la vérification complète du dernier commit (0a425e1), puis essai de la version release sur la box |
+| #153 `claude/module-shared` | #152 | Module `shared` (règles et modèles sortis de `app`, mêmes paquets) | Vérification complète faite le 28/11 (code 0, 1885 tests, lint identique à `main`, release construite) ; reste l'essai de la version release sur la box |
 
 - Après chaque fusion, si #153 passe après #148/#150 : déplacer leurs nouveaux fichiers de règles
   (`domain/player/ReplaySeek.kt`, `domain/catalog/GuideQuality.kt`) dans `shared/src/main/kotlin/…`, et résoudre le
@@ -79,22 +79,23 @@ tickets peut avoir changé : le vérifier avec `gh` avant d'agir.
   révocables, limite d'essais. Sur la box : **connexion par code** affiché à l'écran.
 - **Vidéo** : le serveur IPTV du propriétaire est en **http** ; une page https ne peut pas lire une vidéo http →
   **relais vidéo par le serveur** par défaut (lecture directe seulement si le serveur IPTV répond aussi en https).
-- **Base** : **PostgreSQL** proposé dès le départ (confirmation du propriétaire **en attente**), un seul point d'accès à
+- **Base** : **PostgreSQL dès le départ** (décidé par le propriétaire le 28/11), un seul point d'accès à
   la base, migrations numérotées, recherche isolée. Données : comptes, abonnements chiffrés, reprise (**même format que
   la box**), favoris, historique ; le catalogue est une copie rafraîchie ; aucune vidéo stockée.
-- **Hébergement** : OVHcloud **VPS-2** (4 vCores, 8 Go, 75 Go NVMe, 1 Gbit/s illimité), France (Gravelines),
-  Ubuntu 26.04, sans engagement le premier mois. Docker Compose, **Caddy** (HTTPS automatique), un seul domaine avec
+- **Hébergement : pas encore choisi.** Visé : un VPS en Europe (France de préférence), au mois pour l'essai, Ubuntu LTS.
+  OVHcloud VPS-1 puis VPS-2 à Gravelines étaient en rupture le 28/11 (le configurateur proposait le Canada : refusé,
+  la vidéo traverserait l'Atlantique). Repli possible : Hetzner (Allemagne). Hostinger seulement après une mesure
+  réussie (prix intéressant contre 24 mois payés d'avance). Docker Compose, **Caddy** (HTTPS automatique), un seul domaine avec
   `/api` et `/stream`. Pare-feu (80, 443, SSH), SSH par clé seulement, mises à jour de sécurité automatiques, sauvegarde
   chiffrée de la base. Le propriétaire lance lui-même les scripts sur le VPS ; ne jamais demander l'adresse ni les clés.
 - **Pages publiques** : conditions d'utilisation (chacun fournit son abonnement, Tayef ne fournit aucun contenu) et
   confidentialité (données gardées, suppression du compte).
-- **En attente du propriétaire** : PostgreSQL (oui/non), **nom de domaine** (nécessaire au HTTPS et à Google),
-  livraison du VPS.
+- **En attente du propriétaire** : **nom de domaine** (nécessaire au HTTPS et à Google), choix et livraison du VPS.
+  Le propriétaire a demandé de commencer le développement sans attendre le serveur.
 
 ## 6. Prochaines étapes, dans l'ordre
 
-1. **#153** : relancer `bash ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease --continue`, comparer la
-   liste des tests à `main`, retirer l'avertissement « ne pas fusionner » de la PR si tout est vert, mettre la PR à jour.
+1. ~~#153 : vérification complète~~ : faite le 28/11 dans la session d'origine.
 2. Fusions #148 → #150 → #153 **sur « merge » du propriétaire**, avec ses essais sur la box.
 3. Ticket : **règles du projet pour `server/` et `web/`** (fichiers `.github/instructions/server…`, `web…`) et ADR.
 4. Ticket : **étape de mesure** sur le VPS (script lancé par le propriétaire) : le fournisseur IPTV accepte-t-il ce
@@ -111,8 +112,9 @@ version **vérifiée** (page officielle), jamais inventée.
 
 ## 7. Organisation des sessions proposée
 
-- **Session de développement** (modèle rapide) : prend un ticket à la fois, suit ce document et les règles, appelle
-  l'outil **advisor** (modèle plus fort) avant toute décision importante et avant de déclarer une tâche finie.
+- **Session de développement** (modèle rapide) : prend un ticket à la fois, suit ce document et les règles. Elle n'a
+  **pas** l'outil advisor (constaté le 28/11) : les décisions importantes et la relecture passent par une session du
+  modèle le plus fort.
 - **Avis d'architecture et relecture** (modèle le plus fort) : décisions de #151, relecture des PR avant que le
   propriétaire dise « merge ».
 - Une seule session écrit sur une branche donnée à la fois.
