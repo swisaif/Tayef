@@ -134,7 +134,8 @@ class BrowseViewModelTest {
 
     /**
      * Le ViewModel calcule ses groupes hors du thread principal : on attend la fin du chargement avant de lire son état
-     * (sinon course entre le test et le calcul, cause des échecs intermittents de ces tests).
+     * (sinon course entre le test et le calcul). Le délai ne sert qu'à échouer : il n'a jamais besoin d'être allongé
+     * (ticket #149 : un dépassement venait d'un chargement jamais terminé, pas d'une lenteur).
      */
     private suspend fun BrowseViewModel.loaded(waitMs: Long = 10_000): BrowseViewModel = apply {
         try {
