@@ -40,6 +40,16 @@ class XtreamApi(private val client: OkHttpClient, private val json: Json) {
         vararg params: Pair<String, String>,
     ): JsonElement = request(creds, action, params) { body -> json.parseToJsonElement(body.string()) }
 
+    /** Comme [element], avec la taille de la réponse en octets (test du guide, ticket #88). */
+    suspend fun measuredElement(
+        creds: Credentials,
+        action: String,
+        vararg params: Pair<String, String>,
+    ): Pair<JsonElement, Long> = request(creds, action, params) { body ->
+        val bytes = body.bytes()
+        json.parseToJsonElement(bytes.decodeToString()) to bytes.size.toLong()
+    }
+
     /** Grosses listes : lecture en flux, les éléments mal formés sont ignorés. */
     suspend fun <T : Any> list(
         creds: Credentials,

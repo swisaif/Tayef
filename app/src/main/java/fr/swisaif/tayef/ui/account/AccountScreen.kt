@@ -599,6 +599,12 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
 
                     SettingsPage.SPEED_TEST -> SpeedTestDetail(container.repository::speedTestUrl, container.speedTest, firstDetailFocus)
 
+                    SettingsPage.GUIDE_TEST -> GuideCheckDetail(
+                        run = { onProgress -> container.repository.guideCheck(onProgress = onProgress) },
+                        nowMs = container.clock::nowMs,
+                        firstFocus = firstDetailFocus,
+                    )
+
                     SettingsPage.HOME -> HomeScreenDetail(homeScreen, onPublish = vm::publishHomeScreen, firstFocus = firstDetailFocus)
 
                     // Place occupée et vidage du cache d'images (ticket #61).
@@ -766,6 +772,7 @@ private enum class SettingsPage(val title: Int) {
     HOME(R.string.settings_home_screen),
     SYNC_DIAGNOSTIC(R.string.settings_section_sync_diagnostic),
     SPEED_TEST(R.string.settings_section_speed_test),
+    GUIDE_TEST(R.string.settings_section_guide_test),
     STORAGE(R.string.settings_section_storage),
     DATA(R.string.settings_section_data),
 }

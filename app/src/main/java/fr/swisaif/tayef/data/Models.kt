@@ -1,6 +1,7 @@
 package fr.swisaif.tayef.data
 
 import fr.swisaif.tayef.domain.catalog.ArchiveProgramme
+import fr.swisaif.tayef.domain.catalog.GuideReport
 import fr.swisaif.tayef.domain.progress.ProgressTarget
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -259,6 +260,9 @@ data class ReplaySource(val streamId: String, val programme: ArchiveProgramme) {
     /** Durée du programme selon le guide du serveur. */
     val lengthMs: Long get() = (programme.endMs - programme.startMs).coerceAtLeast(0)
 }
+
+/** Résultat du test du guide (ticket #88) : chaînes du Direct, celles qui donnent un identifiant de guide, échantillon mesuré. */
+data class GuideCheck(val channels: Int, val withGuideId: Int, val report: GuideReport)
 
 /** File de lecture partagée entre l'écran appelant et le lecteur (zapping, épisode suivant). */
 class PlaybackQueue {
