@@ -4,9 +4,16 @@ import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import fr.swisaif.tayef.domain.catalog.CatchUp
 import io.ktor.client.request.get
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.server.request.receive
+import io.ktor.server.response.respond
 import io.ktor.server.routing.get
+import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import org.junit.Assert.assertEquals
@@ -66,6 +73,28 @@ class ServerTest {
         }
         assertTrue("erreur journalisée : $logs", logs.any { it.contains("Erreur interne (IllegalStateException) sur /boom") })
         assertTrue("identifiant dans le journal : $logs", logs.none { it.contains(secret) })
+    }
+
+    @Test
+    fun `a malformed request gets 400, not an internal error`() {
+        val (_, dataSource) = TestDatabase.fresh()
+        testApplication {
+            application {
+                tayefModule(dataSource)
+                routing { post("/echo") { call.respond(call.receive<Health>()) } }
+            }
+            val malformed = client.post("/echo") {
+                contentType(ContentType.Application.Json)
+                setBody("""{"status": "ok", "database": """)
+            }
+            assertEquals(HttpStatusCode.BadRequest, malformed.status)
+            assertEquals("""{"error":"bad_request"}""", malformed.bodyAsText())
+            val wellFormed = client.post("/echo") {
+                contentType(ContentType.Application.Json)
+                setBody("""{"status":"ok","database":"ok"}""")
+            }
+            assertEquals(HttpStatusCode.OK, wellFormed.status)
+        }
     }
 
     @Test

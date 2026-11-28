@@ -7,6 +7,10 @@ import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.install
 import io.ktor.server.application.log
+import io.ktor.server.plugins.BadRequestException
+import io.ktor.server.plugins.NotFoundException
+import io.ktor.server.plugins.PayloadTooLargeException
+import io.ktor.server.plugins.UnsupportedMediaTypeException
 import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.defaultheaders.DefaultHeaders
@@ -50,6 +54,13 @@ fun Application.tayefModule(dataSource: DataSource) {
         format { call -> requestLogLine(call) }
     }
     install(StatusPages) {
+        // Erreurs de la requête elle-même (corps mal formé, type non accepté, trop gros) : code précis, sans détail.
+        exception<BadRequestException> { call, _ -> call.respond(HttpStatusCode.BadRequest, ErrorBody("bad_request")) }
+        exception<NotFoundException> { call, _ -> call.respond(HttpStatusCode.NotFound, ErrorBody("not_found")) }
+        exception<UnsupportedMediaTypeException> { call, _ ->
+            call.respond(HttpStatusCode.UnsupportedMediaType, ErrorBody("unsupported_media_type"))
+        }
+        exception<PayloadTooLargeException> { call, _ -> call.respond(HttpStatusCode.PayloadTooLarge, ErrorBody("payload_too_large")) }
         exception<Throwable> { call, cause ->
             call.application.log.error("Erreur interne (${cause::class.java.simpleName}) sur ${call.request.path()}")
             call.respond(HttpStatusCode.InternalServerError, ErrorBody("internal"))

@@ -12,6 +12,8 @@ applyTo: "server/**"
 - **Secrets** : configuration par variables d'environnement seulement (`ServerConfig`) ; aucun secret dans le dépôt, les
   tests (fixtures `example.invalid`, `fixture_user`, `fixture_password_not_real`), les réponses ou le journal.
   `DatabaseConfig` ne s'affiche jamais en clair.
+- **Jamais de secret ni de jeton dans le chemin d'une route** (le journal garde le chemin ; les adresses Xtream mettent
+  justement l'utilisateur et le mot de passe dans le chemin) : un secret passe dans un en-tête, un cookie ou le corps.
 - **Journal** : méthode, chemin **sans paramètres** et code (`requestLogLine`) ; jamais une adresse Xtream ni le message
   d'une exception réseau ou base (ils peuvent contenir des identifiants) : seulement le type d'erreur et le chemin.
 - **Réponses** : erreurs génériques (`ErrorBody`) ; jamais d'identifiant ni d'adresse Xtream envoyés au navigateur.
