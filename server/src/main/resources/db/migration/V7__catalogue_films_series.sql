@@ -1,4 +1,5 @@
 -- Ticket #165 : copie du catalogue des Films et des Séries, et épisodes à la demande. Migration figée une fois fusionnée.
+-- Numéro V7 : V5 (appareils, #171) et V6 (reprise et favoris, #170) sont pris par des PR ouvertes ; ordre de fusion conseillé V5, V6, V7.
 -- Mêmes principes que V4 : rangé par source_id, supprimé avec l'abonnement (ON DELETE CASCADE). Champ absent de la source =
 -- NULL (jamais une valeur par défaut inventée : note, date d'ajout, année…). Aucune adresse n'est servie au navigateur d'ici.
 ALTER TABLE catalog_state
