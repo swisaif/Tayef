@@ -51,7 +51,9 @@ tickets peut avoir changé : le vérifier avec `gh` avant d'agir.
 | #148 | #87 (reste ouvert) | Programme revu : barre du programme, ±10 s / +30 s, reprise | **Essai sur la box** (photo « Infos du flux » pendant un programme revu) |
 | #150 | #88 (reste ouvert) | Réglages → « Test du guide » | **Photo du test sur la box** ; la grille #88 se décide sur ces chiffres |
 | #153 | #152 | Module `shared` | **Essai de la version release sur la box** |
-| #156 | #155 | Squelette du serveur (compilation séparée) | Aucune fonction utilisateur encore |
+| #156 | #155 | Squelette du serveur (compilation séparée) | — |
+| #158 | #157 | Comptes : demande, validation par l'administrateur (API), Argon2id, sessions, limite d'essais (ADR-151-02) | Pagination (#161) et limite par IP (#162) avant l'ouverture au public |
+| #173 | #160 | Abonnement Xtream chiffré par compte (AES-256-GCM, `TAYEF_CREDENTIALS_KEY`, ADR-151-03) | Vérification chez le fournisseur et SSRF (#163) |
 | #154 | #151 | Ce document | — |
 
 ### Ce que #153 a appris (à garder en tête pour `shared` et le futur serveur)
@@ -96,21 +98,22 @@ tickets peut avoir changé : le vérifier avec `gh` avant d'agir.
 - **En attente du propriétaire** : **nom de domaine** (nécessaire au HTTPS et à Google), choix et livraison du VPS.
   Le propriétaire a demandé de commencer le développement sans attendre le serveur.
 
-## 6. Prochaines étapes, dans l'ordre
+## 6. Prochaines étapes
 
-1. ~~Vérification et fusions de #148, #150, #153, #156~~ : faites le 28/11. Restent les essais du propriétaire sur la box.
-3. Ticket : **règles du projet pour `server/` et `web/`** (fichiers `.github/instructions/server…`, `web…`) et ADR.
-4. Ticket : **étape de mesure** sur le VPS (script lancé par le propriétaire) : le fournisseur IPTV accepte-t-il ce
-   serveur ? le navigateur lit-il, à travers le relais, une chaîne, un film MKV, un épisode, sur PC, Android, iPhone ?
-   le serveur IPTV répond-il en https ? débit depuis l'étranger. Interface web (Compose Multiplatform web ou pages
-   générées par le serveur) à trancher ici.
-5. ~~Serveur : squelette~~ : fait (#155, PR #156). ~~Comptes~~ : faits (#157, PR #158 : demande, validation par
-   l'administrateur par l'API, Argon2id, sessions révocables, limite d'essais ; ADR-151-02). Abonnements Xtream chiffrés : faits (#160, PR #173, ADR-151-03). **Prochaine étape** : protection contre les adresses internes (SSRF), préalable à la synchronisation du catalogue ; ou pages du
-   tableau de bord administrateur. Avant l'ouverture au public :
-   limite par client réel (IP du proxy de confiance) et pagination de la liste des comptes (ADR-151-02).
-6. Serveur : catalogue (synchronisation avec `JsonListReader` et les règles de `shared`), recherche, images réduites, relais.
-7. Web : connexion, Direct / Films / Séries, recherche, lecteur, test de débit, reprise et favoris.
-8. Box : « Compte Tayef » par code, synchronisation de la reprise et des favoris (la box reste autonome sans serveur).
+**La liste à jour est dans le ticket #151, section « Étapes »** (ordre conseillé, dépendances) et dans le tableau de bord
+#16 (lot 7). Tickets du lot 7 : #160 à #184, chacun avec but, fichiers, critères d'acceptation et règles.
+
+- **Serveur** (sans VPS) : #163 abonnement vérifié chez le fournisseur + SSRF + identifiant de source → #170 reprise et
+  favoris, #164 → #165 catalogue, #166 recherche, #168 images, #167 navigation, #169 relais vidéo ; #161 pagination →
+  #162 limite par IP ; #171 connexion de la box par code.
+- **Box** : #172 « Compte Tayef » (après #170 et #171).
+- **Déploiement et mesure** : #174 (Docker Compose, Caddy, sauvegarde) ; #175 étape 1 = script de mesure à lancer **le jour
+  où le VPS arrive** (le fournisseur accepte-t-il l'adresse du VPS ? une réponse « non » change le relais).
+- **Web** : #176 à #181, **après la mesure** (#175) : choix de la technologie (ADR), puis connexion, tableau de bord
+  administrateur, catalogue, lecteur, pages publiques.
+- **En attente du propriétaire** : nom de domaine et VPS ; #182 Google (domaine) ; #183 question sur l'envoi d'e-mails.
+- **Essais sur la box toujours dus** : #87 (photo « Infos du flux » pendant un programme revu), #88 (photo du « Test du
+  guide »), version release après le module `shared`.
 
 Nouvelles bibliothèques (Ktor, pilote PostgreSQL, Argon2…) : toujours dans `gradle/libs.versions.toml`, avec une
 version **vérifiée** (page officielle), jamais inventée.
@@ -123,3 +126,8 @@ version **vérifiée** (page officielle), jamais inventée.
 - **Avis d'architecture et relecture** (modèle le plus fort) : décisions de #151, relecture des PR avant que le
   propriétaire dise « merge ».
 - Une seule session écrit sur une branche donnée à la fois.
+- **Plusieurs agents en parallèle** (sessions Claude, GitHub Copilot) : le propriétaire confie à Copilot les tickets
+  étiquetés `prêt pour Copilot`. Avant de prendre un ticket, vérifier son étiquette `statut : en cours` et les PR
+  ouvertes (`gh api "repos/swisaif/Tayef/pulls?state=open"`), puis le marquer « en cours » **immédiatement**. Deux
+  tickets qui touchent les mêmes fichiers (ex. `AuthRoutes.kt`, une migration) ne se font pas en même temps ; numéro de
+  migration : le prochain libre sur `main` au moment de la PR.
