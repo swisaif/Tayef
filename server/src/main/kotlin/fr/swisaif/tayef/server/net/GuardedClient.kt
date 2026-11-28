@@ -87,6 +87,9 @@ class CancelHandle {
 /** Dépassement de la taille permise du corps (octets lus après décompression) ; interne, jamais montrée. */
 private class TooLargeException : IOException()
 
+/** Erreur du lecteur confié à [GuardedClient.read] (pas du réseau) : elle ressort telle quelle, jamais rendue « injoignable ». */
+private class ConsumerFailure(val original: RuntimeException) : RuntimeException(null, null, false, false)
+
 /** Flux qui refuse de lire plus de [max] octets. */
 private class LimitedInputStream(input: InputStream, private val max: Long) : FilterInputStream(input) {
     private var total = 0L
@@ -204,8 +207,17 @@ class GuardedClient(
                 val body = response.body
                 if (body.contentLength() > maxBytes) return Hop.Done(ReadResult.TooLarge)
                 // Octets lus après décompression : un petit fichier compressé ne peut pas remplir la mémoire.
-                Hop.Done(ReadResult.Done(response.code, consume(response.code, LimitedInputStream(body.byteStream(), maxBytes))))
+                val value = try {
+                    consume(response.code, LimitedInputStream(body.byteStream(), maxBytes))
+                } catch (e: IOException) {
+                    throw e // lecture de la réponse (réseau, JSON coupé, trop gros) : traitée plus bas
+                } catch (e: RuntimeException) {
+                    throw ConsumerFailure(e) // une erreur du lecteur lui-même n'est pas une erreur réseau
+                }
+                Hop.Done(ReadResult.Done(response.code, value))
             }
+        } catch (e: ConsumerFailure) {
+            throw e.original
         } catch (e: TooLargeException) {
             Hop.Done(ReadResult.TooLarge)
         } catch (e: IOException) {

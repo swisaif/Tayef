@@ -237,7 +237,7 @@ class CatalogSync(
             val values = reader.next() ?: break
             val category = CATEGORY_FIELDS.build(values)
             if (category.id.isBlank() || category.id.length > MAX_ID || !seen.add(category.id)) continue
-            out += category.copy(name = category.name.take(MAX_NAME), parentId = category.parentId?.take(MAX_ID))
+            out += category.copy(name = category.name.clean(MAX_NAME), parentId = category.parentId?.clean(MAX_ID))
             if (out.size > MAX_CATEGORIES) break
         }
         return out
@@ -255,17 +255,20 @@ class CatalogSync(
             sink.add(
                 LiveRow(
                     streamId = stream.streamId,
-                    name = stream.name.take(MAX_NAME),
-                    icon = stream.icon?.take(MAX_URL),
-                    categoryId = stream.categoryId?.take(MAX_ID),
-                    num = stream.num?.take(MAX_ID),
+                    name = stream.name.clean(MAX_NAME),
+                    icon = stream.icon?.clean(MAX_URL),
+                    categoryId = stream.categoryId?.clean(MAX_ID),
+                    num = stream.num?.clean(MAX_ID),
                     archiveDays = CatchUp.archiveDays(stream.tvArchive, stream.tvArchiveDuration),
-                    epgChannelId = stream.epgChannelId?.trim()?.takeIf { it.isNotEmpty() }?.take(MAX_ID),
+                    epgChannelId = stream.epgChannelId?.trim()?.takeIf { it.isNotEmpty() }?.clean(MAX_ID),
                 ),
             )
             if (sink.count > maxStreams) return "too_large"
         }
     }
+
+    /** Texte borné, sans le caractère nul que PostgreSQL refuse (une seule chaîne ne doit pas faire échouer toute la copie). */
+    private fun String.clean(max: Int): String = take(max).replace("\u0000", "")
 
     private fun failureOf(status: Int): String = if (status == 401 || status == 403) "invalid_credentials" else "unreachable"
 
