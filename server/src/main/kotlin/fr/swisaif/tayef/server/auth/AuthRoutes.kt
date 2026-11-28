@@ -1,0 +1,164 @@
+package fr.swisaif.tayef.server.auth
+
+import fr.swisaif.tayef.server.ErrorBody
+import io.ktor.http.Cookie
+import io.ktor.http.CookieEncoding
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.request.httpMethod
+import io.ktor.server.request.receive
+import io.ktor.server.response.header
+import io.ktor.server.response.respond
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.delete
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.route
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class AccountRequest(val email: String, val password: String)
+
+@Serializable
+data class AccountView(val id: Long, val email: String, val role: String, val status: String)
+
+@Serializable
+data class AccountRequested(val status: String = "requested")
+
+@Serializable
+data class Revoked(val revoked: Int)
+
+fun Account.view() = AccountView(id, email, role.db, status.db)
+
+/** Nom du cookie de session : le préfixe `__Host-` impose `Secure`, `Path=/` et aucun domaine (navigateurs récents). */
+const val SESSION_COOKIE = "__Host-tayef_session"
+
+/**
+ * Routes des comptes (ticket #157).
+ *
+ * **Requêtes d'un autre site** : toute requête qui modifie quelque chose (`POST`, `PUT`, `PATCH`, `DELETE`) doit venir
+ * de [publicOrigin] (en-tête `Origin`) quand elle porte le cookie de session ; sans cookie (demande de compte, connexion),
+ * une origine présente et différente est refusée aussi. Avec le cookie `SameSite=Strict` et le corps JSON obligatoire.
+ */
+fun Route.authRoutes(auth: AuthService, publicOrigin: String) {
+    route("/api") {
+        post("/accounts") {
+            if (!call.sameOrigin(publicOrigin)) return@post call.forbidden()
+            val body = call.receive<AccountRequest>()
+            when (auth.request(body.email, body.password)) {
+                AuthService.RequestResult.ACCEPTED -> call.respond(HttpStatusCode.Accepted, AccountRequested())
+                AuthService.RequestResult.INVALID -> call.respond(HttpStatusCode.BadRequest, ErrorBody("invalid_account_request"))
+                AuthService.RequestResult.BUSY -> call.busy()
+            }
+        }
+        post("/session") {
+            if (!call.sameOrigin(publicOrigin)) return@post call.forbidden()
+            val body = call.receive<AccountRequest>()
+            when (val result = auth.login(body.email, body.password)) {
+                is LoginResult.Success -> {
+                    call.response.cookies.append(sessionCookie(result.token))
+                    call.respond(HttpStatusCode.OK, result.account.view())
+                }
+                LoginResult.Invalid -> call.respond(HttpStatusCode.Unauthorized, ErrorBody("invalid_credentials"))
+                is LoginResult.NotActive -> call.respond(HttpStatusCode.Forbidden, ErrorBody(result.status.db))
+                is LoginResult.TooManyAttempts -> {
+                    call.response.header(HttpHeaders.RetryAfter, ((result.retryAfterMs + 999) / 1000).toString())
+                    call.respond(HttpStatusCode.TooManyRequests, ErrorBody("too_many_attempts"))
+                }
+                LoginResult.Busy -> call.busy()
+            }
+        }
+        delete("/session") {
+            if (!call.sameOrigin(publicOrigin)) return@delete call.forbidden()
+            auth.logout(call.sessionToken())
+            call.response.cookies.append(sessionCookie("", maxAge = 0))
+            call.respond(HttpStatusCode.NoContent)
+        }
+        get("/me") {
+            val account = auth.current(call.sessionToken()) ?: return@get call.unauthorized()
+            call.respond(account.view())
+        }
+        route("/admin/accounts") {
+            get {
+                call.admin(auth) ?: return@get
+                val status = call.request.queryParameters["status"]?.let { raw ->
+                    AccountStatus.entries.firstOrNull { it.db == raw } ?: return@get call.respond(HttpStatusCode.BadRequest, ErrorBody("invalid_status"))
+                }
+                call.respond(auth.accounts(status).map { it.view() })
+            }
+            post("/{id}/approve") { call.decide(auth, publicOrigin, AccountStatus.ACTIVE) }
+            post("/{id}/refuse") { call.decide(auth, publicOrigin, AccountStatus.REFUSED) }
+            post("/{id}/suspend") { call.decide(auth, publicOrigin, AccountStatus.SUSPENDED) }
+            post("/{id}/sessions/revoke") {
+                if (!call.sameOrigin(publicOrigin)) return@post call.forbidden()
+                call.admin(auth) ?: return@post
+                val id = call.parameters["id"]?.toLongOrNull() ?: return@post call.notFound()
+                val revoked = auth.revokeSessions(id) ?: return@post call.notFound()
+                call.respond(Revoked(revoked))
+            }
+        }
+    }
+}
+
+private suspend fun ApplicationCall.decide(auth: AuthService, publicOrigin: String, status: AccountStatus) {
+    if (!sameOrigin(publicOrigin)) return forbidden()
+    admin(auth) ?: return
+    val id = parameters["id"]?.toLongOrNull() ?: return notFound()
+    when (auth.decide(id, status)) {
+        Decision.DONE -> auth.account(id)?.let { respond(it.view()) } ?: notFound()
+        Decision.NOT_FOUND -> notFound()
+        Decision.LAST_ADMIN -> respond(HttpStatusCode.Conflict, ErrorBody("last_admin"))
+    }
+}
+
+/** Administrateur actif de la session, ou réponse 401 / 403 déjà envoyée et `null`. */
+private suspend fun ApplicationCall.admin(auth: AuthService): Account? {
+    val account = auth.current(sessionToken())
+    when {
+        account == null -> unauthorized()
+        account.role != AccountRole.ADMIN -> forbidden()
+        else -> return account
+    }
+    return null
+}
+
+private fun ApplicationCall.sessionToken(): String? = request.cookies[SESSION_COOKIE, CookieEncoding.RAW]
+
+/**
+ * Vrai si la requête peut modifier quelque chose : origine attendue, ou absente sur une requête sans cookie de session
+ * (client hors navigateur). Les lectures (`GET`) ne sont pas concernées.
+ */
+private fun ApplicationCall.sameOrigin(publicOrigin: String): Boolean {
+    if (request.httpMethod == HttpMethod.Get || request.httpMethod == HttpMethod.Head) return true
+    val origin = request.headers[HttpHeaders.Origin]
+    return when {
+        origin != null -> origin == publicOrigin
+        else -> sessionToken() == null
+    }
+}
+
+private fun sessionCookie(token: String, maxAge: Int = SESSION_MAX_AGE_S) = Cookie(
+    name = SESSION_COOKIE,
+    value = token,
+    encoding = CookieEncoding.RAW,
+    maxAge = maxAge,
+    path = "/",
+    secure = true,
+    httpOnly = true,
+    extensions = mapOf("SameSite" to "Strict"),
+)
+
+private suspend fun ApplicationCall.unauthorized() = respond(HttpStatusCode.Unauthorized, ErrorBody("unauthorized"))
+
+private suspend fun ApplicationCall.forbidden() = respond(HttpStatusCode.Forbidden, ErrorBody("forbidden"))
+
+private suspend fun ApplicationCall.notFound() = respond(HttpStatusCode.NotFound, ErrorBody("not_found"))
+
+private suspend fun ApplicationCall.busy() {
+    response.header(HttpHeaders.RetryAfter, "2")
+    respond(HttpStatusCode.ServiceUnavailable, ErrorBody("busy"))
+}
+
+private const val SESSION_MAX_AGE_S = 30 * 24 * 60 * 60
