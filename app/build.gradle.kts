@@ -151,9 +151,11 @@ composeCompiler {
     stabilityConfigurationFile = layout.projectDirectory.file("compose-stability.conf")
 }
 
-// TEMPORAIRE (#149, diagnostic) : journal du ramasse-miettes de la JVM de test.
+// Ticket #149 : `-PtestCpus=2` simule une machine à 2 processeurs pour les tests (JVM de test seulement). Les tests de
+// ViewModel qui dépendent de l'ordre de plusieurs fils (calcul hors du fil principal) n'échouaient que sur de petites
+// machines : c'est ainsi que la course de `BrowseViewModel.publish` a été reproduite. Absent = comportement habituel.
 tasks.withType<Test>().configureEach {
-    jvmArgs("-Xlog:gc:file=${layout.buildDirectory.get().asFile.absolutePath}/gc-tests.log:uptime,level")
+    (findProperty("testCpus") as String?)?.let { jvmArgs("-XX:ActiveProcessorCount=$it") }
 }
 
 // Ticket #52 : le profil généré (app/src/main/generated/baselineProfiles) est inclus dans les versions release et

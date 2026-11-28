@@ -37,6 +37,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -67,6 +68,10 @@ class BrowseViewModelTest {
     private companion object {
         /** Secondes Unix plausibles : une date d'ajout trop ancienne serait rejetée comme invalide. */
         const val BASE = 1_700_000_000L
+
+        /** Constructions successives du test de course (#149) et attente de chacune. */
+        const val RACE_ROUNDS = 400
+        const val RACE_WAIT_MS = 1_500L
     }
 
     private val viewModels = ViewModelTracker()
@@ -131,16 +136,17 @@ class BrowseViewModelTest {
      * Le ViewModel calcule ses groupes hors du thread principal : on attend la fin du chargement avant de lire son état
      * (sinon course entre le test et le calcul, cause des échecs intermittents de ces tests).
      */
-    private suspend fun BrowseViewModel.loaded(): BrowseViewModel = apply {
+    private suspend fun BrowseViewModel.loaded(waitMs: Long = 10_000): BrowseViewModel = apply {
         try {
-            withTimeout(10_000) { state.first { !it.loading } }
+            withTimeout(waitMs) { state.first { !it.loading } }
         } catch (e: TimeoutCancellationException) {
             TimeoutDiagnostics.report("BrowseViewModelTest.loaded()")
             throw e
         }
     }
 
-    private suspend fun viewModel(
+    /** Construit le ViewModel **sans** attendre son chargement. */
+    private fun newViewModel(
         repository: XtreamRepository,
         family: BrowseFamily,
         type: ContentType,
@@ -161,7 +167,36 @@ class BrowseViewModelTest {
         initialGroupKey = group,
         sourceOrderTypes = sourceOrder,
         saveSourceOrder = { t, enabled -> saved += t to enabled },
-    )).loaded()
+    ))
+
+    private suspend fun viewModel(
+        repository: XtreamRepository,
+        family: BrowseFamily,
+        type: ContentType,
+        group: String? = null,
+        favorites: MutableStateFlow<List<FavoriteItem>> = MutableStateFlow(emptyList()),
+        sync: MutableStateFlow<SyncState> = MutableStateFlow(SyncState()),
+        sourceOrder: MutableStateFlow<Set<ContentType>> = MutableStateFlow(emptySet()),
+        saved: MutableList<Pair<ContentType, Boolean>> = mutableListOf(),
+    ) = newViewModel(repository, family, type, group, favorites, sync, sourceOrder, saved).loaded()
+
+    /**
+     * Ticket #149 : le chargement des groupes finit toujours, même quand sa fin (reprise sur un autre fil que celui du
+     * constructeur, comme avec `UnconfinedTestDispatcher`) croise la fin du constructeur. Beaucoup de constructions
+     * successives, délai court : un chargement resté « en cours » pour toujours est un échec, pas un délai de 10 s.
+     */
+    @Test
+    fun `the first load always ends, whatever the interleaving with the constructor`() = runBlocking<Unit> {
+        val repo = synced()
+        val stuck = mutableListOf<Int>()
+        repeat(RACE_ROUNDS) { round ->
+            val vm = newViewModel(repo, BrowseFamily.MOVIES, ContentType.MOVIE)
+            val ended = withTimeoutOrNull(RACE_WAIT_MS) { vm.state.first { !it.loading } } != null
+            if (!ended) stuck += round
+            if (round % 50 == 49) viewModels.closeAll()
+        }
+        assertEquals("constructions dont le chargement est resté « en cours » : $stuck", emptyList<Int>(), stuck)
+    }
 
     private suspend fun BrowseViewModel.ids() = items.asSnapshot().map { it.id }
 
