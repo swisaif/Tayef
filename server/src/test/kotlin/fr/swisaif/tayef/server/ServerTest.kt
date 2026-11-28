@@ -1,0 +1,113 @@
+package fr.swisaif.tayef.server
+
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
+import fr.swisaif.tayef.domain.catalog.CatchUp
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
+import io.ktor.server.testing.testApplication
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Ticket #155 : squelette du serveur contre une vraie base PostgreSQL ; rien de secret dans les réponses ni le journal. */
+class ServerTest {
+
+    private val secret = "fixture_password_not_real"
+
+    @Test
+    fun `health is ok with the database, and the site is never indexed`() {
+        val (_, dataSource) = TestDatabase.fresh()
+        testApplication {
+            application { tayefModule(dataSource) }
+            val response = client.get("/api/health")
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("""{"status":"ok","database":"ok"}""", response.bodyAsText())
+            assertEquals("noindex, nofollow", response.headers["X-Robots-Tag"])
+            assertEquals("nosniff", response.headers["X-Content-Type-Options"])
+            assertEquals("DENY", response.headers["X-Frame-Options"])
+            assertEquals("no-referrer", response.headers["Referrer-Policy"])
+
+            val robots = client.get("/robots.txt")
+            assertEquals("User-agent: *\nDisallow: /\n", robots.bodyAsText())
+        }
+    }
+
+    @Test
+    fun `health says the database is unavailable, without detail`() {
+        val (name, _) = TestDatabase.fresh()
+        val closed = HikariDataSource(HikariConfig().apply { jdbcUrl = TestDatabase.config(name).url; username = "postgres" }).also { it.close() }
+        testApplication {
+            application { tayefModule(closed) }
+            val response = client.get("/api/health")
+            assertEquals(HttpStatusCode.ServiceUnavailable, response.status)
+            assertEquals("""{"status":"degraded","database":"unavailable"}""", response.bodyAsText())
+        }
+    }
+
+    @Test
+    fun `an error answers briefly and neither the answer nor the log repeat its message`() {
+        val (_, dataSource) = TestDatabase.fresh()
+        val logs = captureLogs {
+            testApplication {
+                application {
+                    tayefModule(dataSource)
+                    routing { get("/boom") { throw IllegalStateException("http://example.invalid/fixture_user/$secret/42.ts") } }
+                }
+                val response = client.get("/boom")
+                assertEquals(HttpStatusCode.InternalServerError, response.status)
+                assertEquals("""{"error":"internal"}""", response.bodyAsText())
+            }
+        }
+        assertTrue("erreur journalisée : $logs", logs.any { it.contains("Erreur interne (IllegalStateException) sur /boom") })
+        assertTrue("identifiant dans le journal : $logs", logs.none { it.contains(secret) })
+    }
+
+    @Test
+    fun `the request log keeps the path, never the query string`() {
+        val (_, dataSource) = TestDatabase.fresh()
+        val logs = captureLogs {
+            testApplication {
+                application { tayefModule(dataSource) }
+                client.get("/api/health?username=fixture_user&password=$secret")
+            }
+        }
+        assertTrue("ligne de requête : $logs", logs.any { it.contains("GET /api/health -> 200") })
+        assertTrue("paramètres dans le journal : $logs", logs.none { it.contains(secret) || it.contains("fixture_user") })
+    }
+
+    @Test
+    fun `opening the database applies the migrations and gives a working pool`() {
+        val (name, _) = TestDatabase.fresh()
+        Database.open(TestDatabase.config(name), maxConnections = 2).use { pool ->
+            pool.connection.use { assertTrue(it.isValid(2)) }
+            assertEquals("aucune migration en attente au second passage", 0, Database.migrate(pool))
+        }
+    }
+
+    @Test
+    fun `configuration comes from the environment, with safe defaults, and is never printed`() {
+        val env = mapOf("TAYEF_DB_URL" to "jdbc:postgresql://example.invalid/tayef", "TAYEF_DB_USER" to "fixture_user", "TAYEF_DB_PASSWORD" to secret)
+        val config = ServerConfig.fromEnvironment(env)
+        assertEquals("127.0.0.1", config.host)
+        assertEquals(8080, config.port)
+        assertEquals(secret, config.database.password)
+        assertFalse(config.toString().contains(secret) || config.toString().contains("fixture_user") || config.toString().contains("example.invalid"))
+
+        assertEquals(9000, ServerConfig.fromEnvironment(env + ("TAYEF_PORT" to "9000") + ("TAYEF_HOST" to "0.0.0.0")).port)
+        val missing = assertThrows(IllegalStateException::class.java) { ServerConfig.fromEnvironment(env - "TAYEF_DB_PASSWORD") }
+        assertEquals("Variable d'environnement manquante : TAYEF_DB_PASSWORD", missing.message)
+        assertThrows(IllegalStateException::class.java) { ServerConfig.fromEnvironment(env + ("TAYEF_PORT" to "99999")) }
+    }
+
+    @Test
+    fun `the shared rules of the box run on the server`() {
+        assertEquals(7, CatchUp.archiveDays("1", "7"))
+        assertEquals(null, CatchUp.archiveDays("0", "7"))
+    }
+}

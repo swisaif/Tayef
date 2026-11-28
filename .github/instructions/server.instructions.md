@@ -1,0 +1,26 @@
+---
+applyTo: "server/**"
+---
+# Serveur de Tayef web (Ktor, PostgreSQL)
+
+- **Compilation séparée** de la box (#155, ADR-151-01) : `bash ./gradlew -p server test` depuis la racine. Kotlin et Ktor
+  du serveur dans `server/gradle/libs.versions.toml` (Kotlin = celui avec lequel Ktor est construit), jamais dans le
+  catalogue de la box. Toute version est vérifiée sur Maven Central avant d'être écrite ; bibliothèques au plus Java 17
+  (classes de niveau 61), `-Xjdk-release=17`.
+- `shared` est compilé deux fois : par la box (Kotlin 2.0.21) et par le serveur (sorties dans `server/build/shared`). Son
+  code doit compiler avec les deux : aucune fonction du langage plus récente que Kotlin 2.0.
+- **Secrets** : configuration par variables d'environnement seulement (`ServerConfig`) ; aucun secret dans le dépôt, les
+  tests (fixtures `example.invalid`, `fixture_user`, `fixture_password_not_real`), les réponses ou le journal.
+  `DatabaseConfig` ne s'affiche jamais en clair.
+- **Journal** : méthode, chemin **sans paramètres** et code (`requestLogLine`) ; jamais une adresse Xtream ni le message
+  d'une exception réseau ou base (ils peuvent contenir des identifiants) : seulement le type d'erreur et le chemin.
+- **Réponses** : erreurs génériques (`ErrorBody`) ; jamais d'identifiant ni d'adresse Xtream envoyés au navigateur.
+  En-têtes : `X-Robots-Tag: noindex`, `nosniff`, `DENY`, `no-referrer` ; `robots.txt` interdit tout.
+- **Base** : seulement par `Database` (pool) ; requêtes paramétrées (`PreparedStatement`), jamais de texte saisi collé
+  dans le SQL. Migrations Flyway numérotées dans `src/main/resources/db/migration`, jamais modifiées une fois fusionnées,
+  livrées avec le code et les tests qui utilisent leurs tables.
+- **Sessions** : côté serveur, jeton opaque en cookie protégé et révocable en base ; ne pas utiliser les cookies de
+  session chiffrés de Ktor (faille de falsification connue dans les versions anciennes).
+- **Tests** : contre une vraie base PostgreSQL (`TestDatabase`, démarrée par les tests, sans Docker) ; jamais de
+  simulation du SQL ; si la base ne démarre pas, les tests échouent. Une règle de sécurité (journal, réponses) a son test,
+  prouvé en introduisant volontairement la fuite.
