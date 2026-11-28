@@ -18,6 +18,9 @@ kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
         freeCompilerArgs.addAll(
+            // Fonctions du JDK 17 seulement, quel que soit le JDK qui lance Gradle (21 ici, 17 sur le poste Windows) : un
+            // JDK plus récent pourrait sinon lier un appel à une fonction absente de la box (ex. List.removeFirst, JDK 21).
+            "-Xjdk-release=17",
             "-opt-in=kotlinx.serialization.ExperimentalSerializationApi",
             "-opt-in=kotlinx.coroutines.FlowPreview",
             "-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi",

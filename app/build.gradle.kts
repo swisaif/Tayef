@@ -146,6 +146,11 @@ dependencies {
     debugImplementation(libs.compose.ui.test.manifest)
 }
 
+// Ticket #152 : stabilité, pour Compose, des classes du module shared (compilées hors de app) : voir compose-stability.conf.
+composeCompiler {
+    stabilityConfigurationFile = layout.projectDirectory.file("compose-stability.conf")
+}
+
 // Ticket #52 : le profil généré (app/src/main/generated/baselineProfiles) est inclus dans les versions release et
 // optimized. Génération : voir docs/BASELINE_PROFILE.md (émulateur Android TV 13+ ; la box sous Android 9 non rootée ne
 // peut pas générer, mais profite du profil et sert aux mesures).

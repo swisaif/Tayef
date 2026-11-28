@@ -4,7 +4,7 @@ Registre des décisions techniques prises pour la phase 13 (D13 à D19). Source 
 
 ## ADR-13-01 — Où vit la logique de la phase 13
 
-- **Décision** : tout ce qui est règle (seuils, durées, états, classement, politiques) est du Kotlin **pur** sous `app/src/main/java/fr/swisaif/tayef/domain/…`, sans type Android (hors constantes Media3 de `PlayerErrorClassifier`), donc testable en JVM avec une horloge injectable (`domain/Clock.kt`). Les écrans Compose et les `ViewModel` ne font que brancher ces règles.
+- **Décision** : tout ce qui est règle (seuils, durées, états, classement, politiques) est du Kotlin **pur** sous `shared/src/main/kotlin/fr/swisaif/tayef/domain/…` (dans `app` jusqu'au ticket #152, mêmes paquets), sans type Android (hors constantes Media3 de `PlayerErrorClassifier`), donc testable en JVM avec une horloge injectable (`domain/Clock.kt`). Les écrans Compose et les `ViewModel` ne font que brancher ces règles.
 - **Pourquoi** : le maître exige des tests d'horloge (1 h 59 min 59 s / 2 h 00 min 00 s, 400 ms, 60 s, 5 s) impossibles à écrire proprement avec `System.currentTimeMillis()` dispersé dans l'UI.
 - **Conséquence** : package `domain/` ajouté à l'arborescence documentée (`progress`, `player`, `session`, `catalog`, `refresh`). Le package racine est `fr.swisaif.tayef` (renommé depuis `com.iptvplayer.tv` : `namespace`, `applicationId`, dossiers sources, imports et tests ; l'ancienne application `com.iptvplayer.tv` reste installée à part sur l'appareil et doit être désinstallée).
 
