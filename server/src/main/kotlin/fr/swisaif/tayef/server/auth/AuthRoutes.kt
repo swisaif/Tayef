@@ -24,6 +24,10 @@ data class AccountRequest(val email: String, val password: String)
 @Serializable
 data class AccountView(val id: Long, val email: String, val role: String, val status: String)
 
+/** Une page de la liste des comptes : [next] = `after` de la page suivante, `null` sur la dernière (ticket #161). */
+@Serializable
+data class AccountPageView(val items: List<AccountView>, val next: Long?)
+
 @Serializable
 data class AccountRequested(val status: String = "requested")
 
@@ -84,10 +88,19 @@ fun Route.authRoutes(auth: AuthService, publicOrigin: String) {
         route("/admin/accounts") {
             get {
                 call.admin(auth) ?: return@get
-                val status = call.request.queryParameters["status"]?.let { raw ->
-                    AccountStatus.entries.firstOrNull { it.db == raw } ?: return@get call.respond(HttpStatusCode.BadRequest, ErrorBody("invalid_status"))
+                // Paramètre illisible : 400 sans jamais renvoyer ni journaliser la valeur reçue (ticket #161).
+                val query = call.request.queryParameters
+                val status = query["status"]?.let { raw ->
+                    AccountStatus.entries.firstOrNull { it.db == raw } ?: return@get call.badRequest("invalid_status")
                 }
-                call.respond(auth.accounts(status).map { it.view() })
+                val limit = query["limit"]?.let { raw ->
+                    raw.toIntOrNull()?.takeIf { it in 1..MAX_PAGE_SIZE } ?: return@get call.badRequest("invalid_limit")
+                } ?: DEFAULT_PAGE_SIZE
+                val after = query["after"]?.let { raw ->
+                    raw.toLongOrNull()?.takeIf { it >= 0 } ?: return@get call.badRequest("invalid_after")
+                } ?: 0L
+                val page = auth.accounts(status, after, limit)
+                call.respond(AccountPageView(page.items.map { it.view() }, page.next))
             }
             post("/{id}/approve") { call.decide(auth, publicOrigin, AccountStatus.ACTIVE) }
             post("/{id}/refuse") { call.decide(auth, publicOrigin, AccountStatus.REFUSED) }
@@ -156,6 +169,9 @@ internal suspend fun ApplicationCall.unauthorized() = respond(HttpStatusCode.Una
 internal suspend fun ApplicationCall.forbidden() = respond(HttpStatusCode.Forbidden, ErrorBody("forbidden"))
 
 private suspend fun ApplicationCall.notFound() = respond(HttpStatusCode.NotFound, ErrorBody("not_found"))
+
+/** 400 avec un code fixe : jamais la valeur reçue. */
+private suspend fun ApplicationCall.badRequest(code: String) = respond(HttpStatusCode.BadRequest, ErrorBody(code))
 
 private suspend fun ApplicationCall.busy() {
     response.header(HttpHeaders.RetryAfter, "2")

@@ -93,7 +93,8 @@ class AuthService(
         token?.takeIf { it.length in 1..MAX_TOKEN_LENGTH }?.let { withContext(io) { store.revokeSession(fingerprint(it), clock.nowMs()) } }
     }
 
-    suspend fun accounts(status: AccountStatus?): List<Account> = withContext(io) { store.list(status) }
+    suspend fun accounts(status: AccountStatus?, after: Long = 0, limit: Int = DEFAULT_PAGE_SIZE): AccountPage =
+        withContext(io) { store.list(status, after, limit) }
 
     suspend fun account(id: Long): Account? = withContext(io) { store.byId(id) }
 

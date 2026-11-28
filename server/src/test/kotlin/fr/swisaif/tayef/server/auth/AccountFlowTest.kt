@@ -97,7 +97,7 @@ class AccountFlowTest {
         assertEquals(HttpStatusCode.OK, list.status)
         assertTrue(list.bodyAsText(), list.bodyAsText().contains("\"email\":\"Ami@Example.invalid\""))
         assertFalse("jamais d'empreinte de mot de passe", list.bodyAsText().contains("argon2"))
-        val id = server.auth.accounts(AccountStatus.PENDING).single().id
+        val id = server.auth.accounts(AccountStatus.PENDING).items.single().id
 
         val approved = client.json("/api/admin/accounts/$id/approve", "{}", cookie = admin)
         assertEquals(HttpStatusCode.OK, approved.status)
@@ -126,7 +126,7 @@ class AccountFlowTest {
         val again = client.json("/api/accounts", """{"email":"AMI@example.invalid","password":"another_fixture_password"}""")
         assertEquals(first.status, again.status)
         assertEquals(first.bodyAsText(), again.bodyAsText())
-        assertEquals("une seule demande, mot de passe inchangé", 1, server.auth.accounts(null).size)
+        assertEquals("une seule demande, mot de passe inchangé", 1, server.auth.accounts(null).items.size)
 
         val before = server.verifications()
         val unknown = client.login("inconnu@example.invalid", password)
@@ -141,7 +141,7 @@ class AccountFlowTest {
     fun `a suspended account loses its live session at once, and the last admin stays`() = flow { server ->
         val admin = adminToken(server)
         client.json("/api/accounts", """{"email":"ami@example.invalid","password":"$password"}""")
-        val id = server.auth.accounts(AccountStatus.PENDING).single().id
+        val id = server.auth.accounts(AccountStatus.PENDING).items.single().id
         client.json("/api/admin/accounts/$id/approve", "{}", cookie = admin)
         val token = client.login("ami@example.invalid", password).sessionToken()
         assertEquals(HttpStatusCode.OK, client.me(token).status)
@@ -156,7 +156,7 @@ class AccountFlowTest {
         server.dataSource.connection.use { it.createStatement().execute("UPDATE account SET status = 'suspended' WHERE id = $id") }
         assertEquals("statut vérifié à chaque requête", HttpStatusCode.Unauthorized, client.me(second).status)
 
-        val adminId = server.auth.accounts(null).single { it.role == AccountRole.ADMIN }.id
+        val adminId = server.auth.accounts(null).items.single { it.role == AccountRole.ADMIN }.id
         val last = client.json("/api/admin/accounts/$adminId/suspend", "{}", cookie = admin)
         assertEquals(HttpStatusCode.Conflict, last.status)
         assertEquals("""{"error":"last_admin"}""", last.bodyAsText())
@@ -167,7 +167,7 @@ class AccountFlowTest {
     fun `admin routes - anonymous 401, user 403, admin 200`() = flow { server ->
         val admin = adminToken(server)
         client.json("/api/accounts", """{"email":"ami@example.invalid","password":"$password"}""")
-        val id = server.auth.accounts(AccountStatus.PENDING).single().id
+        val id = server.auth.accounts(AccountStatus.PENDING).items.single().id
         client.json("/api/admin/accounts/$id/approve", "{}", cookie = admin)
         val user = client.login("ami@example.invalid", password).sessionToken()
 
@@ -190,7 +190,7 @@ class AccountFlowTest {
     fun `a request from another site is refused`() = flow { server ->
         val admin = adminToken(server)
         client.json("/api/accounts", """{"email":"ami@example.invalid","password":"$password"}""")
-        val id = server.auth.accounts(AccountStatus.PENDING).single().id
+        val id = server.auth.accounts(AccountStatus.PENDING).items.single().id
 
         val forged = client.json("/api/admin/accounts/$id/approve", "{}", cookie = admin, from = "https://evil.example.invalid")
         assertEquals(HttpStatusCode.Forbidden, forged.status)
@@ -206,7 +206,7 @@ class AccountFlowTest {
     fun `too many attempts block the address before any hashing, then it opens again`() = flow { server ->
         val admin = adminToken(server)
         client.json("/api/accounts", """{"email":"ami@example.invalid","password":"$password"}""")
-        client.json("/api/admin/accounts/${server.auth.accounts(AccountStatus.PENDING).single().id}/approve", "{}", cookie = admin)
+        client.json("/api/admin/accounts/${server.auth.accounts(AccountStatus.PENDING).items.single().id}/approve", "{}", cookie = admin)
 
         repeat(5) { assertEquals(HttpStatusCode.Unauthorized, client.login("ami@example.invalid", "wrong_fixture_password").status) }
         val before = server.verifications()
@@ -242,7 +242,7 @@ class AccountFlowTest {
             flow { server ->
                 val admin = adminToken(server)
                 bodies += client.json("/api/accounts", """{"email":"ami@example.invalid","password":"$password"}""").bodyAsText()
-                val id = server.auth.accounts(AccountStatus.PENDING).single().id
+                val id = server.auth.accounts(AccountStatus.PENDING).items.single().id
                 bodies += client.json("/api/admin/accounts/$id/approve", "{}", cookie = admin).bodyAsText()
                 val login = client.login("ami@example.invalid", password)
                 bodies += login.bodyAsText()

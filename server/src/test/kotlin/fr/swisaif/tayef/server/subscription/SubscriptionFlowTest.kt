@@ -85,7 +85,7 @@ class SubscriptionFlowTest {
     /** Compte actif (validé) et son jeton de session. */
     private fun activeAccount(server: Server, email: String): Pair<Long, String> = runBlocking {
         server.auth.request(email, password)
-        val id = server.auth.accounts(AccountStatus.PENDING).single { it.email == email }.id
+        val id = server.auth.accounts(AccountStatus.PENDING).items.single { it.email == email }.id
         server.auth.decide(id, AccountStatus.ACTIVE)
         id to (server.auth.login(email, password) as LoginResult.Success).token
     }
