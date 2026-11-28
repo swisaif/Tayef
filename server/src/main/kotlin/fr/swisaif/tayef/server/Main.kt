@@ -5,6 +5,8 @@ import fr.swisaif.tayef.server.auth.AccountStore
 import fr.swisaif.tayef.server.auth.AuthService
 import fr.swisaif.tayef.server.auth.LoginThrottle
 import fr.swisaif.tayef.server.auth.PasswordHasher
+import fr.swisaif.tayef.server.catalog.CatalogStore
+import fr.swisaif.tayef.server.catalog.CatalogSync
 import fr.swisaif.tayef.server.net.GuardedClient
 import fr.swisaif.tayef.server.subscription.CredentialCipher
 import fr.swisaif.tayef.server.subscription.SubscriptionService
@@ -44,9 +46,19 @@ fun main(args: Array<String>) {
     }
 
     val subscriptions = SubscriptionService(SubscriptionStore(dataSource), CredentialCipher(config.credentialKey), XtreamClient(GuardedClient()), clock)
-    Runtime.getRuntime().addShutdownHook(Thread { dataSource.close() })
+    // Catalogue du Direct (#164) : même client gardé que la vérification, mais ses propres limites (réponses de plusieurs Mio).
+    val catalog = CatalogSync(
+        source = subscriptions::source,
+        store = CatalogStore(dataSource),
+        http = GuardedClient(readTimeoutMs = 30_000, callTimeoutMs = 300_000, maxConcurrent = 2),
+        clock = clock,
+        refreshMs = config.catalogRefreshHours * 60L * 60 * 1000,
+    )
+    subscriptions.attach(catalog)
+    catalog.startScheduler()
+    Runtime.getRuntime().addShutdownHook(Thread { catalog.close(); dataSource.close() })
     embeddedServer(Netty, host = config.host, port = config.port) {
-        tayefModule(dataSource, auth, config.publicOrigin, subscriptions)
+        tayefModule(dataSource, auth, config.publicOrigin, subscriptions, catalog)
     }.start(wait = true)
 }
 

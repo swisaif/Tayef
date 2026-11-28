@@ -188,6 +188,41 @@ class GuardedClientTest {
     }
 
     @Test
+    fun `a streamed read hands the body over as it comes, within the limit, and names itself`() {
+        var agent: String? = null
+        fake.handler = { agent = request.headers[HttpHeaders.UserAgent]; respondText("a".repeat(10_000)) }
+        val ok = local().read(url(), 64 * 1024) { status, input -> status to input.readBytes().size }
+        assertEquals(200 to 10_000, (ok as ReadResult.Done).status to ok.value.second)
+        assertEquals("Tayef/1.0 (Linux; Web)", agent)
+        assertSame(ReadResult.TooLarge, local().read(url(), 1_000) { _, input -> input.readBytes().size })
+        // Une erreur de lecture (JSON coupé…) n'est pas un refus : injoignable ; une erreur du lecteur lui-même ressort telle quelle.
+        assertSame(ReadResult.Unreachable, local().read(url(), 64 * 1024) { _, _ -> throw java.io.IOException("illisible") })
+        val boom = org.junit.Assert.assertThrows(IllegalStateException::class.java) { local().read(url(), 64 * 1024) { _, _ -> throw IllegalStateException("bug") } }
+        assertEquals("bug", boom.message)
+    }
+
+    @Test
+    fun `a read in progress is cut on the network by its handle, a blocked thread would never wake up`() {
+        fake.handler = { respondTextWriter { repeat(600) { write("x"); flush(); delay(50) } } }
+        val handle = CancelHandle()
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            val start = System.nanoTime()
+            val result = pool.submit<ReadResult<Int>> { GuardedClient(TestResolver, allowLoopback = true, callTimeoutMs = 60_000, readTimeoutMs = 60_000).read(url(), 1024 * 1024, handle) { _, input -> input.readBytes().size } }
+            Thread.sleep(500)
+            handle.cancel()
+            assertSame(ReadResult.Unreachable, result.get(10, TimeUnit.SECONDS))
+            assertTrue("coupée tout de suite", System.nanoTime() - start < 5_000_000_000L)
+            // Un handle déjà annulé : rien n'est lu du tout.
+            fake.requests.clear()
+            assertSame(ReadResult.Unreachable, local().read(url(), 1024, handle) { _, input -> input.readBytes().size })
+            assertTrue(fake.requests.isEmpty())
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
     fun `a name that does not resolve is unreachable, not blocked`() {
         assertSame(FetchResult.Unreachable, local().fetch("http://inconnu.example.invalid/x".toHttpUrl(), 1024))
     }

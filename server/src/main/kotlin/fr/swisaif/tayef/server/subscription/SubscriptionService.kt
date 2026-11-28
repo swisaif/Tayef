@@ -56,6 +56,14 @@ class SubscriptionService(
 ) {
     private val recentChecks = HashMap<Long, ArrayDeque<Long>>()
 
+    @Volatile
+    private var listener: SubscriptionChangeListener? = null
+
+    /** Branche la synchronisation du catalogue (#164) ; appelé une fois au démarrage. */
+    fun attach(listener: SubscriptionChangeListener) {
+        this.listener = listener
+    }
+
     /** Vérifie chez le fournisseur, puis enregistre ou remplace. */
     suspend fun save(accountId: Long, serverUrl: String, username: String, password: String): SaveResult {
         val credentials = XtreamCredentials.parse(serverUrl, username, password) ?: return SaveResult.InvalidInput
@@ -68,10 +76,13 @@ class SubscriptionService(
             ProviderCheck.BlockedAddress -> return SaveResult.Rejected(Rejection.BLOCKED_ADDRESS)
             ProviderCheck.Busy -> return SaveResult.Busy
         }
+        // La synchronisation en cours du compte s'arrête d'abord : elle tient des verrous sur la ligne de l'abonnement.
+        listener?.beforeChange(accountId)
         withContext(io) {
             val sourceId = keptSourceId(accountId, credentials) ?: UUID.randomUUID().toString()
             store.put(accountId, cipher.seal(accountId, credentials), sourceId, info, clock.nowMs())
         }
+        listener?.afterSaved(accountId)
         return SaveResult.Saved(state(accountId))
     }
 
@@ -80,7 +91,10 @@ class SubscriptionService(
             ?: SubscriptionState(false)
     }
 
-    suspend fun delete(accountId: Long): Boolean = withContext(io) { store.delete(accountId) }
+    suspend fun delete(accountId: Long): Boolean {
+        listener?.beforeChange(accountId)
+        return withContext(io) { store.delete(accountId) }
+    }
 
     /**
      * Identifiants déchiffrés, **pour le serveur seulement** (synchronisation du catalogue et relais, tickets suivants) :
@@ -89,6 +103,11 @@ class SubscriptionService(
      */
     suspend fun credentials(accountId: Long): XtreamCredentials? = withContext(io) {
         store.get(accountId)?.let { cipher.open(accountId, it.sealed) }
+    }
+
+    /** Identifiants et identifiant de source lus ensemble (une seule ligne) ; `null` sans abonnement. Pour la synchronisation seulement. */
+    suspend fun source(accountId: Long): SubscriptionSource? = withContext(io) {
+        store.get(accountId)?.let { SubscriptionSource(cipher.open(accountId, it.sealed), it.sourceId) }
     }
 
     /** Identifiant de la source du compte (UUID), pour ranger le catalogue, la reprise et les favoris ; `null` sans abonnement. */
