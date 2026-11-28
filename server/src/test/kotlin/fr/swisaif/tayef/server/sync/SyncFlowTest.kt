@@ -1,5 +1,8 @@
 package fr.swisaif.tayef.server.sync
 
+import fr.swisaif.tayef.domain.progress.EpisodeRef
+import fr.swisaif.tayef.domain.progress.ProgressRecord
+import fr.swisaif.tayef.domain.progress.ProgressType
 import fr.swisaif.tayef.server.Database
 import fr.swisaif.tayef.server.TestDatabase
 import fr.swisaif.tayef.server.auth.AccountStatus
@@ -107,7 +110,11 @@ class SyncFlowTest {
         val (_, other) = account(server, "ami@example.invalid")
         assertEquals(HttpStatusCode.Forbidden, client.send("/api/me/progress", other, items(episode(1, 1)), from = "https://autre.example.invalid").status)
         assertEquals(HttpStatusCode.Forbidden, client.send("/api/me/progress", other, items(episode(1, 1)), from = null).status)
+        val favorite = items("""{"type":"MOVIE","id":"9","title":"Film","updatedAt":1}""")
+        assertEquals(HttpStatusCode.Forbidden, client.send("/api/me/favorites", other, favorite, from = "https://autre.example.invalid").status)
+        assertEquals(HttpStatusCode.Forbidden, client.send("/api/me/favorites", other, favorite, from = null).status)
         assertTrue(client.progress(other).items.isEmpty())
+        assertTrue(client.favorites(other).items.isEmpty())
     }
 
     @Test
@@ -127,6 +134,46 @@ class SyncFlowTest {
         assertTrue(after.items.isEmpty())
         assertEquals(page.next, after.next)
         assertEquals(120_000L, client.progress(web).items.single().positionMs)
+    }
+
+    @Test
+    fun `for favorites too, the most recent wins and an older change is ignored`() = flow { server ->
+        val (_, box) = account(server, "ami@example.invalid")
+        val web = secondSession(server, "ami@example.invalid")
+        val t = clock.now - 60_000
+        client.send("/api/me/favorites", box, items("""{"type":"SERIES","id":"77","title":"Série","updatedAt":$t}"""))
+        assertEquals("""{"accepted":1,"ignored":0}""", client.send("/api/me/favorites", web, items("""{"type":"SERIES","id":"77","deleted":true,"updatedAt":${t + 10}}""")).bodyAsText())
+        val page = client.favorites(box)
+        assertTrue(page.items.single().deleted)
+
+        // La box, en retard, renvoie le favori comme s'il existait encore : ignoré, la suppression tient.
+        assertEquals("""{"accepted":0,"ignored":1}""", client.send("/api/me/favorites", box, items("""{"type":"SERIES","id":"77","title":"Série","updatedAt":${t + 5}}""")).bodyAsText())
+        assertTrue(client.favorites(box, page.next).items.isEmpty())
+        assertTrue(client.favorites(web).items.single().deleted)
+    }
+
+    @Test
+    fun `a record encoded by the box serializer is accepted as is, field by field`() = flow { server ->
+        val (_, box) = account(server, "ami@example.invalid")
+        val record = ProgressRecord(
+            sourceId = "uuid-local-de-la-box", type = ProgressType.EPISODE, contentId = "1201", seriesId = "77", season = 2, episode = 5,
+            positionMs = 61_000, durationMs = 2_400_000, completed = true, updatedAt = clock.now - 1_000, title = "Série",
+            image = "https://example.invalid/s.jpg", extension = "mkv", next = EpisodeRef("1202", 2, 6),
+        )
+        // Même encodeur que la box : un champ ajouté dans `shared` sans être pris en compte ici fait échouer cet essai.
+        val boxJson = Json.encodeToString(ProgressRecord.serializer(), record)
+        assertEquals(HttpStatusCode.OK, client.send("/api/me/progress", box, """{"items":[$boxJson]}""").status)
+        val back = client.progress(box).items.single()
+        assertEquals(record.copy(sourceId = "source-ami@example.invalid"), back.toRecord("source-ami@example.invalid"))
+    }
+
+    @Test
+    fun `the same key twice in one send keeps the most recent`() = flow { server ->
+        val (_, box) = account(server, "ami@example.invalid")
+        val t = clock.now - 60_000
+        val sent = client.send("/api/me/progress", box, items(episode(10_000, t + 2), episode(20_000, t + 1), episode(30_000, t + 3)))
+        assertEquals("""{"accepted":2,"ignored":1}""", sent.bodyAsText())
+        assertEquals(30_000L, client.progress(box).items.single().positionMs)
     }
 
     @Test
@@ -212,9 +259,15 @@ class SyncFlowTest {
         val body = client.read("/api/me/progress", box).bodyAsText()
         assertTrue(body, body.contains(""""contentId":"1201""""))
         assertFalse("la source n'est jamais renvoyée : $body", body.contains("sourceId") || body.contains("source-"))
+        val favorite = client.send("/api/me/favorites", box, items("""{"type":"MOVIE","id":"9","title":"Film","updatedAt":1,"sourceId":"une-autre-source"}"""))
+        assertEquals(HttpStatusCode.OK, favorite.status)
+        val favorites = client.read("/api/me/favorites", box).bodyAsText()
+        assertTrue(favorites, favorites.contains(""""id":"9""""))
+        assertFalse(favorites, favorites.contains("sourceId") || favorites.contains("source-"))
 
         sources[id] = "nouvel-abonnement"
         assertTrue(client.progress(box).items.isEmpty())
+        assertTrue(client.favorites(box).items.isEmpty())
     }
 
     @Test
@@ -245,11 +298,17 @@ class SyncFlowTest {
         assertEquals(HttpStatusCode.BadRequest, invalid.status)
         assertEquals("""{"error":"invalid_item"}""", invalid.bodyAsText())
         assertEquals(HttpStatusCode.BadRequest, client.send("/api/me/favorites", box, """{"items":[{"type":"PODCAST","id":"1"}]}""").status)
+        val badFavorite = client.send("/api/me/favorites", box, items("""{"type":"MOVIE","id":"9","title":"Film","updatedAt":1}""", """{"type":"MOVIE","id":"x y","title":"Film","updatedAt":1}"""))
+        assertEquals("""{"error":"invalid_item"}""", badFavorite.bodyAsText())
+        val tooManyFavorites = (0..SyncRules.MAX_ITEMS).map { """{"type":"MOVIE","id":"$it","title":"Film","updatedAt":1}""" }
+        assertEquals("""{"error":"too_many_items"}""", client.send("/api/me/favorites", box, items(*tooManyFavorites.toTypedArray())).bodyAsText())
+        assertEquals("""{"error":"invalid_cursor"}""", client.read("/api/me/favorites?after=-5", box).bodyAsText())
         assertEquals(HttpStatusCode.BadRequest, client.send("/api/me/progress", box, """{"items":[{"type":"MOVIE","contentId":"1","inconnu":1}]}""").status)
         listOf("after=-1", "after=abc", "limit=0", "limit=201").forEach {
             assertEquals(it, """{"error":"invalid_cursor"}""", client.read("/api/me/progress?$it", box).bodyAsText())
         }
         assertTrue(client.progress(box).items.isEmpty())
+        assertTrue(client.favorites(box).items.isEmpty())
     }
 
     @Test

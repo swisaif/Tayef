@@ -62,7 +62,7 @@ fun main(args: Array<String>) {
     val sync = SyncService(subscriptions::sourceId, SyncStore(dataSource), clock)
     Runtime.getRuntime().addShutdownHook(Thread { catalog.close(); dataSource.close() })
     embeddedServer(Netty, host = config.host, port = config.port) {
-        tayefModule(dataSource, auth, config.publicOrigin, subscriptions, catalog, sync)
+        tayefModule(dataSource, auth, config.publicOrigin, subscriptions, catalog, sync = sync)
     }.start(wait = true)
 }
 
