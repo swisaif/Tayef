@@ -63,6 +63,15 @@ class ImageCacheTest {
     }
 
     @Test
+    fun `a cache folder that is not a folder stops the startup, and a good one leaves no probe file behind`() {
+        val file = Files.createTempFile(dir, "pas-un-dossier", ".txt")
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) { ImageCache(file, 10_000, clock) }
+        ImageCache(dir.resolve("neuf"), 10_000, clock)
+        val left = Files.walk(dir).use { s -> s.filter { it.fileName.toString().startsWith("probe-") }.toList() }
+        assertTrue("fichier d'essai oublié : $left", left.isEmpty())
+    }
+
+    @Test
     fun `an entry bigger than the whole cache is not kept, and the size is found again at startup`() {
         val cache = ImageCache(dir, 10_000, clock)
         cache.put(key(1), bytes(50_000))

@@ -1,6 +1,7 @@
 package fr.swisaif.tayef.server.images
 
 import fr.swisaif.tayef.domain.Clock
+import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -25,8 +26,18 @@ class ImageCache(private val dir: Path, private val maxBytes: Long, private val 
     private val lock = Any()
 
     init {
+        // Un chemin qui n'est pas un dossier fait échouer le démarrage ; un dossier non inscriptible (volume monté en root) ne
+        // doit pas passer inaperçu : sinon chaque image est retéléchargée et réduite à chaque page, sans aucun signe.
         Files.createDirectories(dir)
         total.set(files().sumOf { size(it) })
+        if (!writable()) LoggerFactory.getLogger(ImageCache::class.java).warn("Cache des images : dossier non inscriptible, aucune image ne sera gardée")
+    }
+
+    private fun writable(): Boolean = try {
+        Files.deleteIfExists(Files.createTempFile(dir, "probe-", ".part"))
+        true
+    } catch (e: IOException) {
+        false
     }
 
     /** Octets gardés (pour les tests et la surveillance). */
