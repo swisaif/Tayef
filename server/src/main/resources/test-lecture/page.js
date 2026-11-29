@@ -57,7 +57,8 @@
     var id = button.getAttribute('data-id');
     var ext = button.getAttribute('data-ext') || '';
     var useMpegts = kind === 'live' && mode() === 'mpegts';
-    current = { kind: kind, label: kind + ' ' + (ext || '?') + (kind === 'live' ? (useMpegts ? ' (mpegts.js)' : ' (natif)') : ''), done: false, seekStart: 0 };
+    var names = { live: 'Direct', movie: 'film', episode: 'épisode' };
+    current = { kind: kind, label: (names[kind] || kind) + ' ' + (ext || '?') + (kind === 'live' ? (useMpegts ? ' (mpegts.js)' : ' (natif)') : ''), done: false, seekStart: 0 };
     t0 = performance.now();
     journal.textContent = '';
     log('essai : ' + current.label);
