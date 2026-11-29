@@ -239,6 +239,8 @@ class CatalogBrowseTest {
             // Sont bien présents : les mieux notés (films notés) et le rattrapage (chaînes avec archive).
             val movieGroups = Json.parseToJsonElement(client.get(token, "/api/me/browse/movie").bodyAsText()).jsonObject["groups"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content }
             assertTrue(movieGroups.toString(), "movies-top-rated" in movieGroups && "movies-latest" in movieGroups)
+            val liveGroups = Json.parseToJsonElement(client.get(token, "/api/me/browse/live").bodyAsText()).jsonObject["groups"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content }
+            assertTrue("le groupe « Replay » existe (chaînes avec rattrapage) : $liveGroups", fr.swisaif.tayef.domain.catalog.GroupId.LIVE_REPLAY.key in liveGroups)
         }
     }
 
