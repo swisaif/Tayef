@@ -21,6 +21,59 @@
     });
     return;
   }
+  var subscription = document.getElementById('abonnement');
+  if (subscription) {
+    // Abonnement : vérifié chez le fournisseur par le serveur, puis copie du catalogue ; la page se recharge à la fin.
+    var info = document.getElementById('message');
+    subscription.addEventListener('submit', function (event) {
+      event.preventDefault();
+      info.textContent = 'Vérification chez le fournisseur…';
+      fetch('/api/subscription', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          serverUrl: subscription.elements.serverUrl.value,
+          username: subscription.elements.username.value,
+          password: subscription.elements.password.value,
+        }),
+      }).then(function (response) {
+        if (response.ok) { subscription.reset(); waitForCatalog(info); return; }
+        return response.json().then(function (body) {
+          var texts = {
+            invalid_subscription: 'Adresse, utilisateur ou mot de passe illisible.',
+            invalid_credentials: 'Identifiants refusés par le fournisseur.',
+            account_inactive: 'Abonnement inactif chez le fournisseur.',
+            blocked_address: 'Adresse refusée (adresse interne ou privée).',
+            unreachable: 'Fournisseur injoignable depuis le serveur.',
+            too_many_requests: 'Trop d’essais : réessayer dans quelques minutes.',
+            busy: 'Serveur occupé : réessayer.',
+          };
+          info.textContent = texts[body.error] || ('Refusé (' + response.status + ').');
+        });
+      }).catch(function () { info.textContent = 'Serveur injoignable.'; });
+    });
+  }
+
+  function waitForCatalog(target) {
+    target.textContent = 'Abonnement enregistré. Copie du catalogue en cours…';
+    var tries = 0;
+    (function check() {
+      fetch('/api/me/catalog/status').then(function (r) { return r.ok ? r.json() : null; }).then(function (status) {
+        tries++;
+        if (status && status.state === 'ok') { location.reload(); return; }
+        if (status && status.state === 'failed') { target.textContent = 'Copie du catalogue en échec (' + (status.failure || '?') + ').'; return; }
+        if (tries < 200) setTimeout(check, 3000); else target.textContent = 'Copie du catalogue toujours en cours : recharger la page plus tard.';
+      }, function () { setTimeout(check, 3000); });
+    })();
+  }
+
+  var catalogue = document.getElementById('catalogue');
+  if (catalogue) {
+    fetch('/api/me/catalog/status').then(function (r) { return r.ok ? r.json() : null; }).then(function (status) {
+      if (status) catalogue.textContent = 'Catalogue : ' + status.state + (status.lastSyncAt ? ', copié le ' + status.lastSyncAt : '') + (status.failure ? ' (' + status.failure + ')' : '');
+    }, function () { /* rien */ });
+  }
+
   var video = document.getElementById('video');
   var journal = document.getElementById('journal');
   var results = [];
@@ -47,8 +100,38 @@
     add('HLS natif', video.canPlayType('application/vnd.apple.mpegurl'));
     var mse = window.MediaSource || window.ManagedMediaSource;
     add('MediaSource', mse ? (window.MediaSource ? 'MediaSource' : 'ManagedMediaSource') : '');
-    add('mpegts.js', window.mpegts ? (window.mpegts.isSupported() ? 'chargé, utilisable' : 'chargé, non utilisable ici') : 'non chargé');
+    add('mpegts.js', 'chargé à la demande (mode « mpegts.js » du Direct)');
   }
+
+  // mpegts.js depuis jsDelivr, à la demande, avec son empreinte : le navigateur refuse tout autre fichier.
+  var mpegtsState = 'absent';
+  var mpegtsWaiting = [];
+  function withMpegts(done) {
+    if (mpegtsState === 'prêt' || mpegtsState === 'échec') { done(); return; }
+    mpegtsWaiting.push(done);
+    if (mpegtsState === 'chargement') return;
+    mpegtsState = 'chargement';
+    var script = document.createElement('script');
+    script.src = document.body.getAttribute('data-mpegts');
+    script.integrity = document.body.getAttribute('data-mpegts-integrity');
+    script.crossOrigin = 'anonymous';
+    function settle(state, text) {
+      mpegtsState = state;
+      var li = document.createElement('li');
+      li.textContent = 'mpegts.js : ' + text;
+      document.getElementById('capacites').appendChild(li);
+      results.push('capacité mpegts.js : ' + text);
+      mpegtsWaiting.splice(0).forEach(function (f) { f(); });
+    }
+    script.onload = function () {
+      settle('prêt', window.mpegts && window.mpegts.isSupported() ? 'chargé, utilisable' : 'chargé, non utilisable ici');
+    };
+    script.onerror = function () { settle('échec', 'non chargé (jsDelivr injoignable ou fichier refusé)'); };
+    document.head.appendChild(script);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('input[name="mode"]'), function (radio) {
+    radio.addEventListener('change', function () { if (radio.value === 'mpegts' && radio.checked) withMpegts(function () {}); });
+  });
 
   function stop() {
     if (timer) { clearTimeout(timer); timer = null; }
@@ -83,17 +166,23 @@
     log('essai : ' + current.label);
     var url = '/stream/' + kind + '/' + encodeURIComponent(id);
     timer = setTimeout(function () { finish('pas de lecture en 20 s'); }, 20000);
+    function start() {
+      var started = video.play();
+      if (started && started.catch) started.catch(function (e) { log('play() refusé : ' + e.name); });
+    }
     if (useMpegts) {
-      if (!window.mpegts || !window.mpegts.isSupported()) { finish('mpegts.js indisponible'); return; }
-      player = window.mpegts.createPlayer({ type: 'mpegts', isLive: true, url: url }, { enableWorker: false });
-      player.on(window.mpegts.Events.ERROR, function (type, detail) { finish('erreur mpegts.js (' + type + ', ' + detail + ')'); });
-      player.attachMediaElement(video);
-      player.load();
+      withMpegts(function () {
+        if (!window.mpegts || !window.mpegts.isSupported()) { finish('mpegts.js indisponible'); return; }
+        player = window.mpegts.createPlayer({ type: 'mpegts', isLive: true, url: url }, { enableWorker: false });
+        player.on(window.mpegts.Events.ERROR, function (type, detail) { finish('erreur mpegts.js (' + type + ', ' + detail + ')'); });
+        player.attachMediaElement(video);
+        player.load();
+        start();
+      });
     } else {
       video.src = url;
+      start();
     }
-    var started = video.play();
-    if (started && started.catch) started.catch(function (e) { log('play() refusé : ' + e.name); });
   }
 
   video.addEventListener('loadedmetadata', function () {

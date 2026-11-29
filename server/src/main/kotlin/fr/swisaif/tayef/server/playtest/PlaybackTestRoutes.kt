@@ -25,8 +25,8 @@ class PlayTestItem(val kind: String, val id: String, val name: String, val exten
  * copier dans le ticket. Rien n'est enregistré côté serveur.
  *
  * - Films et épisodes : lecteur vidéo du navigateur.
- * - Direct (MPEG-TS) : lecteur du navigateur, ou `mpegts.js` [MPEGTS_VERSION] chargé depuis jsDelivr avec son empreinte
- *   (`integrity`) : le navigateur refuse tout autre fichier.
+ * - Direct (MPEG-TS) : lecteur du navigateur, ou `mpegts.js` [MPEGTS_VERSION] chargé **à la demande** depuis jsDelivr avec
+ *   son empreinte (`integrity`) : le navigateur refuse tout autre fichier, et la page n'attend jamais jsDelivr.
  * - Politique de contenu stricte ([CSP]) : scripts du site et de jsDelivr seulement, aucun script en ligne.
  */
 fun Route.playbackTestRoutes(auth: AuthService, dataSource: DataSource, sourceId: suspend (Long) -> String?) {
@@ -102,24 +102,33 @@ internal fun loginPage(): String = buildString {
 internal fun page(hasSubscription: Boolean, items: List<PlayTestItem>): String = buildString {
     append("<!doctype html>\n<html lang=\"fr\"><head><meta charset=\"utf-8\">")
     append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
-    append("<title>Tayef — test de lecture</title><link rel=\"stylesheet\" href=\"/test/lecture.css\"></head><body>")
+    append("<title>Tayef — test de lecture</title><link rel=\"stylesheet\" href=\"/test/lecture.css\"></head>")
+    // mpegts.js n'est chargé qu'à la demande (mode « mpegts.js » du Direct), avec son empreinte : la page n'attend jamais jsDelivr.
+    append("<body data-mpegts=\"").append(MPEGTS_URL.html()).append("\" data-mpegts-integrity=\"").append(MPEGTS_INTEGRITY.html()).append("\">")
     append("<h1>Test de lecture</h1>")
     append("<p>Page réservée à l'administrateur (ticket #175). Chaque essai lit un contenu de votre catalogue <strong>à travers le relais</strong> du serveur. ")
     append("À la fin, « Copier le résultat » et coller le texte dans le ticket #175 (il ne contient ni adresse ni identifiant).</p>")
     append("<section><h2>Ce navigateur</h2><ul id=\"capacites\"></ul></section>")
     if (!hasSubscription) {
-        append("<p class=\"alerte\">Aucun abonnement Xtream sur ce compte : en enregistrer un d'abord.</p>")
+        append("<section><h2>Abonnement</h2><p class=\"alerte\">Aucun abonnement Xtream sur ce compte : l'enregistrer ici ")
+        append("(il est vérifié chez le fournisseur, puis chiffré ; il n'est plus jamais affiché).</p>")
+        append("<form id=\"abonnement\"><p><label>Adresse du serveur IPTV<br><input name=\"serverUrl\" type=\"url\" autocomplete=\"off\" required></label></p>")
+        append("<p><label>Utilisateur<br><input name=\"username\" autocomplete=\"off\" required></label></p>")
+        append("<p><label>Mot de passe<br><input name=\"password\" type=\"password\" autocomplete=\"off\" required></label></p>")
+        append("<p><button type=\"submit\">Vérifier et enregistrer</button></p></form>")
+        append("<p id=\"message\" role=\"status\"></p></section>")
+    } else {
+        append("<p id=\"catalogue\" role=\"status\"></p>")
     }
     section("Direct", items.filter { it.kind == "live" }, "Aucune chaîne dans le catalogue.") {
         append("<p><label><input type=\"radio\" name=\"mode\" value=\"natif\" checked> lecteur du navigateur</label> ")
         append("<label><input type=\"radio\" name=\"mode\" value=\"mpegts\"> mpegts.js $MPEGTS_VERSION</label></p>")
     }
     section("Films", items.filter { it.kind == "movie" }, "Aucun film dans le catalogue.")
-    section("Épisodes", items.filter { it.kind == "episode" }, "Aucun épisode gardé : ouvrir d'abord une série (ses épisodes sont alors chargés).")
+    section("Épisodes", items.filter { it.kind == "episode" }, "Aucun épisode gardé pour l'instant (les épisodes d'une série se chargent quand elle est ouverte depuis le web, #167). Un film suffit pour la mesure : même transport.")
     append("<section><h2>Lecture</h2><video id=\"video\" controls playsinline muted></video>")
     append("<p><button id=\"avance\" type=\"button\">Avancer au milieu</button> <button id=\"arreter\" type=\"button\">Arrêter</button> ")
     append("<button id=\"copier\" type=\"button\">Copier le résultat</button></p><pre id=\"journal\"></pre></section>")
-    append("<script src=\"$MPEGTS_URL\" integrity=\"$MPEGTS_INTEGRITY\" crossorigin=\"anonymous\"></script>")
     append("<script src=\"/test/lecture.js\"></script></body></html>\n")
 }
 

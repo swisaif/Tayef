@@ -45,6 +45,14 @@ import java.util.concurrent.TimeUnit
  */
 class BrowserPlaybackTest {
 
+    /** Source de l'abonnement du compte, lue en base comme `SubscriptionService.sourceId`. */
+    private fun sourceOf(dataSource: javax.sql.DataSource, accountId: Long): String? = dataSource.connection.use { c ->
+        c.prepareStatement("SELECT source_id FROM xtream_subscription WHERE account_id = ?").use { st ->
+            st.setLong(1, accountId)
+            st.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+        }
+    }
+
     @Test
     fun `a relayed film plays and seeks in Chromium`() {
         assumeTrue("essai navigateur seulement avec TAYEF_BROWSER=1", System.getenv("TAYEF_BROWSER") == "1")
@@ -127,7 +135,7 @@ class BrowserPlaybackTest {
         val port = java.net.ServerSocket(0).use { it.localPort }
         val origin = "http://localhost:$port"
         val server = embeddedServer(Netty, port = port, host = "127.0.0.1") {
-            tayefModule(dataSource, auth, origin, stream = relay, playTestSource = { id -> if (id == adminId) "src-1" else null })
+            tayefModule(dataSource, auth, origin, stream = relay, playTestSource = { id -> sourceOf(dataSource, id) })
         }.start(wait = false)
         try {
             val args = mutableListOf("node", "src/test/browser/playtest.cjs", origin, "admin@example.invalid", "fixture_admin_password_not_real", "21")
@@ -152,6 +160,17 @@ class BrowserPlaybackTest {
                 assertTrue(output, output.contains("mpegts.js : chargé, utilisable"))
                 assertTrue(output, Regex("Direct ts \\(mpegts.js\\) : lit \\(première image en \\d+ ms, 320×240\\)").containsMatchIn(copy))
             }
+            // Sans abonnement : le formulaire, essayé avec des réponses simulées (refus, puis succès et attente du catalogue).
+            dataSource.connection.use { c -> c.createStatement().use { it.executeUpdate("DELETE FROM xtream_subscription") } }
+            val form = ProcessBuilder("node", "src/test/browser/playtest-abonnement.cjs", origin, "admin@example.invalid", "fixture_admin_password_not_real")
+                .redirectErrorStream(true).start()
+            val formOutput = form.inputStream.bufferedReader().readText()
+            assertTrue(form.waitFor(60, TimeUnit.SECONDS))
+            File("build/essai-navigateur-abonnement.txt").writeText(formOutput)
+            assertEquals(formOutput, 0, form.exitValue())
+            assertTrue(formOutput, formOutput.contains("REFUS Identifiants refusés par le fournisseur."))
+            assertTrue(formOutput, Regex("RECHARGE après [2-9] lectures").containsMatchIn(formOutput))
+            assertTrue(formOutput, formOutput.contains("""ENVOI PUT {"serverUrl":"http://example.invalid:8080","username":"fixture_user","password":"fixture_password_not_real"}"""))
             // Aucune violation de la politique de contenu (seul le chargement de mpegts.js depuis jsDelivr peut échouer ici, sans réseau).
             assertFalse(output, output.contains("Content Security Policy"))
             // Le navigateur a bien demandé des plages, relayées jusqu'au faux fournisseur.

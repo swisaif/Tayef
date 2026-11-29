@@ -109,6 +109,7 @@ class PlaybackTestRoutesTest {
         assertEquals(CSP, response.headers["Content-Security-Policy"])
         assertEquals("no-store", response.headers[HttpHeaders.CacheControl])
         val html = response.bodyAsText()
+        assertTrue(html.contains("""<p id="catalogue" role="status"></p>""") && !html.contains("""id="abonnement""""))
         assertTrue(html, html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"))
         assertFalse(html, html.contains("<script>alert(1)"))
         assertTrue(html, html.contains("Film &quot;guillemets&quot; &amp; co"))
@@ -116,7 +117,8 @@ class PlaybackTestRoutesTest {
         // Deux films par extension au plus : les deux premiers mkv et le mp4.
         assertTrue(html.contains("""data-id="21"""") && html.contains("""data-id="22"""") && html.contains("""data-id="24""""))
         assertFalse(html.contains("""data-id="23""""))
-        assertTrue(html, html.contains("""<script src="$MPEGTS_URL" integrity="$MPEGTS_INTEGRITY" crossorigin="anonymous"></script>"""))
+        assertTrue(html, html.contains("""<body data-mpegts="$MPEGTS_URL" data-mpegts-integrity="$MPEGTS_INTEGRITY">"""))
+        assertFalse("la page n'attend jamais jsDelivr", html.contains("<script src=\"https://"))
         assertTrue(MPEGTS_URL.endsWith("mpegts.js@1.8.2/dist/mpegts.js"))
         // Aucun script en ligne : la politique n'autorise que des fichiers.
         assertFalse(html, Regex("<script>").containsMatchIn(html))
@@ -128,6 +130,8 @@ class PlaybackTestRoutesTest {
         val (_, token) = admin(env)
         val html = client.page("/test/lecture", token).bodyAsText()
         assertTrue(html.contains("Aucun abonnement Xtream sur ce compte"))
+        assertTrue(html, html.contains("""<form id="abonnement">""") && html.contains("""name="password" type="password" autocomplete="off""""))
+        assertFalse(html.contains("""id="catalogue""""))
         assertTrue(html.contains("Aucune chaîne dans le catalogue."))
     }
 }
