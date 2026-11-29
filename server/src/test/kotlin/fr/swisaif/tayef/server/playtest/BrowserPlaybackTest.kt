@@ -5,7 +5,6 @@ import fr.swisaif.tayef.server.TestDatabase
 import fr.swisaif.tayef.server.auth.AccountStore
 import fr.swisaif.tayef.server.auth.Argon2Params
 import fr.swisaif.tayef.server.auth.AuthService
-import fr.swisaif.tayef.server.auth.LoginResult
 import fr.swisaif.tayef.server.auth.LoginThrottle
 import fr.swisaif.tayef.server.auth.PasswordHasher
 import fr.swisaif.tayef.server.auth.TestClock
@@ -27,7 +26,6 @@ import io.ktor.server.response.header
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondOutputStream
 import io.ktor.server.response.respondText
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -74,7 +72,6 @@ class BrowserPlaybackTest {
         Database.migrate(dataSource)
         val auth = AuthService(AccountStore(dataSource), PasswordHasher(Argon2Params(64, 1, 1)), LoginThrottle(clock), clock)
         val adminId = auth.bootstrapAdmin("admin@example.invalid", "fixture_admin_password_not_real")!!
-        val token = runBlocking { (auth.login("admin@example.invalid", "fixture_admin_password_not_real") as LoginResult.Success).token }
         dataSource.connection.use { c ->
             c.prepareStatement(
                 "INSERT INTO xtream_subscription (account_id, key_version, nonce, ciphertext, created_at, updated_at, source_id) VALUES (?, 1, ?, ?, now(), now(), 'src-1')",
@@ -126,12 +123,14 @@ class BrowserPlaybackTest {
             http = GuardedClient(TestResolver, allowLoopback = true, readTimeoutMs = 10_000, callTimeoutMs = 0, maxConcurrent = 16),
             limiter = PlaybackLimiter(clock),
         )
-        val server = embeddedServer(Netty, port = 0, host = "127.0.0.1") {
-            tayefModule(dataSource, auth, "http://127.0.0.1", stream = relay, playTestSource = { id -> if (id == adminId) "src-1" else null })
+        // Port fixé avant le démarrage : l'origine du site (vérifiée à la connexion) doit le contenir.
+        val port = java.net.ServerSocket(0).use { it.localPort }
+        val origin = "http://localhost:$port"
+        val server = embeddedServer(Netty, port = port, host = "127.0.0.1") {
+            tayefModule(dataSource, auth, origin, stream = relay, playTestSource = { id -> if (id == adminId) "src-1" else null })
         }.start(wait = false)
         try {
-            val port = runBlocking { server.engine.resolvedConnectors().first().port }
-            val args = mutableListOf("node", "src/test/browser/playtest.cjs", "http://127.0.0.1:$port", token, "21")
+            val args = mutableListOf("node", "src/test/browser/playtest.cjs", origin, "admin@example.invalid", "fixture_admin_password_not_real", "21")
             if (mpegtsFile != null) args += listOf("11", mpegtsFile)
             val node = ProcessBuilder(args).redirectErrorStream(true).start()
             val output = node.inputStream.bufferedReader().readText()
@@ -139,12 +138,15 @@ class BrowserPlaybackTest {
             File("build/essai-navigateur.txt").writeText(output)
             assertEquals(output, 0, node.exitValue())
             assertTrue(output, output.contains("WebM : "))
+            // Connexion par la page : refus d'abord, puis cookie de session protégé.
+            assertTrue(output, output.contains("REFUS Adresse ou mot de passe refusé."))
+            assertTrue(output, output.contains("COOKIE __Host-tayef_session httpOnly=true secure=true sameSite=Strict"))
             assertTrue(output, Regex("→ lit \\(première image en \\d+ ms, 320×240\\)").containsMatchIn(output))
             assertTrue(output, Regex("film webm : avance au milieu en \\d+ ms").containsMatchIn(output))
             // Le résumé copié pour le ticket : le navigateur, les résultats, jamais d'adresse ni d'identifiant.
             val copy = output.substringAfter("COPIE\n").substringBefore("CAPACITES")
             assertTrue(copy, copy.startsWith("Navigateur : ") && copy.contains("film webm : lit (première image en"))
-            assertFalse(copy, listOf(FakeXtream.USER, FakeXtream.PASSWORD, "example.invalid", ":${fake.port}", token).any { copy.contains(it) })
+            assertFalse(copy, listOf(FakeXtream.USER, FakeXtream.PASSWORD, "example.invalid", ":${fake.port}", "fixture_admin_password_not_real").any { copy.contains(it) })
             if (mpegtsFile != null) {
                 // Empreinte exacte (sinon le navigateur refuse le fichier) et Direct lu par mpegts.js à travers le relais.
                 assertTrue(output, output.contains("mpegts.js : chargé, utilisable"))

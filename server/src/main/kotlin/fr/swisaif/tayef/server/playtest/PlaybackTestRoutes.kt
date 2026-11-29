@@ -4,7 +4,6 @@ import fr.swisaif.tayef.server.auth.AccountRole
 import fr.swisaif.tayef.server.auth.AuthService
 import fr.swisaif.tayef.server.auth.forbidden
 import fr.swisaif.tayef.server.auth.sessionToken
-import fr.swisaif.tayef.server.auth.unauthorized
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.withCharset
@@ -32,19 +31,24 @@ class PlayTestItem(val kind: String, val id: String, val name: String, val exten
  */
 fun Route.playbackTestRoutes(auth: AuthService, dataSource: DataSource, sourceId: suspend (Long) -> String?) {
     get("/test/lecture") {
-        if (!call.isAdmin(auth)) return@get
-        val source = sourceId(call.adminId(auth))
+        val account = auth.current(call.sessionToken())
+        if (account == null) {
+            // Pas encore de pages web de connexion (#177) : un petit formulaire qui passe par `/api/session`.
+            call.secured()
+            return@get call.respondText(loginPage(), ContentType.Text.Html.withCharset(Charsets.UTF_8))
+        }
+        if (account.role != AccountRole.ADMIN) return@get call.forbidden()
+        val source = sourceId(account.id)
         val items = source?.let { withContext(Dispatchers.IO) { catalogSample(dataSource, it) } }.orEmpty()
         call.secured()
         call.respondText(page(source != null, items), ContentType.Text.Html.withCharset(Charsets.UTF_8))
     }
+    // Script et style : rien de secret, servis aussi à la page de connexion.
     get("/test/lecture.js") {
-        if (!call.isAdmin(auth)) return@get
         call.secured()
         call.respondText(resource("page.js"), ContentType.Text.JavaScript.withCharset(Charsets.UTF_8))
     }
     get("/test/lecture.css") {
-        if (!call.isAdmin(auth)) return@get
         call.secured()
         call.respondText(resource("page.css"), ContentType.Text.CSS.withCharset(Charsets.UTF_8))
     }
@@ -57,18 +61,6 @@ const val MPEGTS_URL = "https://cdn.jsdelivr.net/npm/mpegts.js@$MPEGTS_VERSION/d
 
 const val CSP = "default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; media-src 'self' blob:; " +
     "connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-
-private suspend fun ApplicationCall.isAdmin(auth: AuthService): Boolean {
-    val account = auth.current(sessionToken())
-    when {
-        account == null -> unauthorized()
-        account.role != AccountRole.ADMIN -> forbidden()
-        else -> return true
-    }
-    return false
-}
-
-private suspend fun ApplicationCall.adminId(auth: AuthService): Long = auth.current(sessionToken())!!.id
 
 private fun ApplicationCall.secured() {
     response.header("Content-Security-Policy", CSP)
@@ -94,6 +86,17 @@ internal fun catalogSample(dataSource: DataSource, sourceId: String): List<PlayT
         PlayTestItem("episode", it.getString(1), it.getString(2), it.getString(3))
     }
     live + movies + episodes
+}
+
+internal fun loginPage(): String = buildString {
+    append("<!doctype html>\n<html lang=\"fr\"><head><meta charset=\"utf-8\">")
+    append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+    append("<title>Tayef — test de lecture</title><link rel=\"stylesheet\" href=\"/test/lecture.css\"></head><body>")
+    append("<h1>Test de lecture</h1><p>Connexion de l'administrateur.</p>")
+    append("<form id=\"connexion\"><p><label>Adresse e-mail<br><input name=\"email\" type=\"email\" autocomplete=\"username\" required></label></p>")
+    append("<p><label>Mot de passe<br><input name=\"password\" type=\"password\" autocomplete=\"current-password\" required></label></p>")
+    append("<p><button type=\"submit\">Se connecter</button></p></form><p id=\"message\" role=\"status\"></p>")
+    append("<script src=\"/test/lecture.js\"></script></body></html>\n")
 }
 
 internal fun page(hasSubscription: Boolean, items: List<PlayTestItem>): String = buildString {

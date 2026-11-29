@@ -2,6 +2,25 @@
 // et note ce qui marche dans ce navigateur. Aucune adresse du fournisseur n'est connue de cette page.
 (function () {
   'use strict';
+  var form = document.getElementById('connexion');
+  if (form) {
+    // Connexion de l'administrateur par l'API du serveur (cookie de session protégé), puis la page se recharge.
+    var message = document.getElementById('message');
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      message.textContent = 'Connexion…';
+      fetch('/api/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: form.elements.email.value, password: form.elements.password.value }),
+      }).then(function (response) {
+        if (response.ok) { location.reload(); return; }
+        var texts = { 401: 'Adresse ou mot de passe refusé.', 403: 'Compte non actif.', 429: 'Trop d’essais : réessayer plus tard.', 503: 'Serveur occupé : réessayer.' };
+        message.textContent = texts[response.status] || ('Refusé (' + response.status + ').');
+      }, function () { message.textContent = 'Serveur injoignable.'; });
+    });
+    return;
+  }
   var video = document.getElementById('video');
   var journal = document.getElementById('journal');
   var results = [];

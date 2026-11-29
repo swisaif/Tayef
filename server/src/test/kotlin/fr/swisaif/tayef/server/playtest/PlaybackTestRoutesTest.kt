@@ -85,16 +85,19 @@ class PlaybackTestRoutesTest {
     }
 
     @Test
-    fun `only an administrator gets the page and its files`() = flow { env ->
-        val userToken = user(env)
-        listOf("/test/lecture", "/test/lecture.js", "/test/lecture.css").forEach { path ->
-            assertEquals(path, HttpStatusCode.Unauthorized, client.page(path, null).status)
-            assertEquals(path, HttpStatusCode.Forbidden, client.page(path, userToken).status)
+    fun `anonymous visitors get a login form, other accounts are refused, files are public`() = flow { env ->
+        val login = client.page("/test/lecture", null)
+        assertEquals(HttpStatusCode.OK, login.status)
+        assertEquals(CSP, login.headers["Content-Security-Policy"])
+        val form = login.bodyAsText()
+        assertTrue(form, form.contains("""<form id="connexion">""") && form.contains("""type="password""""))
+        assertFalse(form, form.contains("data-kind") || form.contains("mpegts"))
+        assertEquals(HttpStatusCode.Forbidden, client.page("/test/lecture", user(env)).status)
+        listOf("/test/lecture.js" to "text/javascript", "/test/lecture.css" to "text/css").forEach { (path, type) ->
+            val response = client.page(path, null)
+            assertEquals(path, HttpStatusCode.OK, response.status)
+            assertTrue(path, response.headers[HttpHeaders.ContentType]!!.startsWith(type))
         }
-        val (_, adminToken) = admin(env)
-        assertEquals(HttpStatusCode.OK, client.page("/test/lecture.js", adminToken).status)
-        assertTrue(client.page("/test/lecture.js", adminToken).headers[HttpHeaders.ContentType]!!.startsWith("text/javascript"))
-        assertTrue(client.page("/test/lecture.css", adminToken).headers[HttpHeaders.ContentType]!!.startsWith("text/css"))
     }
 
     @Test
