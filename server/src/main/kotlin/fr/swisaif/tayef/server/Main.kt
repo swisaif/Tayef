@@ -9,6 +9,8 @@ import fr.swisaif.tayef.server.catalog.CatalogStore
 import fr.swisaif.tayef.server.catalog.CatalogSync
 import fr.swisaif.tayef.server.device.DeviceService
 import fr.swisaif.tayef.server.device.DeviceStore
+import fr.swisaif.tayef.server.images.ImageCache
+import fr.swisaif.tayef.server.images.ImageService
 import fr.swisaif.tayef.server.net.GuardedClient
 import fr.swisaif.tayef.server.subscription.CredentialCipher
 import fr.swisaif.tayef.server.subscription.SubscriptionService
@@ -29,6 +31,8 @@ import kotlin.system.exitProcess
  * l'entrée standard, **jamais** dans les arguments (visibles dans la liste des processus) ni dans le journal.
  */
 fun main(args: Array<String>) {
+    // Réduction des images (#168) : ImageIO sans écran, avant le chargement de toute classe d'image.
+    System.setProperty("java.awt.headless", "true")
     val config = ServerConfig.fromEnvironment()
     val dataSource = Database.open(config.database)
     val clock = SystemWallClock
@@ -64,9 +68,16 @@ fun main(args: Array<String>) {
     val sync = SyncService(subscriptions::sourceId, SyncStore(dataSource), clock)
     // Connexion de la box par code (#171) : essais de validation limités par compte, séparément des connexions.
     val devices = DeviceService(DeviceStore(dataSource), clock, approvals = LoginThrottle(clock))
-    Runtime.getRuntime().addShutdownHook(Thread { catalog.close(); dataSource.close() })
+    // Images réduites (#168) : client gardé à part (5 Mio, délais courts), autant de places que de téléchargements simultanés.
+    val images = ImageService(
+        CatalogStore(dataSource),
+        ImageCache(java.nio.file.Path.of(config.imageCacheDir), config.imageCacheMb * 1024L * 1024L, clock),
+        GuardedClient(connectTimeoutMs = 5_000, readTimeoutMs = 10_000, callTimeoutMs = 15_000, maxConcurrent = ImageService.FETCH_SLOTS),
+        clock,
+    )
+    Runtime.getRuntime().addShutdownHook(Thread { images.close(); catalog.close(); dataSource.close() })
     embeddedServer(Netty, host = config.host, port = config.port) {
-        tayefModule(dataSource, auth, config.publicOrigin, subscriptions, catalog, sync = sync, devices = devices)
+        tayefModule(dataSource, auth, config.publicOrigin, subscriptions, catalog, sync = sync, devices = devices, images = images)
     }.start(wait = true)
 }
 

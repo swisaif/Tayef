@@ -164,6 +164,15 @@ class CatalogStore(private val dataSource: DataSource) {
         }
     }
 
+    /** Adresse de l'image d'un élément de la copie de [sourceId] (logo, affiche ou jaquette), ou `null` s'il n'en a pas (#168). */
+    fun imageUrl(sourceId: String, section: CatalogSection, itemId: String): String? = dataSource.connection.use { c ->
+        c.prepareStatement("SELECT ${section.imageColumn} FROM ${section.itemTable} WHERE source_id = ? AND ${section.idColumn} = ?").use { st ->
+            st.setString(1, sourceId)
+            st.setString(2, itemId)
+            st.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+        }
+    }
+
     /**
      * Remplace la copie de [section] : [produce] reçoit le [RowSink] et lit la réponse du fournisseur en flux ; il rend `null` si
      * tout va bien, ou un code d'échec. Dans ce cas, comme en cas d'exception, **rien n'est changé**. Une réponse **vide** (ou sans
