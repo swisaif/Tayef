@@ -3,6 +3,7 @@ package fr.swisaif.tayef.server
 import fr.swisaif.tayef.domain.SystemWallClock
 import fr.swisaif.tayef.server.auth.AccountStore
 import fr.swisaif.tayef.server.auth.AuthService
+import fr.swisaif.tayef.server.auth.ClientGuard
 import fr.swisaif.tayef.server.auth.LoginThrottle
 import fr.swisaif.tayef.server.auth.PasswordHasher
 import fr.swisaif.tayef.server.catalog.CatalogStore
@@ -78,7 +79,11 @@ fun main(args: Array<String>) {
     )
     Runtime.getRuntime().addShutdownHook(Thread { images.close(); catalog.close(); dataSource.close() })
     embeddedServer(Netty, host = config.host, port = config.port) {
-        tayefModule(dataSource, auth, config.publicOrigin, subscriptions, catalog, sync = sync, devices = devices, images = images, search = SearchService(CatalogStore(dataSource)))
+        tayefModule(
+            dataSource, auth, config.publicOrigin, subscriptions, catalog,
+            sync = sync, devices = devices, images = images, clientGuard = ClientGuard(config.trustedProxies, clock),
+            search = SearchService(CatalogStore(dataSource)),
+        )
     }.start(wait = true)
 }
 
