@@ -31,7 +31,9 @@ import fr.swisaif.tayef.server.auth.authRoutes
 import fr.swisaif.tayef.server.catalog.CatalogSync
 import fr.swisaif.tayef.server.catalog.BrowseService
 import fr.swisaif.tayef.server.catalog.SearchService
+import fr.swisaif.tayef.server.catalog.VariantsService
 import fr.swisaif.tayef.server.catalog.browseRoutes
+import fr.swisaif.tayef.server.catalog.variantsRoutes
 import fr.swisaif.tayef.server.catalog.searchRoutes
 import fr.swisaif.tayef.server.images.ImageService
 import fr.swisaif.tayef.server.images.imageRoutes
@@ -75,6 +77,7 @@ fun Application.tayefModule(
     images: ImageService? = null,
     search: SearchService? = null,
     browse: BrowseService? = null,
+    variants: VariantsService? = null,
     devices: DeviceService? = null,
     /** Limites par client réel (#162). `null` dans les essais qui n'en ont pas besoin ; toujours donné par `main`. */
     clientGuard: ClientGuard? = null,
@@ -117,6 +120,7 @@ fun Application.tayefModule(
         images?.let { imageRoutes(auth, it) }
         search?.let { searchRoutes(auth, it) }
         browse?.let { browseRoutes(auth, it) }
+        variants?.let { variantsRoutes(auth, it) }
         stream?.let { streamRoutes(auth, it) }
         devices?.let { deviceRoutes(auth, it, publicOrigin) }
         get("/api/health") {

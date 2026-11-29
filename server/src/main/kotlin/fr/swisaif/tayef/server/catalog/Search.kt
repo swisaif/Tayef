@@ -34,6 +34,12 @@ data class CatalogItemView(
     val image: String? = null,
     /** Films seulement : conteneur annoncé par le fournisseur (`mkv`, `mp4`…), `null` s'il n'en donne pas. */
     val extension: String? = null,
+    /**
+     * Direct seulement (le bouton « Versions » de la box) : nombre de toutes les entrées du groupe de variantes de la chaîne, sur
+     * l'entrée affichée ; 1 sans autre variante, et sur une variante qui n'est pas l'entrée affichée. `null` pour les films et les
+     * séries, dont les versions se demandent à l'ouverture de la fiche (ADR-151-11).
+     */
+    val variantCount: Int? = null,
 )
 
 /**
@@ -41,7 +47,7 @@ data class CatalogItemView(
  * (`DisplayTitle`), une **référence** d'image du relais (#168) et jamais l'adresse du fournisseur — `null` si le relais refuserait
  * l'adresse. Aucune année : la liste du fournisseur n'en donne pas (la date d'ajout n'est pas l'année de sortie).
  */
-fun catalogItemView(section: CatalogSection, id: String, name: String, rawImage: String?, extension: String? = null): CatalogItemView {
+fun catalogItemView(section: CatalogSection, id: String, name: String, rawImage: String?, extension: String? = null, variantCount: Int? = null): CatalogItemView {
     val display = DisplayTitle.of(name)
     return CatalogItemView(
         id = id,
@@ -51,6 +57,7 @@ fun catalogItemView(section: CatalogSection, id: String, name: String, rawImage:
         badges = display.badges,
         image = rawImage?.takeIf { PosterUriPolicy.sanitize(it) != null }?.let { ImageRef.of(section, id) },
         extension = extension,
+        variantCount = variantCount,
     )
 }
 
@@ -83,7 +90,7 @@ class SearchService(
         val normalized = SearchTextNormalizer.normalize(query)
         val tokens = SearchTextNormalizer.tokensOf(normalized).take(MAX_TOKENS)
         if (tokens.isEmpty()) return@withContext emptyList()
-        store.search(sourceId, section, tokens, tokens.joinToString(" "), limit, Visibility.search(section, languages)).map { hit -> catalogItemView(section, hit.id, hit.name, hit.image) }
+        store.search(sourceId, section, tokens, tokens.joinToString(" "), limit, Visibility.search(section, languages)).map { hit -> catalogItemView(section, hit.id, hit.name, hit.image, variantCount = hit.variantCount) }
     }
 
     companion object {

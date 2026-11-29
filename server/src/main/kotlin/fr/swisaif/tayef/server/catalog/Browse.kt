@@ -129,7 +129,7 @@ class BrowseService(
         )
         val page = rows.take(limit)
         val next = if (rows.size > limit) Cursor.encode(binding, page.last().sortKey) else null
-        BrowseItemsResult.Page(BrowsePage(page.map { catalogItemView(section, it.id, it.name, it.image, it.extension) }, next))
+        BrowseItemsResult.Page(BrowsePage(page.map { catalogItemView(section, it.id, it.name, it.image, it.extension, it.variantCount) }, next))
     }
 
     private fun layout(sourceId: String, section: CatalogSection) = CatalogLayoutBuilder.build(

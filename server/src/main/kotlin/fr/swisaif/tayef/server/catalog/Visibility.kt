@@ -58,6 +58,10 @@ class Visibility private constructor(
         fun search(section: CatalogSection, languages: Set<String>? = DEFAULT_LANGUAGES) =
             Visibility(collapseVariants = true, languages = languages(section, languages))
 
+        /** Variantes d'une chaîne et versions d'une œuvre : jamais regroupées ; films et séries dans les langues affichées (`titleVersions`). */
+        fun versions(section: CatalogSection, languages: Set<String>? = DEFAULT_LANGUAGES) =
+            Visibility(collapseVariants = false, languages = languages(section, languages))
+
         /** Chaînes avec rattrapage : ni regroupement ni langue. */
         val CATCH_UP = Visibility(collapseVariants = false, languages = null)
     }

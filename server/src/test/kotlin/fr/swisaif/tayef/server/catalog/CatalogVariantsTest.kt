@@ -10,11 +10,14 @@ import fr.swisaif.tayef.domain.catalog.BrowseSelection
 import fr.swisaif.tayef.domain.catalog.CatalogLayoutBuilder
 import fr.swisaif.tayef.domain.catalog.ChannelVariants
 import fr.swisaif.tayef.domain.catalog.ContentLanguage
+import fr.swisaif.tayef.domain.catalog.DisplayTitle
 import fr.swisaif.tayef.domain.catalog.GroupSpec
 import fr.swisaif.tayef.domain.catalog.MovieRating
 import fr.swisaif.tayef.domain.catalog.SectionLayout
 import fr.swisaif.tayef.domain.catalog.SearchTextNormalizer
 import fr.swisaif.tayef.domain.catalog.TitleVersions
+import fr.swisaif.tayef.server.auth.AccountStatus
+import fr.swisaif.tayef.server.images.ImageRef
 import fr.swisaif.tayef.server.auth.LoginResult
 import fr.swisaif.tayef.server.auth.SESSION_COOKIE
 import fr.swisaif.tayef.server.net.FakeXtream
@@ -26,11 +29,13 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.response.respondText
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -204,9 +209,28 @@ class CatalogVariantsTest {
         return list.filter(::accepts).sortedWith(priority.then(comparator)).map { it.id }
     }
 
+    /** `CatalogDao.variants` de la box : même type, même catégorie (la vide aussi), même clé, l'élément compris, par position puis identifiant. */
+    private fun groupOf(type: ContentType, list: List<T>, item: T): List<T> {
+        val key = derived(type, item.title).variantKey ?: return emptyList()
+        return list.filter { it.category == item.category && derived(type, it.title).variantKey == key }.sortedWith(compareBy({ it.position }, { it.id }))
+    }
+
+    /** `XtreamRepository.titleVersions` / `channelVariants` : les langues affichées sont filtrées **après coup** (films et séries), jamais le Direct. */
+    private fun versionsOf(type: ContentType, list: List<T>, item: T): List<T> = groupOf(type, list, item).filter { shownLanguage(type, it) }
+
+    /** `RECOUNT_VARIANTS` de la box, pour le Direct : toutes les entrées du groupe sur l'entrée affichée (si plus d'une), 1 ailleurs. */
+    private fun variantCount(list: List<T>, item: T): Int {
+        if (item.id !in primaries(ContentType.LIVE, list)) return 1
+        return groupOf(ContentType.LIVE, list, item).size.coerceAtLeast(1)
+    }
+
+    /** Le libellé de `VersionChoice.of` (films, séries) ; le nom d'origine pour le Direct (`VariantsDialog`). */
+    private fun labelOf(type: ContentType, item: T): String =
+        if (type == ContentType.LIVE) item.title else TitleVersions.label(item.title) ?: DisplayTitle.of(item.title).text
+
     // ------------------------------------------------------------------------------------------------ Environnement
 
-    private inner class World(val env: CatalogTestEnv, val browse: BrowseService, val search: SearchService) {
+    private inner class World(val env: CatalogTestEnv, val browse: BrowseService, val search: SearchService, val variants: VariantsService) {
         /** Compte actif avec abonnement, créé à la première demande. */
         val token: String by lazy {
             val id = env.activeAccount("ami@example.invalid")
@@ -217,7 +241,7 @@ class CatalogVariantsTest {
 
     private fun world(batchSize: Int = 500): World {
         val env = CatalogTestEnv(fake, batchSize = batchSize)
-        return World(env, BrowseService(CatalogStore(env.dataSource), BrowseStore(env.dataSource)), SearchService(CatalogStore(env.dataSource)))
+        return World(env, BrowseService(CatalogStore(env.dataSource), BrowseStore(env.dataSource)), SearchService(CatalogStore(env.dataSource)), VariantsService(CatalogStore(env.dataSource)))
     }
 
     private fun feed(m: List<T> = movies, s: List<T> = series, l: List<T> = live) {
@@ -233,11 +257,12 @@ class CatalogVariantsTest {
         w: World,
         browse: BrowseService = w.browse,
         search: SearchService = w.search,
+        variants: VariantsService = w.variants,
         block: suspend ApplicationTestBuilder.(String) -> Unit,
     ) {
         val token = w.token
         testApplication {
-            application { tayefModule(w.env.dataSource, w.env.auth, origin, w.env.subscriptions, w.env.catalog, browse = browse, search = search) }
+            application { tayefModule(w.env.dataSource, w.env.auth, origin, w.env.subscriptions, w.env.catalog, browse = browse, search = search, variants = variants) }
             block(token)
         }
     }
@@ -266,6 +291,26 @@ class CatalogVariantsTest {
         val response = get(token, "/api/me/search?type=$type&q=${enc(q)}&limit=50")
         assertEquals(HttpStatusCode.OK, response.status)
         return Json.parseToJsonElement(response.bodyAsText()).jsonObject["items"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content }
+    }
+
+    private suspend fun HttpClient.variants(token: String, type: String, id: String): JsonObject {
+        val response = get(token, "/api/me/variants/$type/${enc(id)}")
+        assertEquals("$type/$id", HttpStatusCode.OK, response.status)
+        return Json.parseToJsonElement(response.bodyAsText()).jsonObject
+    }
+
+    private fun JsonObject.items() = this["items"]!!.jsonArray.map { it.jsonObject }
+
+    /** Les éléments (objets) d'une liste de navigation : toutes les pages, bout à bout. */
+    private suspend fun HttpClient.walkItems(token: String, type: String, group: String): List<JsonObject> {
+        val out = ArrayList<JsonObject>()
+        var after: String? = null
+        do {
+            val json = Json.parseToJsonElement(get(token, "/api/me/browse/$type/items?group=${enc(group)}&limit=100" + (after?.let { "&after=${enc(it)}" } ?: "")).bodyAsText()).jsonObject
+            out += json.items()
+            after = json["next"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+        } while (after != null)
+        return out
     }
 
     private fun ids(vararg positions: Int) = positions.map { (1000 + it).toString() }
@@ -405,6 +450,142 @@ class CatalogVariantsTest {
             assertEquals(ids(1), client.search(token, "movie", "autre"))
             assertEquals("clé mise à jour : « AR - Neuf » ne reste pas dans le groupe « vieux »", ids(10), client.search(token, "movie", "neuf"))
             assertEquals(ids(11), client.search(token, "movie", "vieux"))
+        }
+    }
+
+    @Test
+    fun `the variants route gives the box's group for every item of every section`() {
+        val w = world()
+        feed()
+        serve(w) { token ->
+            var nonEmpty = 0
+            listOf(ContentType.MOVIE to movies, ContentType.SERIES to series, ContentType.LIVE to live).forEach { (type, list) ->
+                val api = type.name.lowercase()
+                list.forEach { item ->
+                    val expected = versionsOf(type, list, item)
+                    val answer = client.variants(token, api, item.id).items()
+                    assertEquals("$api/${item.title}", expected.map { it.id }, answer.map { it["id"]!!.jsonPrimitive.content })
+                    assertEquals("libellés de $api/${item.title}", expected.map { labelOf(type, it) }, answer.map { it["label"]!!.jsonPrimitive.content })
+                    if (expected.isNotEmpty()) nonEmpty++
+                }
+            }
+            assertTrue("groupes non vides vérifiés : $nonEmpty", nonEmpty >= 20)
+            // Contrôles à la main de l'oracle : la version masquée (TR) n'est pas proposée, la qualité ne sépare pas deux versions.
+            assertEquals(ids(0, 1, 12), client.variants(token, "movie", "1000").items().map { it["id"]!!.jsonPrimitive.content })
+            assertEquals("l'élément demandé en fait partie, même celui qui n'est pas affiché", ids(0, 1, 12), client.variants(token, "movie", "1001").items().map { it["id"]!!.jsonPrimitive.content })
+            assertEquals("une version en langue masquée perd sa propre liste, comme sur la box", ids(0, 1, 12), client.variants(token, "movie", "1002").items().map { it["id"]!!.jsonPrimitive.content })
+            assertEquals("sans clé : liste vide", emptyList<JsonObject>(), client.variants(token, "movie", "1008").items())
+            assertEquals("même titre dans une autre catégorie : un autre groupe", ids(7), client.variants(token, "movie", "1007").items().map { it["id"]!!.jsonPrimitive.content })
+            assertEquals("catégorie vide : son propre groupe", ids(9, 10), client.variants(token, "movie", "1010").items().map { it["id"]!!.jsonPrimitive.content })
+            assertEquals(listOf("beIN Sports 1", "beIN Sports 1 HD", "beIN Sports 1 FHD"), client.variants(token, "live", "1002").items().map { it["label"]!!.jsonPrimitive.content })
+            assertEquals("le Direct n'est pas filtré par langue", ids(8, 9), client.variants(token, "live", "1009").items().map { it["id"]!!.jsonPrimitive.content })
+        }
+    }
+
+    @Test
+    fun `a variant answer holds no provider address, only references`() {
+        val w = world()
+        feed()
+        serve(w) { token ->
+            val text = client.get(token, "/api/me/variants/live/1000").bodyAsText()
+            assertTrue(text, "example.invalid" !in text && "http://" !in text && "https://" !in text && FakeXtream.USER !in text && FakeXtream.PASSWORD !in text)
+            val first = client.variants(token, "live", "1000").items().first()
+            assertEquals("une référence du relais d'images, jamais l'adresse", ImageRef.of(CatalogSection.LIVE, "1000"), first["image"]!!.jsonPrimitive.content)
+        }
+    }
+
+    @Test
+    fun `unknown, malformed and foreign requests get a neutral answer, an account sees only its own group`() {
+        val w = world()
+        val a = w.env.activeAccount("a@example.invalid")
+        val b = w.env.activeAccount("b@example.invalid")
+        val lonely = w.env.activeAccount("seul@example.invalid")
+        provider.text("get_vod_categories", categoriesJson(categories))
+        provider.text("get_series_categories", categoriesJson(categories))
+        provider.text("get_live_categories", categoriesJson(categories))
+        provider.series("[]")
+        provider.live("[]")
+        provider.answer("get_vod_streams") {
+            val first = request.queryParameters["username"] == FakeXtream.USER
+            val list = if (first) listOf(T(0, "FR - Avatar", "1"), T(1, "EN - Avatar", "1"))
+            else listOf(T(0, "FR - Zorro", "1"), T(1, "EN - Zorro", "1"), T(2, "TR - Zorro", "1"))
+            respondText(moviesJson(list), io.ktor.http.ContentType.Application.Json)
+        }
+        w.env.subscribe(a)
+        w.env.subscribe(b, user = "fixture_user_2")
+        fun login(email: String) = (runBlocking { w.env.auth.login(email, password) } as LoginResult.Success).token
+        val tokenA = login("a@example.invalid")
+        val tokenB = login("b@example.invalid")
+        val tokenLonely = login("seul@example.invalid")
+        testApplication {
+            application { tayefModule(w.env.dataSource, w.env.auth, origin, w.env.subscriptions, w.env.catalog, variants = w.variants) }
+            assertEquals(listOf("FR - Avatar", "EN - Avatar"), client.variants(tokenA, "movie", "1000").items().map { it["title"]!!.jsonPrimitive.content })
+            assertEquals(listOf("FR - Zorro", "EN - Zorro"), client.variants(tokenB, "movie", "1000").items().map { it["title"]!!.jsonPrimitive.content })
+            assertEquals("l'élément d'un autre compte n'existe pas ici", HttpStatusCode.NotFound, client.get(tokenA, "/api/me/variants/movie/1002").status)
+            assertEquals(HttpStatusCode.OK, client.get(tokenB, "/api/me/variants/movie/1002").status)
+            assertEquals("""{"error":"not_found"}""", client.get(tokenA, "/api/me/variants/movie/1002").bodyAsText())
+            assertEquals(HttpStatusCode.Unauthorized, client.get("jeton_inconnu", "/api/me/variants/movie/1000").status)
+            assertEquals("""{"error":"no_subscription"}""", client.get(tokenLonely, "/api/me/variants/movie/1000").bodyAsText())
+            assertEquals(HttpStatusCode.NotFound, client.get(tokenLonely, "/api/me/variants/movie/1000").status)
+            assertEquals(HttpStatusCode.NotFound, client.get(tokenA, "/api/me/variants/tout/1000").status)
+            assertEquals(HttpStatusCode.BadRequest, client.get(tokenA, "/api/me/variants/movie/${"9".repeat(65)}").status)
+            assertEquals("l'identifiant demandé n'est jamais répété", """{"error":"invalid_variants"}""", client.get(tokenA, "/api/me/variants/movie/${"9".repeat(65)}").bodyAsText())
+            listOf("%27%20OR%201=1", "..%2F1000", "%00").forEach { odd -> assertEquals(odd, HttpStatusCode.NotFound, client.get(tokenA, "/api/me/variants/movie/$odd").status) }
+            runBlocking { w.env.auth.decide(a, AccountStatus.SUSPENDED) }
+            assertEquals(HttpStatusCode.Unauthorized, client.get(tokenA, "/api/me/variants/movie/1000").status)
+        }
+    }
+
+    @Test
+    fun `the count of variants is written for the Direct only, on the displayed entry, as the box counts it`() {
+        val w = world()
+        feed()
+        serve(w) { token ->
+            fun counts(list: List<JsonObject>) = list.associate { it["id"]!!.jsonPrimitive.content to it["variantCount"]?.takeIf { v -> v !is JsonNull }?.jsonPrimitive?.content?.toInt() }
+            val all = counts(client.walkItems(token, "live", "live-all"))
+            assertEquals(ids(0, 3, 4, 5, 7, 8, 10).toSet(), all.keys)
+            all.forEach { (id, n) -> assertEquals("chaîne $id", variantCount(live, live.first { it.id == id }), n) }
+            assertEquals(3, all["1000"])
+            assertEquals(2, all["1005"])
+            assertEquals(1, all["1004"])
+            // Replay : les variantes qui annoncent une archive sans être l'entrée affichée n'ont pas de bouton « Versions ».
+            val replay = counts(client.walkItems(token, "live", "live-replay"))
+            assertEquals(mapOf("1000" to 3, "1001" to 1, "1006" to 1), replay)
+            // Recherche : même nombre.
+            val hits = client.get(token, "/api/me/search?type=live&q=${enc("bein sports 1")}&limit=50").bodyAsText().let { Json.parseToJsonElement(it).jsonObject.items() }
+            assertEquals(mapOf("1000" to 3, "1004" to 1), counts(hits))
+            // Films et séries : pas de nombre (leurs versions se demandent à l'ouverture de la fiche).
+            assertTrue(counts(client.walkItems(token, "movie", "movies-latest")).values.all { it == null })
+            assertTrue(counts(client.walkItems(token, "series", "series")).values.all { it == null })
+        }
+    }
+
+    @Test
+    fun `the group is found through its index, not by reading the whole section`() {
+        val w = world()
+        feed()
+        w.token
+        val plan = w.env.dataSource.connection.use { c ->
+            c.createStatement().use { st ->
+                st.execute("SET enable_seqscan = off")
+                st.executeQuery("EXPLAIN SELECT stream_id FROM vod_stream WHERE source_id = 'x' AND variant_key = 'avatar' AND variant_key IS NOT NULL AND category_id IS NOT DISTINCT FROM '1' ORDER BY position, stream_id").use { rs ->
+                    buildString { while (rs.next()) appendLine(rs.getString(1)) }
+                }
+            }
+        }
+        assertTrue(plan, "vod_stream_variants" in plan)
+    }
+
+    @Test
+    fun `a huge group is capped at one hundred entries, in the provider's order`() {
+        // Écart documenté avec la box (sans plafond) : une source qui répète un même titre des milliers de fois ne produit pas une réponse de cette taille.
+        val w = world()
+        val many = (0 until 130).map { T(it, "FR - Cap", "1") }
+        feed(m = many)
+        serve(w) { token ->
+            val answer = client.variants(token, "movie", "1129").items().map { it["id"]!!.jsonPrimitive.content }
+            assertEquals(ids(*IntArray(100) { it }), answer)
+            assertEquals("les 100 premiers dans l'ordre du fournisseur, l'élément demandé n'en fait pas forcément partie", 100, answer.size)
         }
     }
 }
