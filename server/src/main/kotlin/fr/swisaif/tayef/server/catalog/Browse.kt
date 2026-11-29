@@ -117,10 +117,11 @@ class BrowseService(
         }
         val query = BrowseQueries.query(sourceId, selection, spec, emptySet(), chosenOrder) ?: return@withContext BrowseItemsResult.UnknownGroup
 
-        val binding = cursorBinding(section, groupKey, filterIds, query.order)
+        val visibility = Visibility.listing(section, query.catchUpOnly)
+        val binding = cursorBinding(section, groupKey, filterIds, query.order, visibility)
         val cursor = if (after == null) null else (Cursor.decode(after, binding, query.order, section) ?: return@withContext BrowseItemsResult.InvalidCursor)
         val rows = store.page(
-            sourceId, section, query.categories, query.ratedOnly, query.catchUpOnly, query.priorityCategoryIds, query.order, cursor, limit + 1,
+            sourceId, section, query.categories, query.ratedOnly, query.catchUpOnly, query.priorityCategoryIds, query.order, cursor, limit + 1, visibility,
         )
         val page = rows.take(limit)
         val next = if (rows.size > limit) Cursor.encode(binding, page.last().sortKey) else null
@@ -143,9 +144,9 @@ class BrowseService(
         order = (order ?: BrowseQueries.defaultOrder(id.type)).apiName(),
     )
 
-    /** Empreinte de ce qui définit la liste (section, groupe, filtres, ordre) : un curseur ne sert que pour sa propre liste. */
-    private fun cursorBinding(section: CatalogSection, group: String, filters: List<String>, order: ItemOrder): String {
-        val text = listOf(section.apiName, group, filters.sorted().joinToString(","), order.name).joinToString("|")
+    /** Empreinte de ce qui définit la liste (section, groupe, filtres, ordre, visibilité) : un curseur ne sert que pour sa propre liste. */
+    private fun cursorBinding(section: CatalogSection, group: String, filters: List<String>, order: ItemOrder, visibility: Visibility): String {
+        val text = listOf(section.apiName, group, filters.sorted().joinToString(","), order.name, visibility.fingerprint).joinToString("|")
         return MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).take(8).joinToString("") { "%02x".format(it) }
     }
 
