@@ -485,3 +485,20 @@ Demande : (1) l'action Favoris doit toujours exister dans une fiche ouverte depu
 - **Lectures simultanées** (`PlaybackLimiter`) : 2 **contenus** par compte (pas 2 connexions : les requêtes `Range` d'un même film comptent une fois). Une lecture compte tant qu'une de ses requêtes est en cours, puis 30 s. Si la limite est atteinte, un nouveau contenu prend la place d'une lecture **sans requête en cours** : changer de chaîne vite ne bloque pas, car une chaîne quittée n'occupe plus de connexion chez le fournisseur. Sinon 429 `too_many_playbacks`.
 - **Direct** : relayé en MPEG-TS (`.ts`). Les listes HLS (`.m3u8`) contiennent les adresses des segments chez le fournisseur, avec ses identifiants ; **elles ne sont jamais relayées telles quelles**. Leur réécriture (segments passant aussi par le relais) est une étape suivante, si la mesure (#175) montre que les navigateurs visés ne lisent pas le MPEG-TS.
 - **Pas encore** : réécriture HLS ; réglage de la limite par l'administrateur ; débit par compte dans le tableau de bord.
+
+## ADR-151-10 — Recherche et navigation du serveur : variantes et langue comme la box (#210)
+- **Statut** : en cours (ce texte est complété à la fin du ticket).
+- **Source de vérité** : `DerivedColumns.compute` et `RoomCatalogStore.putItems` (colonnes calculées à l'écriture, entrée principale d'un groupe), `CatalogSql`, `CatalogDao`, `XtreamRepository` et `BrowseSelection.query`. Le serveur recopie ces règles sur les fonctions de `shared` (`ContentLanguage`, `TitleVersions`, `ChannelVariants`) ; `app` et `shared` ne sont pas modifiés.
+- **Ce que fait la box aujourd'hui** (relevé dans le code de `main`, c'est l'oracle des tests ; « entrée principale » = `isPrimary`, « langues » = `ContentLanguage.MAIN` et langue inconnue, réglage « autres langues » masquées par défaut) :
+
+| Lecture | Direct | Films | Séries |
+|---|---|---|---|
+| Liste d'un groupe et son total (`BrowseQueries.query`) | entrées principales seulement, sauf le groupe « Replay » (toutes les chaînes avec rattrapage) ; pas de filtre de langue | entrées principales, dans les langues | entrées principales, dans les langues |
+| Nombre par catégorie (`countsByCategory`, base des groupes et filtres) | **toutes** les entrées ; pas de langue | entrées principales, dans les langues | entrées principales, dans les langues |
+| Compte « Mieux notés » (`ratedMovieCount`) | — | notés, dans les langues, **sans** regroupement des versions | — |
+| Compte « Replay » (`catchUpCounts`) | toutes les chaînes avec archive, sans regroupement ni langue | — | — |
+| Recherche : page et total | entrées principales ; pas de langue | entrées principales, dans les langues | entrées principales, dans les langues |
+| Recherche approximative (`candidates`) | entrées principales | entrées principales, dans les langues | entrées principales, dans les langues |
+
+- **Écarts internes de la box, reproduits tels quels** (parité) : le nombre par catégorie du Direct compte toutes les variantes alors que la liste n'en montre qu'une ; « Mieux notés » compte toutes les versions alors que la liste en montre une. À corriger **dans les deux** à la fois, pas ici.
+- **Hors de ce ticket** : réglage « autres langues » et catégories masquées par compte (décision du propriétaire, voir le ticket).
