@@ -75,13 +75,17 @@ private fun ItemOrder.apiName(): String = name.lowercase()
  * (`BrowseQueries.query`) ; le serveur fournit leurs entrées (catégories du fournisseur dans son ordre, effectifs par catégorie,
  * notes, rattrapage) et traduit la requête en SQL, sans rien réécrire de la règle.
  *
- * **Pas encore** (le serveur n'a pas ces données) : regroupement des variantes d'un même contenu, filtre de langue, catégories
- * masquées, favoris et récentes. Les effectifs comptent donc toutes les lignes (la box ne compte que les éléments principaux).
+ * Variantes et langues comme la box (ticket #210, [Visibility]) : une seule entrée par groupe de variantes et, pour les films et
+ * les séries, les langues affichées ([languages], les titres de langue inconnue le sont toujours ; `null` = toutes).
+ *
+ * **Pas encore** (voir le ticket #210) : catégories masquées par l'utilisateur, réglage « autres langues » par compte, favoris et
+ * récentes.
  */
 class BrowseService(
     private val catalog: CatalogStore,
     private val store: BrowseStore,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val languages: Set<String>? = Visibility.DEFAULT_LANGUAGES,
 ) {
     suspend fun structure(accountId: Long, section: CatalogSection): BrowseStructure? = withContext(io) {
         val sourceId = catalog.activeSourceId(accountId) ?: return@withContext null
@@ -117,10 +121,11 @@ class BrowseService(
         }
         val query = BrowseQueries.query(sourceId, selection, spec, emptySet(), chosenOrder) ?: return@withContext BrowseItemsResult.UnknownGroup
 
-        val binding = cursorBinding(section, groupKey, filterIds, query.order)
+        val visibility = Visibility.listing(section, query.catchUpOnly, languages)
+        val binding = cursorBinding(section, groupKey, filterIds, query.order, visibility)
         val cursor = if (after == null) null else (Cursor.decode(after, binding, query.order, section) ?: return@withContext BrowseItemsResult.InvalidCursor)
         val rows = store.page(
-            sourceId, section, query.categories, query.ratedOnly, query.catchUpOnly, query.priorityCategoryIds, query.order, cursor, limit + 1,
+            sourceId, section, query.categories, query.ratedOnly, query.catchUpOnly, query.priorityCategoryIds, query.order, cursor, limit + 1, visibility,
         )
         val page = rows.take(limit)
         val next = if (rows.size > limit) Cursor.encode(binding, page.last().sortKey) else null
@@ -130,8 +135,8 @@ class BrowseService(
     private fun layout(sourceId: String, section: CatalogSection) = CatalogLayoutBuilder.build(
         section.contentType(),
         store.categories(sourceId, section),
-        store.categoryCounts(sourceId, section),
-        ratedCount = if (section == CatalogSection.MOVIE) store.ratedCount(sourceId, section) else 0,
+        store.categoryCounts(sourceId, section, Visibility.categoryCounts(section, languages)),
+        ratedCount = if (section == CatalogSection.MOVIE) store.ratedCount(sourceId, section, Visibility.ratedCount(section, languages)) else 0,
         catchUpCounts = if (section == CatalogSection.LIVE) store.catchUpCounts(sourceId) else emptyMap(),
     )
 
@@ -143,9 +148,9 @@ class BrowseService(
         order = (order ?: BrowseQueries.defaultOrder(id.type)).apiName(),
     )
 
-    /** Empreinte de ce qui définit la liste (section, groupe, filtres, ordre) : un curseur ne sert que pour sa propre liste. */
-    private fun cursorBinding(section: CatalogSection, group: String, filters: List<String>, order: ItemOrder): String {
-        val text = listOf(section.apiName, group, filters.sorted().joinToString(","), order.name).joinToString("|")
+    /** Empreinte de ce qui définit la liste (section, groupe, filtres, ordre, visibilité) : un curseur ne sert que pour sa propre liste. */
+    private fun cursorBinding(section: CatalogSection, group: String, filters: List<String>, order: ItemOrder, visibility: Visibility): String {
+        val text = listOf(section.apiName, group, filters.sorted().joinToString(","), order.name, visibility.fingerprint).joinToString("|")
         return MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).take(8).joinToString("") { "%02x".format(it) }
     }
 

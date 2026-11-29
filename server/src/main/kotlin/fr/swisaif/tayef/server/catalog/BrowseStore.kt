@@ -31,22 +31,26 @@ class BrowseStore(private val dataSource: DataSource) {
 
     /**
      * Éléments par catégorie ; la clé `null` regroupe les éléments **sans catégorie** (ils comptent : « aucun contenu perdu »).
-     * La box ne compte que les éléments principaux des variantes ; ici toutes les lignes (pas de variantes côté serveur).
+     * Comme la box : films et séries, les entrées affichées dans les langues affichées ; Direct, toutes les entrées ([Visibility]).
      */
-    fun categoryCounts(sourceId: String, section: CatalogSection): Map<String?, Int> = dataSource.connection.use { c ->
-        c.prepareStatement("SELECT category_id, count(*) FROM ${section.itemTable} WHERE source_id = ? GROUP BY category_id").use { st ->
-            st.setString(1, sourceId)
-            st.executeQuery().use { rs -> buildMap { while (rs.next()) put(rs.getString(1), rs.getInt(2)) } }
+    fun categoryCounts(sourceId: String, section: CatalogSection, visibility: Visibility = Visibility.categoryCounts(section)): Map<String?, Int> =
+        dataSource.connection.use { c ->
+            c.prepareStatement("SELECT category_id, count(*) FROM ${section.itemTable} WHERE source_id = ?${visibility.sql} GROUP BY category_id").use { st ->
+                st.setString(1, sourceId)
+                visibility.bind(c, st, 2)
+                st.executeQuery().use { rs -> buildMap { while (rs.next()) put(rs.getString(1), rs.getInt(2)) } }
+            }
         }
-    }
 
     /** Films ou séries avec une note exploitable (`MovieRating` : de 0 à 10 exclu 0) : « Les mieux notés ». */
-    fun ratedCount(sourceId: String, section: CatalogSection): Int = dataSource.connection.use { c ->
-        c.prepareStatement("SELECT count(*) FROM ${section.itemTable} WHERE source_id = ? AND rating_score IS NOT NULL").use { st ->
-            st.setString(1, sourceId)
-            st.executeQuery().use { rs -> rs.next(); rs.getInt(1) }
+    fun ratedCount(sourceId: String, section: CatalogSection, visibility: Visibility = Visibility.ratedCount(section)): Int =
+        dataSource.connection.use { c ->
+            c.prepareStatement("SELECT count(*) FROM ${section.itemTable} WHERE source_id = ? AND rating_score IS NOT NULL${visibility.sql}").use { st ->
+                st.setString(1, sourceId)
+                visibility.bind(c, st, 2)
+                st.executeQuery().use { rs -> rs.next(); rs.getInt(1) }
+            }
         }
-    }
 
     /** Chaînes qui annoncent un rattrapage, par catégorie (groupe « Replay »). */
     fun catchUpCounts(sourceId: String): Map<String?, Int> = dataSource.connection.use { c ->
@@ -73,9 +77,10 @@ class BrowseStore(private val dataSource: DataSource) {
         order: ItemOrder,
         after: List<String>?,
         limit: Int,
+        visibility: Visibility = Visibility.listing(section, catchUpOnly),
     ): List<BrowseRow> {
         val keys = sortKeys(section, order, priority.isNotEmpty())
-        val where = StringBuilder("source_id = ?")
+        val where = StringBuilder("source_id = ?").append(visibility.sql)
         when (scope) {
             CategoryScope.All -> Unit
             is CategoryScope.Only -> where.append(if (scope.ids.isEmpty()) " AND false" else " AND category_id = ANY(?)")
@@ -97,6 +102,7 @@ class BrowseStore(private val dataSource: DataSource) {
                 fun bindPriority() { if (priority.isNotEmpty()) st.setArray(i++, array(priority)) }
                 keys.forEach { if (it.usesPriority) bindPriority() }
                 st.setString(i++, sourceId)
+                i = visibility.bind(c, st, i)
                 when (scope) {
                     CategoryScope.All -> Unit
                     is CategoryScope.Only -> if (scope.ids.isNotEmpty()) st.setArray(i++, array(scope.ids))
