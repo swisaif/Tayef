@@ -78,12 +78,16 @@ class CatalogRoutesTest {
         }
     }
 
-    private fun provider(streams: suspend ApplicationCall.() -> Unit) {
+    /** Le fournisseur répond aux six actions de la synchronisation ; [streams] décide de la réponse des chaînes du Direct. */
+    private fun provider(vod: String = "[]", series: String = "[]", streams: suspend ApplicationCall.() -> Unit) {
         fake.handler = {
             when (request.queryParameters["action"]) {
+                "get_vod_streams" -> respondText(vod, ContentType.Application.Json)
+                "get_series" -> respondText(series, ContentType.Application.Json)
                 null -> respondText(fake.userInfo(), ContentType.Application.Json)
                 "get_live_categories" -> respondText("""[{"category_id":"1","category_name":"Films"}]""", ContentType.Application.Json)
-                else -> streams()
+                "get_live_streams" -> streams()
+                else -> respondText("[]", ContentType.Application.Json)
             }
         }
     }
@@ -123,11 +127,13 @@ class CatalogRoutesTest {
 
     @Test
     fun `the status tells the state and the count, never an address nor a channel`() = flow { server ->
-        provider { respondText(channels(25), ContentType.Application.Json) }
+        val films = (1..7).joinToString(",", "[", "]") { """{"stream_id":$it,"name":"Film $it"}""" }
+        val series = (1..4).joinToString(",", "[", "]") { """{"series_id":$it,"name":"Série $it"}""" }
+        provider(vod = films, series = series) { respondText(channels(25), ContentType.Application.Json) }
         val (id, token) = activeToken(server, "ami@example.invalid", subscribe = true)
         val body = client.status(token).bodyAsText()
-        assertTrue(body, body.startsWith("""{"state":"ok","lastSyncAt":"2026-11-16T11:00:00Z","liveCount":25"""))
-        assertFalse(body, listOf("example.invalid", FakeXtream.USER, FakeXtream.PASSWORD, "Chaîne", ".png").any { body.contains(it) })
+        assertTrue(body, body.startsWith("""{"state":"ok","lastSyncAt":"2026-11-16T11:00:00Z","liveCount":25,"movieCount":7,"seriesCount":4"""))
+        assertFalse(body, listOf("example.invalid", FakeXtream.USER, FakeXtream.PASSWORD, "Chaîne", "Film", "Série", ".png").any { body.contains(it) })
 
         // Une synchronisation en échec : un code neutre, jamais le message du fournisseur.
         clock.now += 60 * 60 * 1000L

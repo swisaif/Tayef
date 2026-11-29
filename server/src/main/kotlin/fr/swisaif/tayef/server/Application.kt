@@ -30,6 +30,8 @@ import fr.swisaif.tayef.server.auth.ClientGuard
 import fr.swisaif.tayef.server.auth.authRoutes
 import fr.swisaif.tayef.server.catalog.CatalogSync
 import fr.swisaif.tayef.server.catalog.catalogRoutes
+import fr.swisaif.tayef.server.device.DeviceService
+import fr.swisaif.tayef.server.device.deviceRoutes
 import fr.swisaif.tayef.server.subscription.SubscriptionService
 import fr.swisaif.tayef.server.subscription.subscriptionRoutes
 import fr.swisaif.tayef.server.sync.SYNC_MAX_BODY_BYTES
@@ -62,6 +64,7 @@ fun Application.tayefModule(
     subscriptions: SubscriptionService? = null,
     catalog: CatalogSync? = null,
     sync: SyncService? = null,
+    devices: DeviceService? = null,
     /** Limites par client réel (#162). `null` dans les essais qui n'en ont pas besoin ; toujours donné par `main`. */
     clientGuard: ClientGuard? = null,
 ) {
@@ -99,6 +102,7 @@ fun Application.tayefModule(
         subscriptions?.let { subscriptionRoutes(auth, it, publicOrigin) }
         catalog?.let { catalogRoutes(auth, it, publicOrigin) }
         sync?.let { syncRoutes(auth, it, publicOrigin) }
+        devices?.let { deviceRoutes(auth, it, publicOrigin) }
         get("/api/health") {
             val databaseUp = withContext(Dispatchers.IO) {
                 runCatching { dataSource.connection.use { it.isValid(HEALTH_TIMEOUT_S) } }.getOrDefault(false)

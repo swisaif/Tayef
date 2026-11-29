@@ -223,7 +223,8 @@ class CatalogSyncTest {
             when (request.queryParameters["action"]) {
                 null -> respondText(fake.userInfo())
                 "get_live_categories" -> respondText("[]")
-                else -> respondText(channels(1, 10))
+                "get_live_streams" -> respondText(channels(1, 10))
+                else -> respondText("[]")
             }
         }
         env.catalog.request(id)

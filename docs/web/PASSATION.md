@@ -52,7 +52,7 @@ tickets peut avoir changé : le vérifier avec `gh` avant d'agir.
 | #150 | #88 (reste ouvert) | Réglages → « Test du guide » | **Photo du test sur la box** ; la grille #88 se décide sur ces chiffres |
 | #153 | #152 | Module `shared` | **Essai de la version release sur la box** |
 | #156 | #155 | Squelette du serveur (compilation séparée) | — |
-| #158 | #157 | Comptes : demande, validation par l'administrateur (API), Argon2id, sessions, limite d'essais (ADR-151-02) | Pagination (#161) et limite par IP (#162) avant l'ouverture au public |
+| #158 | #157 | Comptes : demande, validation par l'administrateur (API), Argon2id, sessions, limite d'essais (ADR-151-02) | Limite par IP (#162) avant l'ouverture au public ; pagination de la liste des comptes faite (#161, PR #187) |
 | #173 | #160 | Abonnement Xtream chiffré par compte (AES-256-GCM, `TAYEF_CREDENTIALS_KEY`, ADR-151-03) | Vérification chez le fournisseur et SSRF (#163) |
 | #154 | #151 | Ce document | — |
 

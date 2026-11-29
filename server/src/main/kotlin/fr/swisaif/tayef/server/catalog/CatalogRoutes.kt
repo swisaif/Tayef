@@ -22,7 +22,14 @@ import java.time.Instant
  * (`invalid_credentials`, `unreachable`, `blocked_address`, `empty_answer`, `too_large`…), seulement si la dernière tentative a échoué.
  */
 @Serializable
-data class CatalogStatusView(val state: String, val lastSyncAt: String? = null, val liveCount: Int = 0, val failure: String? = null)
+data class CatalogStatusView(
+    val state: String,
+    val lastSyncAt: String? = null,
+    val liveCount: Int = 0,
+    val movieCount: Int = 0,
+    val seriesCount: Int = 0,
+    val failure: String? = null,
+)
 
 @Serializable
 data class RefreshAccepted(val state: String)
@@ -38,7 +45,10 @@ fun Route.catalogRoutes(auth: AuthService, catalog: CatalogSync, publicOrigin: S
             val account = auth.current(call.sessionToken()) ?: return@get call.unauthorized()
             val status = catalog.status(account.id) ?: return@get call.respond(HttpStatusCode.NotFound, ErrorBody("no_subscription"))
             call.respond(
-                CatalogStatusView(status.state, status.lastSyncAtMs?.let { Instant.ofEpochMilli(it).toString() }, status.liveCount, status.lastFailure),
+                CatalogStatusView(
+                    status.state, status.lastSyncAtMs?.let { Instant.ofEpochMilli(it).toString() }, status.liveCount, status.movieCount,
+                    status.seriesCount, status.lastFailure,
+                ),
             )
         }
         post("/refresh") {
