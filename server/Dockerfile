@@ -14,7 +14,10 @@ RUN bash ./gradlew -p server installDist --no-daemon --console=plain
 
 # --- Exécution (JRE seulement, utilisateur sans droits) ---
 FROM eclipse-temurin:21-jre
-RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin tayef
+# Cache des images réduites (#168) : le dossier existe dans l'image et appartient à tayef, pour qu'un volume nommé monté
+# dessus soit créé avec les mêmes droits (sinon il serait au nom de root, et le cache inutilisable).
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin tayef \
+    && mkdir -p /var/cache/tayef-images && chown tayef /var/cache/tayef-images
 COPY --from=build /src/server/build/install/tayef-server /opt/tayef
 USER tayef
 EXPOSE 8080
