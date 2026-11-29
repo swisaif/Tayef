@@ -1,5 +1,6 @@
 package fr.swisaif.tayef.server.catalog
 
+import fr.swisaif.tayef.domain.catalog.DisplayTitle
 import fr.swisaif.tayef.domain.catalog.SearchTextNormalizer
 import fr.swisaif.tayef.domain.watchnext.PosterUriPolicy
 import fr.swisaif.tayef.server.ErrorBody
@@ -22,7 +23,36 @@ import kotlinx.serialization.Serializable
  * fournisseur ; `null` s'il n'a pas d'image utilisable. Le même schéma servira à l'API de navigation (#167).
  */
 @Serializable
-data class CatalogItemView(val id: String, val type: String, val title: String, val image: String? = null)
+data class CatalogItemView(
+    val id: String,
+    val type: String,
+    val title: String,
+    /** [title] sans ses étiquettes techniques de tête (« AR | », « 4K - »…) reconnues de façon fiable (`DisplayTitle`, règle d'affichage). */
+    val displayTitle: String,
+    /** Les étiquettes retirées de [title] (langue, puis qualité), dans l'ordre. */
+    val badges: List<String> = emptyList(),
+    val image: String? = null,
+    /** Films seulement : conteneur annoncé par le fournisseur (`mkv`, `mp4`…), `null` s'il n'en donne pas. */
+    val extension: String? = null,
+)
+
+/**
+ * Vue d'un élément du catalogue, commune à la recherche (#166) et à la navigation (#167) : le titre brut **et** le titre affiché
+ * (`DisplayTitle`), une **référence** d'image du relais (#168) et jamais l'adresse du fournisseur — `null` si le relais refuserait
+ * l'adresse. Aucune année : la liste du fournisseur n'en donne pas (la date d'ajout n'est pas l'année de sortie).
+ */
+fun catalogItemView(section: CatalogSection, id: String, name: String, rawImage: String?, extension: String? = null): CatalogItemView {
+    val display = DisplayTitle.of(name)
+    return CatalogItemView(
+        id = id,
+        type = section.apiName,
+        title = name,
+        displayTitle = display.text,
+        badges = display.badges,
+        image = rawImage?.takeIf { PosterUriPolicy.sanitize(it) != null }?.let { ImageRef.of(section, id) },
+        extension = extension,
+    )
+}
 
 @Serializable
 data class SearchResponse(val items: List<CatalogItemView>)
@@ -51,15 +81,7 @@ class SearchService(
         val normalized = SearchTextNormalizer.normalize(query)
         val tokens = SearchTextNormalizer.tokensOf(normalized).take(MAX_TOKENS)
         if (tokens.isEmpty()) return@withContext emptyList()
-        store.search(sourceId, section, tokens, tokens.joinToString(" "), limit).map { hit ->
-            CatalogItemView(
-                id = hit.id,
-                type = section.apiName,
-                title = hit.name,
-                // Une adresse que le relais refuserait de toute façon n'est pas proposée au web.
-                image = hit.image?.takeIf { PosterUriPolicy.sanitize(it) != null }?.let { ImageRef.of(section, hit.id) },
-            )
-        }
+        store.search(sourceId, section, tokens, tokens.joinToString(" "), limit).map { hit -> catalogItemView(section, hit.id, hit.name, hit.image) }
     }
 
     companion object {
