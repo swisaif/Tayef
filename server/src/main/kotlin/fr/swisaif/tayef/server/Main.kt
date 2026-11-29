@@ -7,6 +7,8 @@ import fr.swisaif.tayef.server.auth.LoginThrottle
 import fr.swisaif.tayef.server.auth.PasswordHasher
 import fr.swisaif.tayef.server.catalog.CatalogStore
 import fr.swisaif.tayef.server.catalog.CatalogSync
+import fr.swisaif.tayef.server.device.DeviceService
+import fr.swisaif.tayef.server.device.DeviceStore
 import fr.swisaif.tayef.server.images.ImageCache
 import fr.swisaif.tayef.server.images.ImageService
 import fr.swisaif.tayef.server.net.GuardedClient
@@ -64,6 +66,8 @@ fun main(args: Array<String>) {
     catalog.startScheduler()
     // Reprise et favoris partagés avec la box (#170), rangés sous la source de l'abonnement du compte.
     val sync = SyncService(subscriptions::sourceId, SyncStore(dataSource), clock)
+    // Connexion de la box par code (#171) : essais de validation limités par compte, séparément des connexions.
+    val devices = DeviceService(DeviceStore(dataSource), clock, approvals = LoginThrottle(clock))
     // Images réduites (#168) : client gardé à part (5 Mio, délais courts), autant de places que de téléchargements simultanés.
     val images = ImageService(
         CatalogStore(dataSource),
@@ -73,7 +77,7 @@ fun main(args: Array<String>) {
     )
     Runtime.getRuntime().addShutdownHook(Thread { images.close(); catalog.close(); dataSource.close() })
     embeddedServer(Netty, host = config.host, port = config.port) {
-        tayefModule(dataSource, auth, config.publicOrigin, subscriptions, catalog, sync = sync, images = images)
+        tayefModule(dataSource, auth, config.publicOrigin, subscriptions, catalog, sync = sync, devices = devices, images = images)
     }.start(wait = true)
 }
 
