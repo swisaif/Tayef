@@ -177,4 +177,3 @@ private suspend fun ApplicationCall.busy() {
     response.header(HttpHeaders.RetryAfter, "2")
     respond(HttpStatusCode.ServiceUnavailable, ErrorBody("busy"))
 }
-

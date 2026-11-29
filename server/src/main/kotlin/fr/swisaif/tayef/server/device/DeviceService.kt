@@ -171,4 +171,3 @@ class DeviceService(
         private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
     }
 }
-

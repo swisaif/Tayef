@@ -214,4 +214,3 @@ class DeviceStore(private val dataSource: DataSource) {
         private const val LAST_USED_GRANULARITY_MS = 60_000L
     }
 }
-

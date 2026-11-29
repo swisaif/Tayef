@@ -25,4 +25,3 @@ class CallLimiter(private val clock: Clock, private val max: Int, private val wi
         const val MAX_KEYS = 10_000
     }
 }
-
