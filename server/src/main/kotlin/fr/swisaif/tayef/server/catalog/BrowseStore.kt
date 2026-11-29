@@ -84,8 +84,10 @@ class BrowseStore(private val dataSource: DataSource) {
         if (ratedOnly) where.append(" AND rating_score IS NOT NULL")
         if (catchUpOnly) where.append(" AND archive_days IS NOT NULL")
         if (after != null) where.append(" AND (").append(keys.joinToString(", ") { it.sql }).append(") > (").append(keys.joinToString(", ") { "?" }).append(")")
+        // Les clés de tri sont lues sous un nom à elles (`sort_key_N`) : un `(position)::text` sans nom porterait celui de la colonne
+        // `position`, et `ORDER BY position` trierait alors sur ce texte (« 100 » avant « 4 »).
         val extension = if (section == CatalogSection.MOVIE) "extension" else "NULL"
-        val sql = "SELECT ${section.idColumn}, name, ${section.imageColumn}, $extension, " + keys.joinToString(", ") { "(${it.sql})::text" } +
+        val sql = "SELECT ${section.idColumn}, name, ${section.imageColumn}, $extension, " + keys.mapIndexed { n, key -> "(${key.sql})::text AS sort_key_$n" }.joinToString(", ") +
             " FROM ${section.itemTable} WHERE $where ORDER BY ${keys.joinToString(", ") { it.sql }} LIMIT ?"
         return dataSource.connection.use { c ->
             c.prepareStatement(sql).use { st ->
@@ -122,7 +124,7 @@ class BrowseStore(private val dataSource: DataSource) {
 
     private fun sortKeys(section: CatalogSection, order: ItemOrder, hasPriority: Boolean): List<SortKey> {
         val priority = SortKey(
-            if (hasPriority) "CASE WHEN category_id = ANY(?) THEN 0 ELSE 1 END" else "0", usesPriority = hasPriority,
+            if (hasPriority) "CASE WHEN category_id = ANY(?) THEN 0 ELSE 1 END" else "0::int", usesPriority = hasPriority,
         ) { st, i, v -> st.setInt(i, v.toInt()) }
         val position = SortKey("position") { st, i, v -> st.setInt(i, v.toInt()) }
         // Date absente : -1 (jamais une vraie date), donc en dernier dans l'ordre décroissant ; négation pour un tri croissant.
