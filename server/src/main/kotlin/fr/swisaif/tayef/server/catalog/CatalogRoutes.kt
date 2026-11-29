@@ -20,6 +20,8 @@ import java.time.Instant
 /**
  * État de la copie du catalogue : jamais d'adresse, de chaîne ni de message du fournisseur. [failure] : code neutre
  * (`invalid_credentials`, `unreachable`, `blocked_address`, `empty_answer`, `too_large`…), seulement si la dernière tentative a échoué.
+ * Les effectifs sont ceux de la **copie** (toutes les lignes reçues du fournisseur, variantes et autres langues comprises), pas ceux
+ * des listes : ce sont des statistiques de synchronisation, hors de [Visibility].
  */
 @Serializable
 data class CatalogStatusView(

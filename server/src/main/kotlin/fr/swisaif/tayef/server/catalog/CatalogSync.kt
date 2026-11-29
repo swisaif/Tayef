@@ -10,8 +10,11 @@ import fr.swisaif.tayef.data.StreamFields
 import fr.swisaif.tayef.domain.Clock
 import fr.swisaif.tayef.domain.catalog.AddedDate
 import fr.swisaif.tayef.domain.catalog.CatchUp
+import fr.swisaif.tayef.domain.catalog.ChannelVariants
+import fr.swisaif.tayef.domain.catalog.ContentLanguage
 import fr.swisaif.tayef.domain.catalog.MovieRating
 import fr.swisaif.tayef.domain.catalog.SearchTextNormalizer
+import fr.swisaif.tayef.domain.catalog.TitleVersions
 import fr.swisaif.tayef.server.net.CancelHandle
 import fr.swisaif.tayef.server.net.GuardedClient
 import fr.swisaif.tayef.server.net.ReadResult
@@ -306,6 +309,7 @@ class CatalogSync(
 
     private fun liveRow(s: LiveStream): CatalogRow? {
         if (s.streamId.isBlank() || s.streamId.length > MAX_ID) return null
+        val searchKey = searchKeyOf(s.name)
         return LiveRow(
             id = s.streamId,
             name = s.name.clean(MAX_NAME),
@@ -314,7 +318,8 @@ class CatalogSync(
             num = s.num?.clean(MAX_ID),
             archiveDays = CatchUp.archiveDays(s.tvArchive, s.tvArchiveDuration),
             epgChannelId = s.epgChannelId?.trim()?.takeIf { it.isNotEmpty() }?.clean(MAX_ID),
-            searchKey = searchKeyOf(s.name),
+            searchKey = searchKey,
+            variantKey = ChannelVariants.keyOfNormalized(searchKey),
         )
     }
 
@@ -330,6 +335,8 @@ class CatalogSync(
             categoryId = v.categoryId?.clean(MAX_ID),
             addedAtMs = AddedDate.parse(v.added, now),
             searchKey = searchKeyOf(v.name),
+            language = languageOf(v.name),
+            variantKey = titleKeyOf(v.name),
         )
     }
 
@@ -344,11 +351,22 @@ class CatalogSync(
             categoryId = s.categoryId?.clean(MAX_ID),
             addedAtMs = AddedDate.forSeries(s.added, s.lastModified, now),
             searchKey = searchKeyOf(s.name),
+            language = languageOf(s.name),
+            variantKey = titleKeyOf(s.name),
         )
     }
 
     /** Titre normalisé comme la colonne indexée de la box (`SearchTextNormalizer`, sur le titre brut du fournisseur). */
     private fun searchKeyOf(name: String): String = SearchTextNormalizer.normalize(name.clean(MAX_NAME))
+
+    /**
+     * Colonnes calculées d'un titre, comme la box (`DerivedColumns.compute`, sur le titre gardé) : la langue d'abord, puis la clé
+     * des versions, qui n'existe que pour un titre à langue reconnue (`TitleVersions`) ; pour une chaîne, la clé des variantes
+     * (`ChannelVariants`) se tire du titre normalisé, le même que `search_key`.
+     */
+    private fun languageOf(name: String): String? = ContentLanguage.of(name.clean(MAX_NAME))
+
+    private fun titleKeyOf(name: String): String? = name.clean(MAX_NAME).let { TitleVersions.keyOf(it, ContentLanguage.of(it)) }
 
     private fun failureOf(status: Int): String = if (status == 401 || status == 403) "invalid_credentials" else "unreachable"
 

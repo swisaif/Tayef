@@ -74,6 +74,8 @@ fun sectionOf(apiName: String?): CatalogSection? = CatalogSection.entries.firstO
 class SearchService(
     private val store: CatalogStore,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** Langues affichées (films et séries) : voir [Visibility] ; `null` = toutes. */
+    private val languages: Set<String>? = Visibility.DEFAULT_LANGUAGES,
 ) {
     /** Résultats, ou `null` si le compte n'a pas d'abonnement actif. Une requête sans aucun mot (`"!!!"`) ne trouve rien. */
     suspend fun search(accountId: Long, section: CatalogSection, query: String, limit: Int): List<CatalogItemView>? = withContext(io) {
@@ -81,7 +83,7 @@ class SearchService(
         val normalized = SearchTextNormalizer.normalize(query)
         val tokens = SearchTextNormalizer.tokensOf(normalized).take(MAX_TOKENS)
         if (tokens.isEmpty()) return@withContext emptyList()
-        store.search(sourceId, section, tokens, tokens.joinToString(" "), limit).map { hit -> catalogItemView(section, hit.id, hit.name, hit.image) }
+        store.search(sourceId, section, tokens, tokens.joinToString(" "), limit, Visibility.search(section, languages)).map { hit -> catalogItemView(section, hit.id, hit.name, hit.image) }
     }
 
     companion object {

@@ -1,6 +1,7 @@
 package fr.swisaif.tayef.server.catalog
 
 import fr.swisaif.tayef.data.Category
+import fr.swisaif.tayef.domain.catalog.ContentLanguage
 import java.sql.Connection
 import java.sql.SQLException
 import java.sql.Timestamp
@@ -173,15 +174,23 @@ class CatalogStore(private val dataSource: DataSource) {
      * titre égal à [phrase], puis titre qui commence par elle, puis le reste ; à égalité, l'ordre du fournisseur. Les caractères
      * joker (`%`, `_`, `\`) sont neutralisés dans chaque mot, et rien de la saisie n'entre dans le texte SQL.
      */
-    fun search(sourceId: String, section: CatalogSection, tokens: List<String>, phrase: String, limit: Int): List<SearchHit> {
+    fun search(
+        sourceId: String,
+        section: CatalogSection,
+        tokens: List<String>,
+        phrase: String,
+        limit: Int,
+        visibility: Visibility = Visibility.search(section),
+    ): List<SearchHit> {
         if (tokens.isEmpty()) return emptyList()
-        val sql = "SELECT ${section.idColumn}, name, ${section.imageColumn} FROM ${section.itemTable} WHERE source_id = ? " +
+        val sql = "SELECT ${section.idColumn}, name, ${section.imageColumn} FROM ${section.itemTable} WHERE source_id = ?${visibility.sql} " +
             tokens.joinToString("") { " AND (' ' || search_key) LIKE ? ESCAPE '\\'" } +
             " ORDER BY CASE WHEN search_key = ? THEN 0 WHEN search_key LIKE ? ESCAPE '\\' THEN 1 ELSE 2 END, position LIMIT ?"
         return dataSource.connection.use { c ->
             c.prepareStatement(sql).use { st ->
                 var i = 1
                 st.setString(i++, sourceId)
+                i = visibility.bind(c, st, i)
                 tokens.forEach { st.setString(i++, "% " + escapeLike(it) + "%") }
                 st.setString(i++, phrase)
                 st.setString(i++, escapeLike(phrase) + "%")
@@ -237,6 +246,7 @@ class CatalogStore(private val dataSource: DataSource) {
                 c.rollback()
                 return@use failure
             }
+            chooseDisplayedEntries(c, sourceId, section)
             writeCount(c, sourceId, section, countRows(c, sourceId, section))
             c.commit()
             null
@@ -249,6 +259,36 @@ class CatalogStore(private val dataSource: DataSource) {
             throw e
         } finally {
             sink?.close()
+        }
+    }
+
+    /**
+     * Dans chaque groupe de variantes (même catégorie, même clé), une seule entrée est affichée : la première de l'ordre du
+     * fournisseur, sauf pour les films et les séries où une version en langue principale passe avant une autre (`TitleVersions.rankOf`,
+     * `RoomCatalogStore.putItems` de la box) ; les autres restent en base. Toutes les lignes arrivent affichées : on retire seulement
+     * celles qui ne sont pas la première de leur groupe. Un groupe sans catégorie (`NULL`) reste séparé des autres catégories.
+     * Une seule requête, dans la transaction du remplacement.
+     */
+    private fun chooseDisplayedEntries(c: Connection, sourceId: String, section: CatalogSection) {
+        c.prepareStatement(chooseDisplayedSql(section)).use { st ->
+            var i = 1
+            if (section != CatalogSection.LIVE) st.setArray(i++, c.createArrayOf("text", ContentLanguage.MAIN.toTypedArray()))
+            st.setString(i++, sourceId)
+            st.setString(i, sourceId)
+            st.executeUpdate()
+        }
+    }
+
+    internal companion object {
+        /** La requête de [chooseDisplayedEntries] (paramètres : langues principales sauf pour le Direct, puis deux fois la source). */
+        fun chooseDisplayedSql(section: CatalogSection): String {
+            val rank = if (section == CatalogSection.LIVE) "0" else "CASE WHEN language = ANY(?) THEN 0 ELSE 1 END"
+            val table = section.itemTable
+            val id = section.idColumn
+            return "UPDATE $table t SET is_primary = false FROM (" +
+                "SELECT $id AS rid, row_number() OVER (PARTITION BY category_id, variant_key ORDER BY $rank, position) AS rn " +
+                "FROM $table WHERE source_id = ? AND variant_key IS NOT NULL) r " +
+                "WHERE t.source_id = ? AND t.$id = r.rid AND r.rn > 1"
         }
     }
 
