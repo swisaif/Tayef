@@ -46,10 +46,17 @@ const val SESSION_COOKIE = "__Host-tayef_session"
  * de [publicOrigin] (en-tête `Origin`) quand elle porte le cookie de session ; sans cookie (demande de compte, connexion),
  * une origine présente et différente est refusée aussi. Avec le cookie `SameSite=Strict` et le corps JSON obligatoire.
  */
-fun Route.authRoutes(auth: AuthService, publicOrigin: String) {
+fun Route.authRoutes(auth: AuthService, publicOrigin: String, guard: ClientGuard? = null) {
     route("/api") {
         post("/accounts") {
             if (!call.sameOrigin(publicOrigin)) return@post call.forbidden()
+            // Limite par client réel (#162) : chaque demande compte, acceptée ou non ; même réponse que le plafond global.
+            guard?.let { g ->
+                val key = g.clientKey(call)
+                val wait = g.requests.waitMs(key)
+                if (wait > 0) return@post call.tooMany(wait, "too_many_requests")
+                g.requests.hit(key)
+            }
             val body = call.receive<AccountRequest>()
             when (auth.request(body.email, body.password)) {
                 AuthService.RequestResult.ACCEPTED -> call.respond(HttpStatusCode.Accepted, AccountRequested())
@@ -60,8 +67,18 @@ fun Route.authRoutes(auth: AuthService, publicOrigin: String) {
         }
         post("/session") {
             if (!call.sameOrigin(publicOrigin)) return@post call.forbidden()
+            // Limite par client réel (#162), vérifiée avant tout calcul d'Argon2id ; même réponse que la limite par adresse.
+            val clientKey = guard?.clientKey(call)
+            if (guard != null && clientKey != null) {
+                val wait = guard.logins.waitMs(clientKey)
+                if (wait > 0) return@post call.tooMany(wait, "too_many_attempts")
+            }
             val body = call.receive<AccountRequest>()
-            when (val result = auth.login(body.email, body.password)) {
+            val result = auth.login(body.email, body.password)
+            if (guard != null && clientKey != null && (result == LoginResult.Invalid || result is LoginResult.TooManyAttempts)) {
+                guard.logins.hit(clientKey)
+            }
+            when (result) {
                 is LoginResult.Success -> {
                     call.response.cookies.append(sessionCookie(result.token, maxAge = (auth.sessionTtlMs / 1000).toInt()))
                     call.respond(HttpStatusCode.OK, result.account.view())
@@ -125,6 +142,12 @@ private suspend fun ApplicationCall.decide(auth: AuthService, publicOrigin: Stri
         Decision.NOT_FOUND -> notFound()
         Decision.LAST_ADMIN -> respond(HttpStatusCode.Conflict, ErrorBody("last_admin"))
     }
+}
+
+/** 429 avec `Retry-After` (secondes, arrondi au-dessus) et un code neutre. */
+private suspend fun ApplicationCall.tooMany(waitMs: Long, code: String) {
+    response.header(HttpHeaders.RetryAfter, ((waitMs + 999) / 1000).toString())
+    respond(HttpStatusCode.TooManyRequests, ErrorBody(code))
 }
 
 /** Administrateur actif de la session, ou réponse 401 / 403 déjà envoyée et `null`. */
