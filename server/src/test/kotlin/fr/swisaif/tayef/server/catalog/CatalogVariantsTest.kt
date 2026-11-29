@@ -206,7 +206,14 @@ class CatalogVariantsTest {
 
     // ------------------------------------------------------------------------------------------------ Environnement
 
-    private class World(val env: CatalogTestEnv, val browse: BrowseService, val search: SearchService)
+    private inner class World(val env: CatalogTestEnv, val browse: BrowseService, val search: SearchService) {
+        /** Compte actif avec abonnement, créé à la première demande. */
+        val token: String by lazy {
+            val id = env.activeAccount("ami@example.invalid")
+            env.subscribe(id)
+            (runBlocking { env.auth.login("ami@example.invalid", password) } as LoginResult.Success).token
+        }
+    }
 
     private fun world(batchSize: Int = 500): World {
         val env = CatalogTestEnv(fake, batchSize = batchSize)
@@ -222,12 +229,15 @@ class CatalogVariantsTest {
         provider.live(liveJson(l))
     }
 
-    private fun serve(w: World, block: suspend ApplicationTestBuilder.(String) -> Unit) {
-        val id = w.env.activeAccount("ami@example.invalid")
-        w.env.subscribe(id)
-        val token = (runBlocking { w.env.auth.login("ami@example.invalid", password) } as LoginResult.Success).token
+    private fun serve(
+        w: World,
+        browse: BrowseService = w.browse,
+        search: SearchService = w.search,
+        block: suspend ApplicationTestBuilder.(String) -> Unit,
+    ) {
+        val token = w.token
         testApplication {
-            application { tayefModule(w.env.dataSource, w.env.auth, origin, w.env.subscriptions, w.env.catalog, browse = w.browse, search = w.search) }
+            application { tayefModule(w.env.dataSource, w.env.auth, origin, w.env.subscriptions, w.env.catalog, browse = browse, search = search) }
             block(token)
         }
     }
@@ -359,26 +369,42 @@ class CatalogVariantsTest {
     }
 
     @Test
-    fun `a cursor is bound to the visibility of its list`() {
+    fun `showing every language shows the hidden versions, and a cursor does not cross visibilities`() {
         val w = world()
         feed()
+        val everyLanguage = BrowseService(CatalogStore(w.env.dataSource), BrowseStore(w.env.dataSource), languages = null)
+        val everyLanguageSearch = SearchService(CatalogStore(w.env.dataSource), languages = null)
+        var cursor = ""
         serve(w) { token ->
             val first = Json.parseToJsonElement(client.get(token, "/api/me/browse/movie/items?group=movies-latest&limit=2").bodyAsText()).jsonObject
-            val cursor = first["next"]!!.jsonPrimitive.content
+            cursor = first["next"]!!.jsonPrimitive.content
             // Même liste : le curseur sert ; autre section : refusé.
             assertEquals(HttpStatusCode.OK, client.get(token, "/api/me/browse/movie/items?group=movies-latest&limit=2&after=${enc(cursor)}").status)
             assertEquals(HttpStatusCode.BadRequest, client.get(token, "/api/me/browse/series/items?group=series&limit=2&after=${enc(cursor)}").status)
+        }
+        serve(w, browse = everyLanguage, search = everyLanguageSearch) { token ->
+            // Toutes les langues : les entrées affichées des groupes, y compris « TR - Matrix » et « TR - Solo » (une par groupe, jamais plus).
+            assertEquals(ids(0, 4, 5, 7, 8, 9, 11, 13, 14), client.walk(token, "movie", "movies-latest", 100))
+            assertEquals(ids(5), client.search(token, "movie", "matrix"))
+            // Le curseur d'une liste dans les langues affichées ne sert pas pour la même liste dans toutes les langues.
+            assertEquals(HttpStatusCode.BadRequest, client.get(token, "/api/me/browse/movie/items?group=movies-latest&limit=2&after=${enc(cursor)}").status)
         }
     }
 
     @Test
     fun `an item repeated in the answer keeps its last language and key`() {
-        // Le doublon réécrit la ligne (ON CONFLICT DO UPDATE) : langue et clé doivent suivre, sinon « FR - Dup » resterait en langue masquée.
+        // Le doublon réécrit la ligne (ON CONFLICT DO UPDATE) : langue et clé doivent suivre.
         val w = world()
-        val repeated = listOf(T(0, "TR - Dup", "1")) + listOf(T(1, "FR - Autre", "1")) + listOf(T(0, "FR - Dup", "1"))
+        val repeated = listOf(
+            T(0, "TR - Dup", "1"), T(1, "FR - Autre", "1"), T(0, "FR - Dup", "1"), // la langue passe de masquée (tr) à affichée (fr)
+            T(10, "EN - Vieux", "1"), T(11, "FR - Vieux", "1"), T(10, "AR - Neuf", "1"), // la clé passe de « vieux » à « neuf »
+        )
         feed(m = repeated)
         serve(w) { token ->
-            assertEquals(ids(0, 1).sorted(), client.search(token, "movie", "dup") + client.search(token, "movie", "autre"))
+            assertEquals("langue mise à jour : « FR - Dup » est affichée", ids(0), client.search(token, "movie", "dup"))
+            assertEquals(ids(1), client.search(token, "movie", "autre"))
+            assertEquals("clé mise à jour : « AR - Neuf » ne reste pas dans le groupe « vieux »", ids(10), client.search(token, "movie", "neuf"))
+            assertEquals(ids(11), client.search(token, "movie", "vieux"))
         }
     }
 }
