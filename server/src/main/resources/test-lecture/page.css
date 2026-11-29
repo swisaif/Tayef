@@ -1,0 +1,11 @@
+/* Page de test de lecture (ticket #175) : lisible sur téléphone comme sur PC. */
+body { font-family: system-ui, sans-serif; margin: 1rem; max-width: 60rem; background: #0e1a2b; color: #f4f1ea; }
+h1, h2 { color: #3fd0c9; }
+button { font: inherit; padding: .5rem .8rem; margin: .2rem 0; border-radius: .4rem; border: 1px solid #3fd0c9; background: #16263d; color: #f4f1ea; }
+button:focus, button:hover { outline: 2px solid #9b8cff; }
+ul { padding-left: 1rem; }
+.essais { list-style: none; padding: 0; }
+.ext { color: #9b8cff; font-size: .85em; }
+video { width: 100%; max-height: 50vh; background: #000; }
+pre { white-space: pre-wrap; background: #16263d; padding: .6rem; border-radius: .4rem; min-height: 4rem; }
+.alerte { color: #ffb347; }

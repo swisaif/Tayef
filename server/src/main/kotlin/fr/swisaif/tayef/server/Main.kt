@@ -92,7 +92,7 @@ fun main(args: Array<String>) {
         tayefModule(
             dataSource, auth, config.publicOrigin, subscriptions, catalog,
             sync = sync, devices = devices, images = images, clientGuard = ClientGuard(config.trustedProxies, clock),
-            search = SearchService(CatalogStore(dataSource)), stream = stream,
+            search = SearchService(CatalogStore(dataSource)), stream = stream, playTestSource = subscriptions::sourceId,
         )
     }.start(wait = true)
 }
