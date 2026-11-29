@@ -96,7 +96,7 @@ fun main(args: Array<String>) {
             dataSource, auth, config.publicOrigin, subscriptions, catalog,
             sync = sync, devices = devices, images = images, clientGuard = ClientGuard(config.trustedProxies, clock),
             search = SearchService(CatalogStore(dataSource)), stream = stream,
-            browse = BrowseService(CatalogStore(dataSource), BrowseStore(dataSource)),
+            browse = BrowseService(CatalogStore(dataSource), BrowseStore(dataSource)), playTestSource = subscriptions::sourceId,
             variants = VariantsService(CatalogStore(dataSource)),
         )
     }.start(wait = true)
