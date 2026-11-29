@@ -270,20 +270,25 @@ class CatalogStore(private val dataSource: DataSource) {
      * Une seule requête, dans la transaction du remplacement.
      */
     private fun chooseDisplayedEntries(c: Connection, sourceId: String, section: CatalogSection) {
-        val rank = if (section == CatalogSection.LIVE) "0" else "CASE WHEN language = ANY(?) THEN 0 ELSE 1 END"
-        val table = section.itemTable
-        val id = section.idColumn
-        c.prepareStatement(
-            "UPDATE $table t SET is_primary = false FROM (" +
-                "SELECT $id AS rid, row_number() OVER (PARTITION BY category_id, variant_key ORDER BY $rank, position) AS rn " +
-                "FROM $table WHERE source_id = ? AND variant_key IS NOT NULL) r " +
-                "WHERE t.source_id = ? AND t.$id = r.rid AND r.rn > 1",
-        ).use { st ->
+        c.prepareStatement(chooseDisplayedSql(section)).use { st ->
             var i = 1
             if (section != CatalogSection.LIVE) st.setArray(i++, c.createArrayOf("text", ContentLanguage.MAIN.toTypedArray()))
             st.setString(i++, sourceId)
             st.setString(i, sourceId)
             st.executeUpdate()
+        }
+    }
+
+    internal companion object {
+        /** La requête de [chooseDisplayedEntries] (paramètres : langues principales sauf pour le Direct, puis deux fois la source). */
+        fun chooseDisplayedSql(section: CatalogSection): String {
+            val rank = if (section == CatalogSection.LIVE) "0" else "CASE WHEN language = ANY(?) THEN 0 ELSE 1 END"
+            val table = section.itemTable
+            val id = section.idColumn
+            return "UPDATE $table t SET is_primary = false FROM (" +
+                "SELECT $id AS rid, row_number() OVER (PARTITION BY category_id, variant_key ORDER BY $rank, position) AS rn " +
+                "FROM $table WHERE source_id = ? AND variant_key IS NOT NULL) r " +
+                "WHERE t.source_id = ? AND t.$id = r.rid AND r.rn > 1"
         }
     }
 
