@@ -33,6 +33,8 @@ import fr.swisaif.tayef.server.catalog.SearchService
 import fr.swisaif.tayef.server.catalog.searchRoutes
 import fr.swisaif.tayef.server.images.ImageService
 import fr.swisaif.tayef.server.images.imageRoutes
+import fr.swisaif.tayef.server.stream.StreamRelay
+import fr.swisaif.tayef.server.stream.streamRoutes
 import fr.swisaif.tayef.server.catalog.catalogRoutes
 import fr.swisaif.tayef.server.device.DeviceService
 import fr.swisaif.tayef.server.device.deviceRoutes
@@ -73,6 +75,7 @@ fun Application.tayefModule(
     devices: DeviceService? = null,
     /** Limites par client réel (#162). `null` dans les essais qui n'en ont pas besoin ; toujours donné par `main`. */
     clientGuard: ClientGuard? = null,
+    stream: StreamRelay? = null,
 ) {
     // Corps de requête bornés (#157) : les routes ne reçoivent que de petits JSON (e-mail, mot de passe…), sauf les envois
     // de synchronisation de la reprise et des favoris (#170), jusqu'à 200 écritures.
@@ -110,6 +113,7 @@ fun Application.tayefModule(
         sync?.let { syncRoutes(auth, it, publicOrigin) }
         images?.let { imageRoutes(auth, it) }
         search?.let { searchRoutes(auth, it) }
+        stream?.let { streamRoutes(auth, it) }
         devices?.let { deviceRoutes(auth, it, publicOrigin) }
         get("/api/health") {
             val databaseUp = withContext(Dispatchers.IO) {

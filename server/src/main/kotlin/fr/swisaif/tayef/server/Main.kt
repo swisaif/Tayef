@@ -17,6 +17,8 @@ import fr.swisaif.tayef.server.net.GuardedClient
 import fr.swisaif.tayef.server.subscription.CredentialCipher
 import fr.swisaif.tayef.server.subscription.SubscriptionService
 import fr.swisaif.tayef.server.subscription.SubscriptionStore
+import fr.swisaif.tayef.server.stream.PlaybackLimiter
+import fr.swisaif.tayef.server.stream.StreamRelay
 import fr.swisaif.tayef.server.subscription.XtreamClient
 import fr.swisaif.tayef.server.sync.SyncService
 import fr.swisaif.tayef.server.sync.SyncStore
@@ -77,12 +79,20 @@ fun main(args: Array<String>) {
         GuardedClient(connectTimeoutMs = 5_000, readTimeoutMs = 10_000, callTimeoutMs = 15_000, maxConcurrent = ImageService.FETCH_SLOTS),
         clock,
     )
+    // Relais vidéo (#169) : client gardé sans durée totale (un film dure des heures, le Direct ne finit pas), délai de
+    // lecture de 30 s entre deux paquets, 64 lectures ouvertes au plus pour tout le serveur ; 2 contenus par compte.
+    val stream = StreamRelay(
+        subscriptions::source,
+        dataSource,
+        GuardedClient(connectTimeoutMs = 5_000, readTimeoutMs = 30_000, callTimeoutMs = 0, maxConcurrent = 64),
+        PlaybackLimiter(clock),
+    )
     Runtime.getRuntime().addShutdownHook(Thread { images.close(); catalog.close(); dataSource.close() })
     embeddedServer(Netty, host = config.host, port = config.port) {
         tayefModule(
             dataSource, auth, config.publicOrigin, subscriptions, catalog,
             sync = sync, devices = devices, images = images, clientGuard = ClientGuard(config.trustedProxies, clock),
-            search = SearchService(CatalogStore(dataSource)),
+            search = SearchService(CatalogStore(dataSource)), stream = stream,
         )
     }.start(wait = true)
 }

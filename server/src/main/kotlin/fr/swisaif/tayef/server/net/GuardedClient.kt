@@ -5,6 +5,8 @@ import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import java.io.Closeable
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -13,6 +15,7 @@ import java.net.Proxy
 import java.net.UnknownHostException
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Résolution d'un nom d'hôte (injectable : les tests n'utilisent jamais le DNS réel). */
 fun interface HostResolver {
@@ -40,6 +43,39 @@ sealed interface FetchResult {
 
     /** Trop de lectures en cours. */
     data object Busy : FetchResult
+}
+
+/** Résultat de [GuardedClient.open] : jamais de message d'erreur ni d'adresse. */
+sealed interface OpenResult {
+    class Open(val upstream: Upstream) : OpenResult {
+        override fun toString(): String = "OpenResult.Open(<masqué>)"
+    }
+
+    data object Blocked : OpenResult
+    data object Unreachable : OpenResult
+    data object Busy : OpenResult
+}
+
+/**
+ * Réponse du fournisseur ouverte en flux (relais vidéo, #169). Seuls le code, quelques en-têtes choisis par l'appelant et
+ * le corps sont lisibles ; l'adresse ne l'est pas. [close] ferme la connexion et libère la place du client (une seule fois).
+ */
+class Upstream internal constructor(private val response: Response, private val release: () -> Unit) : Closeable {
+    val status: Int get() = response.code
+    val contentLength: Long get() = response.body.contentLength()
+    val body: InputStream get() = response.body.byteStream()
+
+    fun header(name: String): String? = response.header(name)
+
+    override fun close() {
+        try {
+            response.close()
+        } finally {
+            release()
+        }
+    }
+
+    override fun toString(): String = "Upstream(<masqué>)"
 }
 
 /** Levée par la résolution si une adresse est refusée ; sans message. */
@@ -180,26 +216,13 @@ class GuardedClient(
     }
 
     private fun <T> readOnce(url: HttpUrl, maxBytes: Long, handle: CancelHandle?, consume: (Int, InputStream) -> T): Hop<T> {
-        if (handle?.cancelled == true) return Hop.Done(ReadResult.Unreachable)
-        if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.host.isEmpty()) return Hop.Done(ReadResult.Blocked)
-        val addresses = try {
-            resolver.resolve(url.host)
-        } catch (e: IOException) {
-            return Hop.Done(ReadResult.Unreachable)
-        } catch (e: RuntimeException) {
-            return Hop.Done(ReadResult.Unreachable)
+        val response = when (val exec = execute(url, emptyMap(), handle)) {
+            is Exec.Got -> exec.response
+            Exec.Blocked -> return Hop.Done(ReadResult.Blocked)
+            Exec.Unreachable -> return Hop.Done(ReadResult.Unreachable)
         }
-        if (addresses.isEmpty()) return Hop.Done(ReadResult.Unreachable)
-        // Une seule adresse refusée suffit : on ne choisit pas « la bonne » parmi elles.
-        if (addresses.any { AddressGuard.isBlocked(it, allowLoopback) }) return Hop.Done(ReadResult.Blocked)
-
-        // Connexion aux adresses vérifiées, pour ce nom seulement : aucune seconde résolution.
-        val verified = Dns { name -> if (name.equals(url.host, ignoreCase = true)) addresses else throw BlockedAddressException() }
-        val client = base.newBuilder().dns(verified).build()
         return try {
-            val call = client.newCall(Request.Builder().url(url).header("User-Agent", userAgent).get().build())
-            handle?.attach(call)
-            call.execute().use { response ->
+            response.use {
                 if (response.isRedirect) {
                     val next = response.header("Location")?.let { url.resolve(it) } ?: return Hop.Done(ReadResult.Unreachable)
                     return Hop.Redirect(next)
@@ -224,6 +247,77 @@ class GuardedClient(
             Hop.Done(if (e.isBlocked()) ReadResult.Blocked else ReadResult.Unreachable)
         } catch (e: RuntimeException) {
             Hop.Done(ReadResult.Unreachable)
+        }
+    }
+
+    private sealed interface Exec {
+        class Got(val response: Response) : Exec
+        data object Blocked : Exec
+        data object Unreachable : Exec
+    }
+
+    /**
+     * Une requête vers [url], **après** la garde : hôte résolu une fois, toutes ses adresses vérifiées, connexion à ces
+     * adresses seulement. Rend la réponse ouverte (à fermer par l'appelant), sans jamais suivre de redirection.
+     */
+    private fun execute(url: HttpUrl, headers: Map<String, String>, handle: CancelHandle?): Exec {
+        if (handle?.cancelled == true) return Exec.Unreachable
+        if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.host.isEmpty()) return Exec.Blocked
+        val addresses = try {
+            resolver.resolve(url.host)
+        } catch (e: IOException) {
+            return Exec.Unreachable
+        } catch (e: RuntimeException) {
+            return Exec.Unreachable
+        }
+        if (addresses.isEmpty()) return Exec.Unreachable
+        // Une seule adresse refusée suffit : on ne choisit pas « la bonne » parmi elles.
+        if (addresses.any { AddressGuard.isBlocked(it, allowLoopback) }) return Exec.Blocked
+
+        // Connexion aux adresses vérifiées, pour ce nom seulement : aucune seconde résolution.
+        val verified = Dns { name -> if (name.equals(url.host, ignoreCase = true)) addresses else throw BlockedAddressException() }
+        val client = base.newBuilder().dns(verified).build()
+        return try {
+            val request = Request.Builder().url(url).header("User-Agent", userAgent).apply { headers.forEach { (k, v) -> header(k, v) } }.get().build()
+            val call = client.newCall(request)
+            handle?.attach(call)
+            Exec.Got(call.execute())
+        } catch (e: IOException) {
+            if (e.isBlocked()) Exec.Blocked else Exec.Unreachable
+        } catch (e: RuntimeException) {
+            Exec.Unreachable
+        }
+    }
+
+    /**
+     * Ouvre [url] **en flux** pour le relais vidéo (ticket #169) : mêmes gardes que [read] à chaque adresse (redirections
+     * comprises), [headers] envoyés à chaque requête (`Range`…), aucune limite de taille ni de durée totale (seulement les
+     * délais de connexion et de lecture du client). La réponse reste ouverte : [Upstream.close] la ferme et libère la place.
+     */
+    fun open(url: HttpUrl, headers: Map<String, String>, handle: CancelHandle? = null): OpenResult {
+        if (!slots.tryAcquire()) return OpenResult.Busy
+        val released = AtomicBoolean(false)
+        val release = { if (released.compareAndSet(false, true)) slots.release() }
+        try {
+            var current = url
+            repeat(maxRedirects + 1) {
+                when (val exec = execute(current, headers, handle)) {
+                    Exec.Blocked -> return OpenResult.Blocked.also { release() }
+                    Exec.Unreachable -> return OpenResult.Unreachable.also { release() }
+                    is Exec.Got -> {
+                        val response = exec.response
+                        if (!response.isRedirect) return OpenResult.Open(Upstream(response, release))
+                        val next = response.header("Location")?.let { current.resolve(it) }
+                        response.close()
+                        current = next ?: return OpenResult.Unreachable.also { release() }
+                    }
+                }
+            }
+            release()
+            return OpenResult.Unreachable
+        } catch (e: Throwable) {
+            release()
+            throw e
         }
     }
 
