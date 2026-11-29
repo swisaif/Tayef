@@ -104,7 +104,7 @@ fun Application.tayefModule(
         authRoutes(auth, publicOrigin, clientGuard)
         subscriptions?.let { subscriptionRoutes(auth, it, publicOrigin) }
         catalog?.let { catalogRoutes(auth, it, publicOrigin) }
-        sync?.let { syncRoutes(auth, it, publicOrigin) }
+        sync?.let { syncRoutes(auth, it, publicOrigin, devices) }
         images?.let { imageRoutes(auth, it) }
         devices?.let { deviceRoutes(auth, it, publicOrigin) }
         get("/api/health") {
