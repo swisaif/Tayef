@@ -56,8 +56,13 @@ services:
       # Heures entre deux synchronisations du catalogue d'un abonnement (#164), de 1 à 168. Jamais vide : le serveur la
       # refuserait ; 12 si deploy/.env ne la donne pas.
       TAYEF_CATALOG_REFRESH_HOURS: ${TAYEF_CATALOG_REFRESH_HOURS:-12}
+      # Cache disque des images réduites (#168), sur le volume image-cache (gardé d'un redémarrage à l'autre).
+      TAYEF_IMAGE_CACHE_DIR: /var/cache/tayef-images
+      TAYEF_IMAGE_CACHE_MB: ${TAYEF_IMAGE_CACHE_MB:-512}
       # Seul proxy de confiance : Caddy, à adresse fixe (limite par client réel, ticket #162).
       TAYEF_TRUSTED_PROXIES: 172.30.0.10
+    volumes:
+      - image-cache:/var/cache/tayef-images
     networks:
       - tayef
 
@@ -91,3 +96,4 @@ volumes:
   db-data:
   caddy-data:
   caddy-config:
+  image-cache:

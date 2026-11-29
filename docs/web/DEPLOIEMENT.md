@@ -97,6 +97,7 @@ Générer les valeurs, puis les coller dans `.env` (`nano .env`) :
 | `TAYEF_CREDENTIALS_KEY` | `openssl rand -base64 32` — **à copier aussi dans votre gestionnaire de mots de passe** : sans elle, les abonnements enregistrés (et ceux des sauvegardes) sont illisibles |
 | `TAYEF_BACKUP_AGE_RECIPIENT` | clé publique des sauvegardes, voir ci-dessous |
 | `TAYEF_CATALOG_REFRESH_HOURS` | facultatif : heures entre deux synchronisations du catalogue (1 à 168, 12 par défaut) |
+| `TAYEF_IMAGE_CACHE_MB` | facultatif : taille maximale du cache des affiches réduites, en Mio (512 par défaut) ; prévoir cet espace sur le disque du VPS |
 
 **Clé des sauvegardes** (age) : le VPS chiffre avec la clé publique ; seule la clé privée déchiffre, et elle ne reste
 **pas** sur le VPS.
