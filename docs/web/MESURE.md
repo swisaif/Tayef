@@ -53,12 +53,35 @@ les certificats https normalement. Il prend la même identité que la box auprè
 
 Essais du script (sans fournisseur réel, avec un faux serveur Xtream local) : `bash deploy/test/test_measure.sh`.
 
-## Étape 2 — lecture dans les navigateurs (après #174 et #169)
+## Étape 2 — lecture dans les navigateurs (serveur installé)
 
-Page de test réservée à l'administrateur, lecture à travers le relais. Une case = **lit / ne lit pas / saccades**, à
-remplir par le propriétaire (aucun résultat inventé).
+Une fois le serveur installé (`docs/web/DEPLOIEMENT.md`, administrateur créé), ouvrir sur chaque appareil :
 
-| Appareil | Lieu | Direct (HLS) | Film MP4 | Film MKV | Épisode | Avance rapide |
+```
+https://VOTRE_DOMAINE/test/lecture
+```
+
+1. **Se connecter** avec l'adresse e-mail et le mot de passe de l'administrateur (page réservée à l'administrateur).
+2. La première fois, **enregistrer l'abonnement IPTV** dans le formulaire : le serveur le vérifie chez le fournisseur, le
+   chiffre, puis copie le catalogue (quelques minutes) ; la page se recharge toute seule à la fin.
+3. Pour chaque ligne de la grille, toucher un contenu :
+   - **Films** : jusqu'à deux par format (MP4, MKV…) ; quand l'image apparaît, toucher « Avancer au milieu » ;
+   - **Direct** : d'abord « lecteur du navigateur », puis « mpegts.js » (bibliothèque de lecture chargée à la demande depuis
+     jsDelivr, vérifiée par son empreinte) ;
+   - **Épisodes** : seulement quand l'ouverture des séries existera sur le web (#167) ; un film suffit (même transport).
+4. Toucher **« Copier le résultat »** et coller le texte dans un commentaire du ticket #175 (il contient le navigateur et
+   les résultats, jamais d'adresse ni d'identifiant). Ajouter le lieu (France, Tunisie) et le réseau (Wi-Fi, 4G).
+
+La page dit pour chaque essai : « lit » (et le temps jusqu'à la première image), une erreur, ou « pas de lecture en
+20 s ». Tout passe par le relais du serveur : le navigateur ne voit jamais l'adresse du fournisseur.
+
+Ce qui a été vérifié avant (Chromium, faux fournisseur local, `TAYEF_BROWSER=1 bash ./gradlew -p server test --tests
+"*BrowserPlaybackTest*"`) : connexion, refus et enregistrement de l'abonnement, film relayé et avance, Direct par
+mpegts.js, résumé sans adresse ni identifiant. Pas encore : Firefox, Safari, téléphones, vrai fournisseur.
+
+Une case = **lit / ne lit pas / saccades**, à remplir par le propriétaire (aucun résultat inventé).
+
+| Appareil | Lieu | Direct (natif) | Direct (mpegts.js) | Film MP4 | Film MKV | Avance rapide |
 |---|---|---|---|---|---|---|
 | PC — Chrome | France | | | | | |
 | PC — Firefox | France | | | | | |
@@ -66,6 +89,10 @@ remplir par le propriétaire (aucun résultat inventé).
 | iPhone — Safari | France | | | | | |
 | Android — Chrome | Tunisie | | | | | |
 | iPhone — Safari | Tunisie | | | | | |
+
+**Ce que ça décide** (#176, technologie de l'interface web) : si le Direct ne lit qu'avec mpegts.js et pas sur iPhone, il
+faudra réécrire les listes HLS dans le relais (ADR-169-01) ; si les films MKV ne lisent pas sur un appareil, la page
+l'indiquera à l'utilisateur.
 
 ## Résultats
 
