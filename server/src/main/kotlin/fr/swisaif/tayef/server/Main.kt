@@ -6,6 +6,8 @@ import fr.swisaif.tayef.server.auth.AuthService
 import fr.swisaif.tayef.server.auth.ClientGuard
 import fr.swisaif.tayef.server.auth.LoginThrottle
 import fr.swisaif.tayef.server.auth.PasswordHasher
+import fr.swisaif.tayef.server.catalog.BrowseService
+import fr.swisaif.tayef.server.catalog.BrowseStore
 import fr.swisaif.tayef.server.catalog.CatalogStore
 import fr.swisaif.tayef.server.catalog.CatalogSync
 import fr.swisaif.tayef.server.catalog.SearchService
@@ -92,7 +94,8 @@ fun main(args: Array<String>) {
         tayefModule(
             dataSource, auth, config.publicOrigin, subscriptions, catalog,
             sync = sync, devices = devices, images = images, clientGuard = ClientGuard(config.trustedProxies, clock),
-            search = SearchService(CatalogStore(dataSource)), stream = stream, playTestSource = subscriptions::sourceId,
+            search = SearchService(CatalogStore(dataSource)), stream = stream,
+            browse = BrowseService(CatalogStore(dataSource), BrowseStore(dataSource)), playTestSource = subscriptions::sourceId,
         )
     }.start(wait = true)
 }

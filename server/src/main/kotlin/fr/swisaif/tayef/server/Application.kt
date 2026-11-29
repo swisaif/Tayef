@@ -29,7 +29,9 @@ import fr.swisaif.tayef.server.auth.AuthService
 import fr.swisaif.tayef.server.auth.ClientGuard
 import fr.swisaif.tayef.server.auth.authRoutes
 import fr.swisaif.tayef.server.catalog.CatalogSync
+import fr.swisaif.tayef.server.catalog.BrowseService
 import fr.swisaif.tayef.server.catalog.SearchService
+import fr.swisaif.tayef.server.catalog.browseRoutes
 import fr.swisaif.tayef.server.catalog.searchRoutes
 import fr.swisaif.tayef.server.images.ImageService
 import fr.swisaif.tayef.server.images.imageRoutes
@@ -73,6 +75,7 @@ fun Application.tayefModule(
     sync: SyncService? = null,
     images: ImageService? = null,
     search: SearchService? = null,
+    browse: BrowseService? = null,
     devices: DeviceService? = null,
     /** Limites par client réel (#162). `null` dans les essais qui n'en ont pas besoin ; toujours donné par `main`. */
     clientGuard: ClientGuard? = null,
@@ -116,6 +119,7 @@ fun Application.tayefModule(
         sync?.let { syncRoutes(auth, it, publicOrigin) }
         images?.let { imageRoutes(auth, it) }
         search?.let { searchRoutes(auth, it) }
+        browse?.let { browseRoutes(auth, it) }
         stream?.let { streamRoutes(auth, it) }
         playTestSource?.let { playbackTestRoutes(auth, dataSource, it) }
         devices?.let { deviceRoutes(auth, it, publicOrigin) }
