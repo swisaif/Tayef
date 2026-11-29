@@ -19,6 +19,7 @@ import fr.swisaif.tayef.server.subscription.SubscriptionStore
 import fr.swisaif.tayef.server.subscription.XtreamClient
 import io.ktor.http.ContentType
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.request.path
 import io.ktor.server.response.respondText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -29,11 +30,15 @@ import javax.sql.DataSource
 /** Faux fournisseur Xtream des tests du catalogue (#165) : une réponse par action, `[]` par défaut. */
 class Provider(val fake: FakeXtream) {
     private val answers = HashMap<String, suspend ApplicationCall.() -> Unit>()
+    private val pictures = HashMap<String, suspend ApplicationCall.() -> Unit>()
 
     init {
         fake.handler = {
             val action = request.queryParameters["action"]
-            if (action == null) {
+            val path = request.path()
+            if (path.startsWith("/pics/")) {
+                (pictures[path] ?: { respondText("absent", status = io.ktor.http.HttpStatusCode.NotFound) }).invoke(this)
+            } else if (action == null) {
                 respondText(fake.userInfo(), ContentType.Application.Json)
             } else {
                 (answers[action] ?: { respondText("[]", ContentType.Application.Json) }).invoke(this)
@@ -43,6 +48,11 @@ class Provider(val fake: FakeXtream) {
 
     fun answer(action: String, body: suspend ApplicationCall.() -> Unit) {
         answers[action] = body
+    }
+
+    /** Une image du fournisseur à l'adresse `/pics/…` (#168). */
+    fun picture(path: String, body: suspend ApplicationCall.() -> Unit) {
+        pictures[path] = body
     }
 
     fun text(action: String, json: String) = answer(action) { respondText(json, ContentType.Application.Json) }

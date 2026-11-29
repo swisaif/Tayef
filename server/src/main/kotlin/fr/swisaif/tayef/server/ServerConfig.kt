@@ -15,7 +15,9 @@ import fr.swisaif.tayef.server.subscription.CredentialKey
  *   (`openssl rand -base64 32`), jamais dans la base ni dans Git (#160) ; le serveur refuse de démarrer sans elle ;
  * - `TAYEF_CATALOG_REFRESH_HOURS` (facultatif, 1 à 168, défaut 12) : heures entre deux synchronisations du catalogue (#164) ;
  * - `TAYEF_TRUSTED_PROXIES` (facultatif, aucun par défaut) : proxys de confiance (adresses ou plages CIDR, ex. Caddy) dont
- *   l'en-tête `X-Forwarded-For` donne l'adresse réelle du client (#162).
+ *   l'en-tête `X-Forwarded-For` donne l'adresse réelle du client (#162) ;
+ * - `TAYEF_IMAGE_CACHE_DIR` (facultatif, défaut `/tmp/tayef-images`) et `TAYEF_IMAGE_CACHE_MB` (facultatif, 16 à 100 000, défaut 512) :
+ *   cache disque des images réduites (#168) ; le dossier doit être écrivable par le serveur (volume en production).
  */
 data class ServerConfig(
     val host: String,
@@ -27,6 +29,9 @@ data class ServerConfig(
     val catalogRefreshHours: Int = DEFAULT_REFRESH_HOURS,
     /** Proxys de confiance pour l'adresse réelle du client (#162). */
     val trustedProxies: TrustedProxies = TrustedProxies.NONE,
+    /** Dossier du cache disque des images réduites et sa taille maximale en Mio (#168). */
+    val imageCacheDir: String = DEFAULT_IMAGE_DIR,
+    val imageCacheMb: Int = DEFAULT_IMAGE_MB,
 ) {
 
     companion object {
@@ -48,9 +53,16 @@ data class ServerConfig(
                 raw.toIntOrNull()?.takeIf { it in 1..MAX_REFRESH_HOURS } ?: throw IllegalStateException("TAYEF_CATALOG_REFRESH_HOURS invalide (1 à 168)")
             } ?: DEFAULT_REFRESH_HOURS,
             trustedProxies = TrustedProxies.parse(env["TAYEF_TRUSTED_PROXIES"]),
+            imageCacheDir = env["TAYEF_IMAGE_CACHE_DIR"]?.also { if (it.isBlank()) throw IllegalStateException("TAYEF_IMAGE_CACHE_DIR vide") } ?: DEFAULT_IMAGE_DIR,
+            imageCacheMb = env["TAYEF_IMAGE_CACHE_MB"]?.let { raw ->
+                raw.toIntOrNull()?.takeIf { it in 16..MAX_IMAGE_MB } ?: throw IllegalStateException("TAYEF_IMAGE_CACHE_MB invalide (16 à 100000)")
+            } ?: DEFAULT_IMAGE_MB,
         )
 
         const val DEFAULT_REFRESH_HOURS = 12
+        const val DEFAULT_IMAGE_DIR = "/tmp/tayef-images"
+        const val DEFAULT_IMAGE_MB = 512
+        private const val MAX_IMAGE_MB = 100_000
         private const val MAX_REFRESH_HOURS = 168
 
         private val ORIGIN = Regex("""^(https://[a-z0-9.-]+(:\d{1,5})?|http://(localhost|127\.0\.0\.1)(:\d{1,5})?)$""")

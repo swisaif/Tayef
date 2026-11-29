@@ -160,6 +160,14 @@ class ServerTest {
         listOf("0", "169", "x", "").forEach { bad ->
             assertThrows(bad, IllegalStateException::class.java) { ServerConfig.fromEnvironment(env + ("TAYEF_CATALOG_REFRESH_HOURS" to bad)) }
         }
+        // Cache des images réduites (#168) : facultatif, avec des valeurs sûres par défaut.
+        assertEquals(listOf("/tmp/tayef-images", 512), listOf(config.imageCacheDir, config.imageCacheMb))
+        val tuned = ServerConfig.fromEnvironment(env + ("TAYEF_IMAGE_CACHE_DIR" to "/var/cache/tayef") + ("TAYEF_IMAGE_CACHE_MB" to "2048"))
+        assertEquals(listOf("/var/cache/tayef", 2048), listOf(tuned.imageCacheDir, tuned.imageCacheMb))
+        listOf("0", "15", "100001", "x", "").forEach { bad ->
+            assertThrows(bad, IllegalStateException::class.java) { ServerConfig.fromEnvironment(env + ("TAYEF_IMAGE_CACHE_MB" to bad)) }
+        }
+        assertThrows(IllegalStateException::class.java) { ServerConfig.fromEnvironment(env + ("TAYEF_IMAGE_CACHE_DIR" to " ")) }
         listOf("http://example.invalid", "https://example.invalid/", "https://example.invalid/chemin", "example.invalid").forEach { bad ->
             assertThrows(bad, IllegalStateException::class.java) { ServerConfig.fromEnvironment(env + ("TAYEF_PUBLIC_ORIGIN" to bad)) }
         }

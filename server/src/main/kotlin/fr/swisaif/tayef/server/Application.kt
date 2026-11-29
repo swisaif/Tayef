@@ -29,6 +29,8 @@ import fr.swisaif.tayef.server.auth.AuthService
 import fr.swisaif.tayef.server.auth.ClientGuard
 import fr.swisaif.tayef.server.auth.authRoutes
 import fr.swisaif.tayef.server.catalog.CatalogSync
+import fr.swisaif.tayef.server.images.ImageService
+import fr.swisaif.tayef.server.images.imageRoutes
 import fr.swisaif.tayef.server.catalog.catalogRoutes
 import fr.swisaif.tayef.server.device.DeviceService
 import fr.swisaif.tayef.server.device.deviceRoutes
@@ -64,6 +66,7 @@ fun Application.tayefModule(
     subscriptions: SubscriptionService? = null,
     catalog: CatalogSync? = null,
     sync: SyncService? = null,
+    images: ImageService? = null,
     devices: DeviceService? = null,
     /** Limites par client réel (#162). `null` dans les essais qui n'en ont pas besoin ; toujours donné par `main`. */
     clientGuard: ClientGuard? = null,
@@ -102,6 +105,7 @@ fun Application.tayefModule(
         subscriptions?.let { subscriptionRoutes(auth, it, publicOrigin) }
         catalog?.let { catalogRoutes(auth, it, publicOrigin) }
         sync?.let { syncRoutes(auth, it, publicOrigin) }
+        images?.let { imageRoutes(auth, it) }
         devices?.let { deviceRoutes(auth, it, publicOrigin) }
         get("/api/health") {
             val databaseUp = withContext(Dispatchers.IO) {
