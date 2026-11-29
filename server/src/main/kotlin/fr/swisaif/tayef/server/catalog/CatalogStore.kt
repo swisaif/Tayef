@@ -22,6 +22,9 @@ class CatalogRecord(
     }
 }
 
+/** Un résultat de recherche : identifiant, titre brut et adresse de l'image (jamais envoyée au navigateur, #168). */
+class SearchHit(val id: String, val name: String, val image: String?)
+
 /**
  * Écriture des lignes d'une section dans la transaction de remplacement : elles arrivent une à une (lecture en flux), elles
  * sont écrites par lots ([batchSize]) ; rien n'est gardé en mémoire au-delà d'un lot. Un élément déjà vu dans la même réponse
@@ -163,6 +166,32 @@ class CatalogStore(private val dataSource: DataSource) {
             st.executeQuery().use { it.next() }
         }
     }
+
+    /**
+     * Recherche dans la copie de [sourceId] (ticket #166) : tous les mots de [tokens] (déjà normalisés par `SearchTextNormalizer`)
+     * doivent commencer un mot de `search_key` (**préfixe de mot**, comme la recherche FTS de la box). Classement de la box :
+     * titre égal à [phrase], puis titre qui commence par elle, puis le reste ; à égalité, l'ordre du fournisseur. Les caractères
+     * joker (`%`, `_`, `\`) sont neutralisés dans chaque mot, et rien de la saisie n'entre dans le texte SQL.
+     */
+    fun search(sourceId: String, section: CatalogSection, tokens: List<String>, phrase: String, limit: Int): List<SearchHit> {
+        if (tokens.isEmpty()) return emptyList()
+        val sql = "SELECT ${section.idColumn}, name, ${section.imageColumn} FROM ${section.itemTable} WHERE source_id = ? " +
+            tokens.joinToString("") { " AND (' ' || search_key) LIKE ? ESCAPE '\\'" } +
+            " ORDER BY CASE WHEN search_key = ? THEN 0 WHEN search_key LIKE ? ESCAPE '\\' THEN 1 ELSE 2 END, position LIMIT ?"
+        return dataSource.connection.use { c ->
+            c.prepareStatement(sql).use { st ->
+                var i = 1
+                st.setString(i++, sourceId)
+                tokens.forEach { st.setString(i++, "% " + escapeLike(it) + "%") }
+                st.setString(i++, phrase)
+                st.setString(i++, escapeLike(phrase) + "%")
+                st.setInt(i, limit)
+                st.executeQuery().use { rs -> buildList { while (rs.next()) add(SearchHit(rs.getString(1), rs.getString(2), rs.getString(3))) } }
+            }
+        }
+    }
+
+    private fun escapeLike(text: String): String = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
     /** Adresse de l'image d'un élément de la copie de [sourceId] (logo, affiche ou jaquette), ou `null` s'il n'en a pas (#168). */
     fun imageUrl(sourceId: String, section: CatalogSection, itemId: String): String? = dataSource.connection.use { c ->
