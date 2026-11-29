@@ -28,6 +28,8 @@ import kotlinx.coroutines.withContext
 import fr.swisaif.tayef.server.auth.AuthService
 import fr.swisaif.tayef.server.auth.authRoutes
 import fr.swisaif.tayef.server.catalog.CatalogSync
+import fr.swisaif.tayef.server.catalog.SearchService
+import fr.swisaif.tayef.server.catalog.searchRoutes
 import fr.swisaif.tayef.server.images.ImageService
 import fr.swisaif.tayef.server.images.imageRoutes
 import fr.swisaif.tayef.server.catalog.catalogRoutes
@@ -66,6 +68,7 @@ fun Application.tayefModule(
     catalog: CatalogSync? = null,
     sync: SyncService? = null,
     images: ImageService? = null,
+    search: SearchService? = null,
     devices: DeviceService? = null,
 ) {
     // Corps de requête bornés (#157) : les routes ne reçoivent que de petits JSON (e-mail, mot de passe…), sauf les envois
@@ -103,6 +106,7 @@ fun Application.tayefModule(
         catalog?.let { catalogRoutes(auth, it, publicOrigin) }
         sync?.let { syncRoutes(auth, it, publicOrigin) }
         images?.let { imageRoutes(auth, it) }
+        search?.let { searchRoutes(auth, it) }
         devices?.let { deviceRoutes(auth, it, publicOrigin) }
         get("/api/health") {
             val databaseUp = withContext(Dispatchers.IO) {
