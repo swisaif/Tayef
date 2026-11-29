@@ -1,6 +1,5 @@
 package fr.swisaif.tayef.data
 
-import android.net.Uri
 import android.util.Base64
 import fr.swisaif.tayef.data.paging.CatalogReader
 import fr.swisaif.tayef.domain.Clock
@@ -590,7 +589,7 @@ class XtreamRepository(
      */
     fun replayUrls(streamId: String, programme: ArchiveProgramme, offsetMinutes: Int): Pair<String, String>? {
         val c = credentials ?: return null
-        return CatchUp.urls(c.server, Uri.encode(c.username), Uri.encode(c.password), streamId, programme, offsetMinutes)
+        return CatchUp.urls(c.server, XtreamPaths.encode(c.username), XtreamPaths.encode(c.password), streamId, programme, offsetMinutes)
     }
 
     // ------------------------------------------------------------- Recherche
@@ -693,7 +692,7 @@ class XtreamRepository(
 
     fun liveItem(streamId: String, name: String, icon: String?, number: Int? = null): PlayItem {
         val c = creds()
-        val base = "${c.server}/live/${Uri.encode(c.username)}/${Uri.encode(c.password)}/$streamId"
+        val base = XtreamPaths.liveBase(c.server, c.username, c.password, streamId)
         val favorite = FavoriteItem(ContentType.LIVE, streamId, name, icon, sourceId = c.sourceId)
         return if (c.outputFormat == "m3u8") {
             PlayItem(
@@ -714,7 +713,7 @@ class XtreamRepository(
 
     fun movieItem(id: String, title: String, extension: String?, image: String?, info: PlayInfo? = null): PlayItem {
         val c = creds()
-        val url = "${c.server}/movie/${Uri.encode(c.username)}/${Uri.encode(c.password)}/$id.${ext(extension)}"
+        val url = XtreamPaths.movie(c.server, c.username, c.password, id, extension)
         return PlayItem(
             title = title,
             url = url,
@@ -737,7 +736,7 @@ class XtreamRepository(
         next: Episode? = null,
     ): PlayItem {
         val c = creds()
-        val url = "${c.server}/series/${Uri.encode(c.username)}/${Uri.encode(c.password)}/${episode.id}.${ext(episode.extension)}"
+        val url = XtreamPaths.episode(c.server, c.username, c.password, episode.id, episode.extension)
         return PlayItem(
             title = episode.title,
             url = url,
@@ -790,8 +789,6 @@ class XtreamRepository(
         }
 
     private fun creds(): Credentials = credentials ?: throw IllegalStateException("Aucun compte connecté.")
-
-    private fun ext(raw: String?): String = raw?.trim()?.trimStart('.')?.takeIf { it.isNotBlank() } ?: "mp4"
 
     private fun CatalogItem.toLiveStream() = LiveStream(num = num, name = title, streamId = id, icon = image, categoryId = categoryId)
 
