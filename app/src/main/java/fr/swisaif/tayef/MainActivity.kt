@@ -45,6 +45,7 @@ import fr.swisaif.tayef.ui.splash.StartupHost
 import fr.swisaif.tayef.ui.splash.isReducedMotion
 import fr.swisaif.tayef.ui.theme.TayefTheme
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -102,6 +103,15 @@ class MainActivity : ComponentActivity() {
         if (!recreated) ResumeIntents.tokenOf(intent)?.let { container.resumeInbox.offer(it) }
         // Ticket #54 : tant que Tayef est visible, vérification régulière de l'âge du catalogue (téléchargé si > 2 h).
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { container.periodicRefresh.run() } }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                container.tayefAccount.syncNow()
+                while (true) {
+                    delay(TAYEF_SYNC_INTERVAL_MS)
+                    container.tayefAccount.syncNow()
+                }
+            }
+        }
 
         setContent {
             TayefTheme {
@@ -111,7 +121,10 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(initAttempt) {
                     try {
                         val saved = container.session.loadCredentials()
-                        if (saved != null) container.repository.restore(saved)
+                        if (saved != null) {
+                            container.repository.restore(saved)
+                            container.tayefAccount.requestSync()
+                        }
                         container.lastSectionName = container.settings.lastSection.first()
                         val decision = container.sessionState.startup(saved?.sourceId, recreated)
                         // Processus détruit puis rouvert après 2 h ou plus : le système restaure la pile de navigation et
@@ -250,5 +263,6 @@ class MainActivity : ComponentActivity() {
         const val TAG = "MainActivity"
         const val FLAGS = "tayef_flags"
         const val KEY_WATCH_NEXT_ASKED = "watch_next_permission_asked"
+        const val TAYEF_SYNC_INTERVAL_MS = 10 * 60 * 1000L
     }
 }

@@ -246,7 +246,8 @@ class AppContainer(context: Context) {
         .stateIn(appScope, SharingStarted.Eagerly, emptyMap())
 
     /** Favoris (source + type + identifiant) : même DataStore « session » qu'avant, sans migration de fichier. */
-    val favorites: FavoritesRepository = DataStoreFavoritesRepository(appContext.sessionDataStore, json)
+    private val favoritesStore = DataStoreFavoritesRepository(appContext.sessionDataStore, json, clock)
+    val favorites: FavoritesRepository = favoritesStore
 
     /** Entrées d'historique retirées par l'utilisateur ; la progression elle-même n'est jamais modifiée. */
     val history: HistoryRepository = DataStoreHistoryRepository(appContext.progressDataStore, json)
@@ -262,6 +263,37 @@ class AppContainer(context: Context) {
     val favoriteKeys: StateFlow<Set<FavoriteKey>> = favoriteItems
         .map { list -> list.mapTo(HashSet()) { it.favoriteKey } }
         .stateIn(appScope, SharingStarted.Eagerly, emptySet())
+
+    val tayefAccountStore = TayefAccountStore(appContext, json)
+    val tayefAccount = TayefAccountService(
+        scope = appScope,
+        api = TayefAccountApi(json = json),
+        store = tayefAccountStore,
+        repository = repository,
+        progress = progress,
+        favorites = favoritesStore,
+        playbackActive = playbackActive,
+        clock = clock,
+    )
+
+    init {
+        appScope.launch {
+            var wasPlaying = playbackActive.value
+            playbackActive.collect { active ->
+                if (wasPlaying && !active) tayefAccount.requestSync()
+                wasPlaying = active
+            }
+        }
+        appScope.launch {
+            var previous = favoriteItems.value
+            favoriteItems.collect { current ->
+                if (current != previous) {
+                    previous = current
+                    tayefAccount.requestSync()
+                }
+            }
+        }
+    }
 
     /** Entrées d'historique retirées de la source courante (instant du retrait). */
     val hiddenHistory: StateFlow<Map<HistoryKey, Long>> = repository.sourceIdFlow
@@ -378,6 +410,8 @@ class AppContainer(context: Context) {
         hiddenCategories.clearAll()
         parental.lockedCategories.clearAll()
         searchHistory.clearAll()
+        favorites.clearAll()
+        tayefAccount.unlink()
         withContext(Dispatchers.IO) { externalSubtitles.clear() }
         // Plus aucune carte à l'accueil système, plus aucune correspondance : un lien déjà publié se résout en « indisponible ».
         attempt { watchNext.clearAll() }

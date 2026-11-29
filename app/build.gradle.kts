@@ -7,6 +7,8 @@ plugins {
     alias(libs.plugins.androidx.baselineprofile)
 }
 
+val tayefServerBaseUrl = providers.gradleProperty("tayefServerBaseUrl").orElse("").get()
+
 // Room : le schéma est exporté dans le dépôt (app/schemas) pour écrire et tester les migrations.
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
@@ -23,6 +25,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
+        buildConfigField("String", "TAYEF_SERVER_BASE_URL", "\"${tayefServerBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
     }
 
     buildTypes {
@@ -65,6 +68,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     lint {
