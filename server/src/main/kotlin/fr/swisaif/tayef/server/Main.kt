@@ -8,6 +8,7 @@ import fr.swisaif.tayef.server.auth.LoginThrottle
 import fr.swisaif.tayef.server.auth.PasswordHasher
 import fr.swisaif.tayef.server.catalog.CatalogStore
 import fr.swisaif.tayef.server.catalog.CatalogSync
+import fr.swisaif.tayef.server.catalog.SearchService
 import fr.swisaif.tayef.server.device.DeviceService
 import fr.swisaif.tayef.server.device.DeviceStore
 import fr.swisaif.tayef.server.images.ImageCache
@@ -90,7 +91,8 @@ fun main(args: Array<String>) {
     embeddedServer(Netty, host = config.host, port = config.port) {
         tayefModule(
             dataSource, auth, config.publicOrigin, subscriptions, catalog,
-            sync = sync, devices = devices, images = images, clientGuard = ClientGuard(config.trustedProxies, clock), stream = stream,
+            sync = sync, devices = devices, images = images, clientGuard = ClientGuard(config.trustedProxies, clock),
+            search = SearchService(CatalogStore(dataSource)), stream = stream,
         )
     }.start(wait = true)
 }

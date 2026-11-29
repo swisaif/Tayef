@@ -11,6 +11,7 @@ import fr.swisaif.tayef.domain.Clock
 import fr.swisaif.tayef.domain.catalog.AddedDate
 import fr.swisaif.tayef.domain.catalog.CatchUp
 import fr.swisaif.tayef.domain.catalog.MovieRating
+import fr.swisaif.tayef.domain.catalog.SearchTextNormalizer
 import fr.swisaif.tayef.server.net.CancelHandle
 import fr.swisaif.tayef.server.net.GuardedClient
 import fr.swisaif.tayef.server.net.ReadResult
@@ -313,6 +314,7 @@ class CatalogSync(
             num = s.num?.clean(MAX_ID),
             archiveDays = CatchUp.archiveDays(s.tvArchive, s.tvArchiveDuration),
             epgChannelId = s.epgChannelId?.trim()?.takeIf { it.isNotEmpty() }?.clean(MAX_ID),
+            searchKey = searchKeyOf(s.name),
         )
     }
 
@@ -327,6 +329,7 @@ class CatalogSync(
             extension = v.extension?.trim()?.takeIf { it.isNotEmpty() }?.clean(MAX_ID),
             categoryId = v.categoryId?.clean(MAX_ID),
             addedAtMs = AddedDate.parse(v.added, now),
+            searchKey = searchKeyOf(v.name),
         )
     }
 
@@ -340,8 +343,12 @@ class CatalogSync(
             ratingScore = MovieRating.score(s.rating),
             categoryId = s.categoryId?.clean(MAX_ID),
             addedAtMs = AddedDate.forSeries(s.added, s.lastModified, now),
+            searchKey = searchKeyOf(s.name),
         )
     }
+
+    /** Titre normalisé comme la colonne indexée de la box (`SearchTextNormalizer`, sur le titre brut du fournisseur). */
+    private fun searchKeyOf(name: String): String = SearchTextNormalizer.normalize(name.clean(MAX_NAME))
 
     private fun failureOf(status: Int): String = if (status == 401 || status == 403) "invalid_credentials" else "unreachable"
 

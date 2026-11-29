@@ -33,6 +33,7 @@ class LiveRow(
     val num: String?,
     val archiveDays: Int?,
     val epgChannelId: String?,
+    val searchKey: String,
 ) : CatalogRow {
     override fun bind(st: PreparedStatement, sourceId: String, position: Int) {
         st.setString(1, sourceId)
@@ -44,6 +45,7 @@ class LiveRow(
         st.setString(7, num)
         st.setNullableInt(8, archiveDays)
         st.setString(9, epgChannelId)
+        st.setString(10, searchKey)
     }
 }
 
@@ -57,6 +59,7 @@ class MovieRow(
     val extension: String?,
     val categoryId: String?,
     val addedAtMs: Long?,
+    val searchKey: String,
 ) : CatalogRow {
     override fun bind(st: PreparedStatement, sourceId: String, position: Int) {
         st.setString(1, sourceId)
@@ -69,6 +72,7 @@ class MovieRow(
         st.setString(8, extension)
         st.setString(9, categoryId)
         st.setNullableTime(10, addedAtMs)
+        st.setString(11, searchKey)
     }
 }
 
@@ -81,6 +85,7 @@ class SeriesRow(
     val ratingScore: Double?,
     val categoryId: String?,
     val addedAtMs: Long?,
+    val searchKey: String,
 ) : CatalogRow {
     override fun bind(st: PreparedStatement, sourceId: String, position: Int) {
         st.setString(1, sourceId)
@@ -92,6 +97,7 @@ class SeriesRow(
         st.setNullableDouble(7, ratingScore)
         st.setString(8, categoryId)
         st.setNullableTime(9, addedAtMs)
+        st.setString(10, searchKey)
     }
 }
 
@@ -114,24 +120,24 @@ enum class CatalogSection(
 ) {
     LIVE(
         "get_live_categories", "get_live_streams", "live_category", "live_stream", "live_count", 64L * 1024 * 1024, 250_000,
-        "INSERT INTO live_stream (source_id, stream_id, position, name, icon, category_id, num, archive_days, epg_channel_id) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (source_id, stream_id) DO UPDATE SET position = EXCLUDED.position, " +
+        "INSERT INTO live_stream (source_id, stream_id, position, name, icon, category_id, num, archive_days, epg_channel_id, search_key) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (source_id, stream_id) DO UPDATE SET position = EXCLUDED.position, " +
             "name = EXCLUDED.name, icon = EXCLUDED.icon, category_id = EXCLUDED.category_id, num = EXCLUDED.num, " +
-            "archive_days = EXCLUDED.archive_days, epg_channel_id = EXCLUDED.epg_channel_id",
+            "archive_days = EXCLUDED.archive_days, epg_channel_id = EXCLUDED.epg_channel_id, search_key = EXCLUDED.search_key",
     ),
     MOVIE(
         "get_vod_categories", "get_vod_streams", "vod_category", "vod_stream", "movie_count", 256L * 1024 * 1024, 500_000,
-        "INSERT INTO vod_stream (source_id, stream_id, position, name, icon, rating, rating_score, extension, category_id, added_at) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (source_id, stream_id) DO UPDATE SET position = EXCLUDED.position, " +
+        "INSERT INTO vod_stream (source_id, stream_id, position, name, icon, rating, rating_score, extension, category_id, added_at, search_key) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (source_id, stream_id) DO UPDATE SET position = EXCLUDED.position, " +
             "name = EXCLUDED.name, icon = EXCLUDED.icon, rating = EXCLUDED.rating, rating_score = EXCLUDED.rating_score, " +
-            "extension = EXCLUDED.extension, category_id = EXCLUDED.category_id, added_at = EXCLUDED.added_at",
+            "extension = EXCLUDED.extension, category_id = EXCLUDED.category_id, added_at = EXCLUDED.added_at, search_key = EXCLUDED.search_key",
     ),
     SERIES(
         "get_series_categories", "get_series", "series_category", "series", "series_count", 128L * 1024 * 1024, 200_000,
-        "INSERT INTO series (source_id, series_id, position, name, cover, rating, rating_score, category_id, added_at) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (source_id, series_id) DO UPDATE SET position = EXCLUDED.position, " +
+        "INSERT INTO series (source_id, series_id, position, name, cover, rating, rating_score, category_id, added_at, search_key) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (source_id, series_id) DO UPDATE SET position = EXCLUDED.position, " +
             "name = EXCLUDED.name, cover = EXCLUDED.cover, rating = EXCLUDED.rating, rating_score = EXCLUDED.rating_score, " +
-            "category_id = EXCLUDED.category_id, added_at = EXCLUDED.added_at",
+            "category_id = EXCLUDED.category_id, added_at = EXCLUDED.added_at, search_key = EXCLUDED.search_key",
     ),
     ;
 
