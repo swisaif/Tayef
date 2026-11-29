@@ -70,38 +70,6 @@ class CatalogVariantsPerfTest {
         val total = rows.size
         assertEquals(total, env.count("vod_stream"))
 
-        val sourceId = CatalogStore(env.dataSource).sourceId(id)!!
-        // Le choix des entrées affichées, seul, **tel que la synchronisation le joue** : toutes les lignes affichées au départ (remises à
-        // vrai hors mesure), puis la requête qui retire les autres, trois fois.
-        val choose = ArrayList<Double>()
-        repeat(3) {
-            env.dataSource.connection.use { c -> c.createStatement().use { it.executeUpdate("UPDATE vod_stream SET is_primary = true") } }
-            val start = System.nanoTime()
-            env.dataSource.connection.use { c ->
-                c.prepareStatement(CatalogStore.chooseDisplayedSql(CatalogSection.MOVIE)).use { st ->
-                    st.setArray(1, c.createArrayOf("text", fr.swisaif.tayef.domain.catalog.ContentLanguage.MAIN.toTypedArray()))
-                    st.setString(2, sourceId)
-                    st.setString(3, sourceId)
-                    st.executeUpdate()
-                }
-            }
-            choose += ms(start)
-        }
-        val liveChoose = ArrayList<Double>()
-        repeat(3) {
-            env.dataSource.connection.use { c -> c.createStatement().use { it.executeUpdate("UPDATE live_stream SET is_primary = true, variant_count = 1") } }
-            val start = System.nanoTime()
-            env.dataSource.connection.use { c ->
-                c.prepareStatement(CatalogStore.chooseDisplayedSql(CatalogSection.LIVE)).use { st ->
-                    st.setString(1, sourceId)
-                    st.setString(2, sourceId)
-                    st.executeUpdate()
-                }
-            }
-            liveChoose += ms(start)
-        }
-        // Les remises à zéro et les réécritures répétées laissent des lignes mortes : nettoyées avant de mesurer les lectures.
-        env.dataSource.connection.use { c -> c.createStatement().use { st -> listOf("vod_stream", "live_stream").forEach { st.execute("VACUUM (ANALYZE) $it") } } }
         val displayed = env.dataSource.connection.use { c ->
             c.prepareStatement("SELECT count(*) FROM vod_stream WHERE is_primary").use { st -> st.executeQuery().use { rs -> rs.next(); rs.getInt(1) } }
         }
@@ -152,6 +120,39 @@ class CatalogVariantsPerfTest {
             searches += ms(start)
         }
         searches.sort()
+
+        // Les lectures ci-dessus sont mesurées **dans l'état où une synchronisation vient de laisser la base** (aucun nettoyage entre les deux,
+        // comme en service). Les passes suivantes remettent des lignes à zéro et les réécrivent : elles viennent après.
+        val sourceId = CatalogStore(env.dataSource).sourceId(id)!!
+        // Le choix des entrées affichées, seul, **tel que la synchronisation le joue** : toutes les lignes affichées au départ (remises à
+        // vrai hors mesure), puis la requête qui retire les autres, trois fois.
+        val choose = ArrayList<Double>()
+        repeat(3) {
+            env.dataSource.connection.use { c -> c.createStatement().use { it.executeUpdate("UPDATE vod_stream SET is_primary = true") } }
+            val start = System.nanoTime()
+            env.dataSource.connection.use { c ->
+                c.prepareStatement(CatalogStore.chooseDisplayedSql(CatalogSection.MOVIE)).use { st ->
+                    st.setArray(1, c.createArrayOf("text", fr.swisaif.tayef.domain.catalog.ContentLanguage.MAIN.toTypedArray()))
+                    st.setString(2, sourceId)
+                    st.setString(3, sourceId)
+                    st.executeUpdate()
+                }
+            }
+            choose += ms(start)
+        }
+        val liveChoose = ArrayList<Double>()
+        repeat(3) {
+            env.dataSource.connection.use { c -> c.createStatement().use { it.executeUpdate("UPDATE live_stream SET is_primary = true, variant_count = 1") } }
+            val start = System.nanoTime()
+            env.dataSource.connection.use { c ->
+                c.prepareStatement(CatalogStore.chooseDisplayedSql(CatalogSection.LIVE)).use { st ->
+                    st.setString(1, sourceId)
+                    st.setString(2, sourceId)
+                    st.executeUpdate()
+                }
+            }
+            liveChoose += ms(start)
+        }
 
         println(
             "MESURE route des variantes : 70 demandes (films et chaînes) : médiane %.1f ms, p95 %.1f ms, max %.1f ms ; choix des entrées affichées du Direct (60 000 chaînes), seul : %s ms".format(
