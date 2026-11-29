@@ -109,7 +109,7 @@ class CatalogVariantsTest {
         T(1, "beIN Sports 1 HD", "1", archive = 3), // 1 : variante
         T(2, "beIN Sports 1 FHD", "1"), // 2 : variante
         T(3, "beIN Sports 2", "1"), // 3 : autre chaîne
-        T(4, "beIN Sports 1", "2"), // 4 : autre catégorie : son propre groupe
+        T(4, "beIN Sports 1", "2"), // 4 : autre catégorie : son propre groupe (avec la 12)
         T(5, "TF1", "2"), // 5 : principale de son groupe, sans rattrapage
         T(6, "TF1 HD", "2", archive = 3), // 6 : variante, seule à annoncer un rattrapage
         T(7, "HD", "1"), // 7 : réduit à un qualificatif : jamais regroupé
@@ -117,6 +117,7 @@ class CatalogVariantsTest {
         T(9, "FR - Canal HD", "3"), // 9
         T(10, "Arte", null), // 10 : groupe sans catégorie
         T(11, "Arte HD", null), // 11
+        T(12, "beIN Sports 1 HD", "2"), // 12 : variante de la 4 dans la catégorie 2 : un groupe de deux, distinct de celui de la catégorie 1
     )
 
     private fun categoriesJson(list: List<Category>) = list.joinToString(",", "[", "]") { """{"category_id":"${it.id}","category_name":"${it.name}","parent_id":0}""" }
@@ -378,8 +379,8 @@ class CatalogVariantsTest {
             // « Mieux notés » : notés dans les langues affichées, **toutes les versions** comptent (FR, EN, sans langue, sans étiquette) mais la liste n'en montre qu'une par groupe.
             assertEquals(4, count("movie", "movies-top-rated"))
             assertEquals(ids(0, 8, 14), client.walk(token, "movie", "movies-top-rated", 100))
-            // Direct : le nombre par catégorie compte **toutes** les chaînes (12), la liste n'en montre qu'une par groupe (7).
-            assertEquals(12, count("live", "live-all"))
+            // Direct : le nombre par catégorie compte **toutes** les chaînes (13), la liste n'en montre qu'une par groupe (7).
+            assertEquals(13, count("live", "live-all"))
             assertEquals(ids(0, 3, 4, 5, 7, 8, 10), client.walk(token, "live", "live-all", 100))
             // Rattrapage : chaque chaîne qui annonce une archive (sans regroupement des variantes).
             assertEquals(3, count("live", "live-replay"))
@@ -547,13 +548,13 @@ class CatalogVariantsTest {
             all.forEach { (id, n) -> assertEquals("chaîne $id", variantCount(live, live.first { it.id == id }), n) }
             assertEquals(3, all["1000"])
             assertEquals(2, all["1005"])
-            assertEquals(1, all["1004"])
+            assertEquals("le groupe de la catégorie 2 ne se mélange pas à celui de la catégorie 1", 2, all["1004"])
             // Replay : les variantes qui annoncent une archive sans être l'entrée affichée n'ont pas de bouton « Versions ».
             val replay = counts(client.walkItems(token, "live", "live-replay"))
             assertEquals(mapOf("1000" to 3, "1001" to 1, "1006" to 1), replay)
             // Recherche : même nombre.
             val hits = client.get(token, "/api/me/search?type=live&q=${enc("bein sports 1")}&limit=50").bodyAsText().let { Json.parseToJsonElement(it).jsonObject.items() }
-            assertEquals(mapOf("1000" to 3, "1004" to 1), counts(hits))
+            assertEquals(mapOf("1000" to 3, "1004" to 2), counts(hits))
             // Films et séries : pas de nombre (leurs versions se demandent à l'ouverture de la fiche).
             assertTrue(counts(client.walkItems(token, "movie", "movies-latest")).values.all { it == null })
             assertTrue(counts(client.walkItems(token, "series", "series")).values.all { it == null })
