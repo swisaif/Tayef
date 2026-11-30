@@ -163,7 +163,7 @@ class CatalogStore(private val dataSource: DataSource) {
     }
 
     /** Éléments de la section déjà gardés (pour les refus de séries inconnues). */
-    fun hasItem(sourceId: String, section: CatalogSection, itemId: String): Boolean = dataSource.connection.use { c ->
+    fun hasItem(sourceId: String, section: CatalogSection, itemId: String): Boolean = itemId.storable() && dataSource.connection.use { c ->
         c.prepareStatement("SELECT 1 FROM ${section.itemTable} WHERE source_id = ? AND ${section.idColumn} = ?").use { st ->
             st.setString(1, sourceId)
             st.setString(2, itemId)
@@ -178,7 +178,7 @@ class CatalogStore(private val dataSource: DataSource) {
      * clé. Au plus [MAX_VARIANTS] entrées (la box n'a pas de plafond ; une source qui donnerait des milliers de variantes ne doit pas
      * produire une réponse de cette taille). Tout est lié en paramètres ; l'index `(source_id, variant_key)` retrouve le groupe.
      */
-    fun variants(sourceId: String, section: CatalogSection, itemId: String, visibility: Visibility): List<VariantHit>? = dataSource.connection.use { c ->
+    fun variants(sourceId: String, section: CatalogSection, itemId: String, visibility: Visibility): List<VariantHit>? = if (!itemId.storable()) null else dataSource.connection.use { c ->
         val table = section.itemTable
         val id = section.idColumn
         val (category, key) = c.prepareStatement("SELECT category_id, variant_key FROM $table WHERE source_id = ? AND $id = ?").use { st ->
@@ -236,7 +236,7 @@ class CatalogStore(private val dataSource: DataSource) {
     private fun escapeLike(text: String): String = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
     /** Adresse de l'image d'un élément de la copie de [sourceId] (logo, affiche ou jaquette), ou `null` s'il n'en a pas (#168). */
-    fun imageUrl(sourceId: String, section: CatalogSection, itemId: String): String? = dataSource.connection.use { c ->
+    fun imageUrl(sourceId: String, section: CatalogSection, itemId: String): String? = if (!itemId.storable()) null else dataSource.connection.use { c ->
         c.prepareStatement("SELECT ${section.imageColumn} FROM ${section.itemTable} WHERE source_id = ? AND ${section.idColumn} = ?").use { st ->
             st.setString(1, sourceId)
             st.setString(2, itemId)
@@ -311,6 +311,13 @@ class CatalogStore(private val dataSource: DataSource) {
             st.executeUpdate()
         }
     }
+
+    /**
+     * Un identifiant reçu d'un navigateur (chemin, référence d'image décodée) peut-il désigner un élément de la copie ? Jamais s'il
+     * contient le caractère nul : PostgreSQL le refuse dans un texte (`PSQLException`, donc une erreur 500), et aucune source n'en
+     * produit (`clean` le retire à la synchronisation). **Toute lecture par identifiant venu de l'extérieur passe par ici** (#218).
+     */
+    private fun String.storable(): Boolean = '\u0000' !in this
 
     internal companion object {
         /** Plafond des entrées d'un groupe rendues par [variants] (écart documenté avec la box, ADR-151-11). */
