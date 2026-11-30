@@ -11,6 +11,7 @@ import fr.swisaif.tayef.server.catalog.BrowseStore
 import fr.swisaif.tayef.server.catalog.CatalogStore
 import fr.swisaif.tayef.server.catalog.CatalogSync
 import fr.swisaif.tayef.server.catalog.SearchService
+import fr.swisaif.tayef.server.catalog.VariantsService
 import fr.swisaif.tayef.server.device.DeviceService
 import fr.swisaif.tayef.server.device.DeviceStore
 import fr.swisaif.tayef.server.images.ImageCache
@@ -96,6 +97,7 @@ fun main(args: Array<String>) {
             sync = sync, devices = devices, images = images, clientGuard = ClientGuard(config.trustedProxies, clock),
             search = SearchService(CatalogStore(dataSource)), stream = stream,
             browse = BrowseService(CatalogStore(dataSource), BrowseStore(dataSource)), playTestSource = subscriptions::sourceId,
+            variants = VariantsService(CatalogStore(dataSource)),
         )
     }.start(wait = true)
 }

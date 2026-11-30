@@ -53,27 +53,23 @@ class CatalogVariantsPerfTest {
             }
         }
         provider.movies(rows.joinToString(",", "[", "]"))
+        // Direct : 20 000 chaînes en trois variantes (« X », « X HD », « X FHD ») dans la même catégorie.
+        provider.text("get_live_categories", (1..40).joinToString(",", "[", "]") { """{"category_id":"$it","category_name":"Chaînes $it","parent_id":0}""" })
+        val channels = ArrayList<String>()
+        var channelId = 1
+        for (n in 0 until 20_000) {
+            listOf("", " HD", " FHD").forEach { quality ->
+                channels += """{"stream_id":$channelId,"name":"${base(n)}$quality","stream_icon":"http://example.invalid/l/$channelId.png","category_id":"${n % 40 + 1}"}"""
+                channelId++
+            }
+        }
+        provider.live(channels.joinToString(",", "[", "]"))
         val syncStart = System.nanoTime()
         env.subscribe(id)
         val syncMs = ms(syncStart)
         val total = rows.size
         assertEquals(total, env.count("vod_stream"))
 
-        val sourceId = CatalogStore(env.dataSource).sourceId(id)!!
-        // Le choix des entrées affichées, seul : la même requête rejouée sur la table remplie (elle ne change plus rien).
-        val choose = ArrayList<Double>()
-        repeat(3) {
-            val start = System.nanoTime()
-            env.dataSource.connection.use { c ->
-                c.prepareStatement(CatalogStore.chooseDisplayedSql(CatalogSection.MOVIE)).use { st ->
-                    st.setArray(1, c.createArrayOf("text", fr.swisaif.tayef.domain.catalog.ContentLanguage.MAIN.toTypedArray()))
-                    st.setString(2, sourceId)
-                    st.setString(3, sourceId)
-                    st.executeUpdate()
-                }
-            }
-            choose += ms(start)
-        }
         val displayed = env.dataSource.connection.use { c ->
             c.prepareStatement("SELECT count(*) FROM vod_stream WHERE is_primary").use { st -> st.executeQuery().use { rs -> rs.next(); rs.getInt(1) } }
         }
@@ -101,6 +97,19 @@ class CatalogVariantsPerfTest {
         assertEquals("seules les entrées affichées dans les langues affichées", shown, seen)
         val sortedPages = pages.sorted()
 
+        // La route des variantes : des films en versions, un film seul, puis des chaînes.
+        val variants = VariantsService(CatalogStore(env.dataSource))
+        val routes = ArrayList<Double>()
+        val probes = listOf(CatalogSection.MOVIE to "2", CatalogSection.MOVIE to "1", CatalogSection.MOVIE to "50000", CatalogSection.MOVIE to "99999", CatalogSection.LIVE to "2", CatalogSection.LIVE to "30001", CatalogSection.LIVE to "59999")
+        probes.forEach { (section, item) -> runBlocking { variants.variants(id, section, item) } }
+        repeat(70) { i ->
+            val (section, item) = probes[i % probes.size]
+            val start = System.nanoTime()
+            runBlocking { variants.variants(id, section, item) }
+            routes += ms(start)
+        }
+        routes.sort()
+
         val search = SearchService(CatalogStore(env.dataSource))
         val queries = listOf("amour", "roi", "dragon nuit", "école", "grand", "mystère 1", "dernier voyage", "zzz", "r")
         queries.forEach { q -> runBlocking { search.search(id, CatalogSection.MOVIE, q, 20) } }
@@ -112,6 +121,44 @@ class CatalogVariantsPerfTest {
         }
         searches.sort()
 
+        // Les lectures ci-dessus sont mesurées **dans l'état où une synchronisation vient de laisser la base** (aucun nettoyage entre les deux,
+        // comme en service). Les passes suivantes remettent des lignes à zéro et les réécrivent : elles viennent après.
+        val sourceId = CatalogStore(env.dataSource).sourceId(id)!!
+        // Le choix des entrées affichées, seul, **tel que la synchronisation le joue** : toutes les lignes affichées au départ (remises à
+        // vrai hors mesure), puis la requête qui retire les autres, trois fois.
+        val choose = ArrayList<Double>()
+        repeat(3) {
+            env.dataSource.connection.use { c -> c.createStatement().use { it.executeUpdate("UPDATE vod_stream SET is_primary = true") } }
+            val start = System.nanoTime()
+            env.dataSource.connection.use { c ->
+                c.prepareStatement(CatalogStore.chooseDisplayedSql(CatalogSection.MOVIE)).use { st ->
+                    st.setArray(1, c.createArrayOf("text", fr.swisaif.tayef.domain.catalog.ContentLanguage.MAIN.toTypedArray()))
+                    st.setString(2, sourceId)
+                    st.setString(3, sourceId)
+                    st.executeUpdate()
+                }
+            }
+            choose += ms(start)
+        }
+        val liveChoose = ArrayList<Double>()
+        repeat(3) {
+            env.dataSource.connection.use { c -> c.createStatement().use { it.executeUpdate("UPDATE live_stream SET is_primary = true, variant_count = 1") } }
+            val start = System.nanoTime()
+            env.dataSource.connection.use { c ->
+                c.prepareStatement(CatalogStore.chooseDisplayedSql(CatalogSection.LIVE)).use { st ->
+                    st.setString(1, sourceId)
+                    st.setString(2, sourceId)
+                    st.executeUpdate()
+                }
+            }
+            liveChoose += ms(start)
+        }
+
+        println(
+            "MESURE route des variantes : 70 demandes (films et chaînes) : médiane %.1f ms, p95 %.1f ms, max %.1f ms ; choix des entrées affichées du Direct (60 000 chaînes), seul : %s ms".format(
+                routes[routes.size / 2], routes[(routes.size * 95 / 100).coerceAtMost(routes.size - 1)], routes.last(), liveChoose.joinToString(" / ") { "%.0f".format(it) },
+            ),
+        )
         println(
             "MESURE variantes : %d films (%d groupes, %d affichés dans les langues principales) ; synchronisation %.0f ms ; choix des entrées affichées, seul : %s ms ; ".format(
                 total, groups, shown, syncMs, choose.joinToString(" / ") { "%.0f".format(it) },
@@ -123,6 +170,8 @@ class CatalogVariantsPerfTest {
                 ),
         )
         assertTrue("choix = ${choose.max()} ms", choose.max() < 5_000.0)
+        assertTrue("choix du Direct = ${liveChoose.max()} ms", liveChoose.max() < 5_000.0)
+        assertTrue("route des variantes p95 = ${routes[(routes.size * 95 / 100).coerceAtMost(routes.size - 1)]} ms", routes[(routes.size * 95 / 100).coerceAtMost(routes.size - 1)] < 100.0)
         assertTrue("structure = ${structure.last()} ms", structure.last() < 2_000.0)
         assertTrue("pages p95 = ${sortedPages[(sortedPages.size * 95 / 100).coerceAtMost(sortedPages.size - 1)]} ms", sortedPages[(sortedPages.size * 95 / 100).coerceAtMost(sortedPages.size - 1)] < 500.0)
         assertTrue("recherche p95 = ${searches[(searches.size * 95 / 100).coerceAtMost(searches.size - 1)]} ms", searches[(searches.size * 95 / 100).coerceAtMost(searches.size - 1)] < 500.0)

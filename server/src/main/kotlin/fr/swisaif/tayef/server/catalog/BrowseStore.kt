@@ -11,6 +11,8 @@ class BrowseRow(
     val name: String,
     val image: String?,
     val extension: String?,
+    /** Direct seulement : voir [CatalogItemView.variantCount]. */
+    val variantCount: Int?,
     val sortKey: List<String>,
 )
 
@@ -92,7 +94,8 @@ class BrowseStore(private val dataSource: DataSource) {
         // Les clés de tri sont lues sous un nom à elles (`sort_key_N`) : un `(position)::text` sans nom porterait celui de la colonne
         // `position`, et `ORDER BY position` trierait alors sur ce texte (« 100 » avant « 4 »).
         val extension = if (section == CatalogSection.MOVIE) "extension" else "NULL"
-        val sql = "SELECT ${section.idColumn}, name, ${section.imageColumn}, $extension, " + keys.mapIndexed { n, key -> "(${key.sql})::text AS sort_key_$n" }.joinToString(", ") +
+        val count = if (section == CatalogSection.LIVE) "variant_count" else "NULL::int"
+        val sql = "SELECT ${section.idColumn}, name, ${section.imageColumn}, $extension, $count, " + keys.mapIndexed { n, key -> "(${key.sql})::text AS sort_key_$n" }.joinToString(", ") +
             " FROM ${section.itemTable} WHERE $where ORDER BY ${keys.joinToString(", ") { it.sql }} LIMIT ?"
         return dataSource.connection.use { c ->
             c.prepareStatement(sql).use { st ->
@@ -117,7 +120,7 @@ class BrowseStore(private val dataSource: DataSource) {
                 st.executeQuery().use { rs ->
                     buildList {
                         while (rs.next()) {
-                            add(BrowseRow(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), keys.indices.map { rs.getString(5 + it) }))
+                            add(BrowseRow(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getInt(5).takeUnless { rs.wasNull() }, keys.indices.map { rs.getString(6 + it) }))
                         }
                     }
                 }

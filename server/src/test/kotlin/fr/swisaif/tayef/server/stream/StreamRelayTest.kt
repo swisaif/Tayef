@@ -225,6 +225,21 @@ class StreamRelayTest {
     }
 
     @Test
+    fun `a channel variant that is not the displayed entry is relayed like any other - the quality choice depends on it`() {
+        // « Chaîne 3 » est une variante de « Chaîne » (même catégorie, même clé) qui n'est pas l'entrée affichée du groupe (#210, #214).
+        dataSource.connection.use { c ->
+            c.createStatement().use { st ->
+                st.executeUpdate("UPDATE live_stream SET variant_key = 'chaine' WHERE source_id = 'src-1' AND stream_id IN ('11', '13')")
+                st.executeUpdate("UPDATE live_stream SET is_primary = false WHERE source_id = 'src-1' AND stream_id = '13'")
+            }
+        }
+        get("/stream/live/13").use { r ->
+            assertEquals(200, r.code)
+            assertEquals(10_000, r.body.source().readByteArray(10_000).size)
+        }
+    }
+
+    @Test
     fun `many Range requests on the same film count once, a third content is refused, the place comes back`() {
         // Un Direct ouvert, et cinq requêtes `Range` sur un même film, toutes en cours en même temps (le fournisseur attend).
         val live = get("/stream/live/11")

@@ -24,7 +24,10 @@ class CatalogRecord(
 }
 
 /** Un résultat de recherche : identifiant, titre brut et adresse de l'image (jamais envoyée au navigateur, #168). */
-class SearchHit(val id: String, val name: String, val image: String?)
+class SearchHit(val id: String, val name: String, val image: String?, val variantCount: Int? = null)
+
+/** Une entrée d'un groupe de variantes (ticket #214) : identifiant, titre brut, adresse de l'image (jamais envoyée) et conteneur (films). */
+class VariantHit(val id: String, val name: String, val image: String?, val extension: String?)
 
 /**
  * Écriture des lignes d'une section dans la transaction de remplacement : elles arrivent une à une (lecture en flux), elles
@@ -169,6 +172,35 @@ class CatalogStore(private val dataSource: DataSource) {
     }
 
     /**
+     * Les entrées du même groupe de variantes que [itemId] (ticket #214, `CatalogDao.variants` de la box) : même catégorie (la
+     * catégorie vide forme un groupe), même clé, **l'élément demandé compris**, dans l'ordre du fournisseur puis par identifiant,
+     * filtrées par [visibility] (la langue, sans regroupement). `null` si l'élément n'existe pas dans la copie ; vide s'il n'a pas de
+     * clé. Au plus [MAX_VARIANTS] entrées (la box n'a pas de plafond ; une source qui donnerait des milliers de variantes ne doit pas
+     * produire une réponse de cette taille). Tout est lié en paramètres ; l'index `(source_id, variant_key)` retrouve le groupe.
+     */
+    fun variants(sourceId: String, section: CatalogSection, itemId: String, visibility: Visibility): List<VariantHit>? = dataSource.connection.use { c ->
+        val table = section.itemTable
+        val id = section.idColumn
+        val (category, key) = c.prepareStatement("SELECT category_id, variant_key FROM $table WHERE source_id = ? AND $id = ?").use { st ->
+            st.setString(1, sourceId)
+            st.setString(2, itemId)
+            st.executeQuery().use { rs -> if (rs.next()) rs.getString(1) to rs.getString(2) else return@use null }
+        } ?: return@use null
+        if (key == null) return@use emptyList()
+        val extension = if (section == CatalogSection.MOVIE) "extension" else "NULL"
+        c.prepareStatement(
+            "SELECT $id, name, ${section.imageColumn}, $extension FROM $table WHERE source_id = ? AND variant_key = ? AND variant_key IS NOT NULL " +
+                "AND category_id IS NOT DISTINCT FROM ?${visibility.sql} ORDER BY position, $id LIMIT $MAX_VARIANTS",
+        ).use { st ->
+            st.setString(1, sourceId)
+            st.setString(2, key)
+            st.setString(3, category)
+            visibility.bind(c, st, 4)
+            st.executeQuery().use { rs -> buildList { while (rs.next()) add(VariantHit(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4))) } }
+        }
+    }
+
+    /**
      * Recherche dans la copie de [sourceId] (ticket #166) : tous les mots de [tokens] (déjà normalisés par `SearchTextNormalizer`)
      * doivent commencer un mot de `search_key` (**préfixe de mot**, comme la recherche FTS de la box). Classement de la box :
      * titre égal à [phrase], puis titre qui commence par elle, puis le reste ; à égalité, l'ordre du fournisseur. Les caractères
@@ -183,7 +215,8 @@ class CatalogStore(private val dataSource: DataSource) {
         visibility: Visibility = Visibility.search(section),
     ): List<SearchHit> {
         if (tokens.isEmpty()) return emptyList()
-        val sql = "SELECT ${section.idColumn}, name, ${section.imageColumn} FROM ${section.itemTable} WHERE source_id = ?${visibility.sql} " +
+        val count = if (section == CatalogSection.LIVE) "variant_count" else "NULL::int"
+        val sql = "SELECT ${section.idColumn}, name, ${section.imageColumn}, $count FROM ${section.itemTable} WHERE source_id = ?${visibility.sql} " +
             tokens.joinToString("") { " AND (' ' || search_key) LIKE ? ESCAPE '\\'" } +
             " ORDER BY CASE WHEN search_key = ? THEN 0 WHEN search_key LIKE ? ESCAPE '\\' THEN 1 ELSE 2 END, position LIMIT ?"
         return dataSource.connection.use { c ->
@@ -195,7 +228,7 @@ class CatalogStore(private val dataSource: DataSource) {
                 st.setString(i++, phrase)
                 st.setString(i++, escapeLike(phrase) + "%")
                 st.setInt(i, limit)
-                st.executeQuery().use { rs -> buildList { while (rs.next()) add(SearchHit(rs.getString(1), rs.getString(2), rs.getString(3))) } }
+                st.executeQuery().use { rs -> buildList { while (rs.next()) add(SearchHit(rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4).takeUnless { rs.wasNull() })) } }
             }
         }
     }
@@ -280,13 +313,25 @@ class CatalogStore(private val dataSource: DataSource) {
     }
 
     internal companion object {
+        /** Plafond des entrées d'un groupe rendues par [variants] (écart documenté avec la box, ADR-151-11). */
+        const val MAX_VARIANTS = 100
+
         /** La requête de [chooseDisplayedEntries] (paramètres : langues principales sauf pour le Direct, puis deux fois la source). */
         fun chooseDisplayedSql(section: CatalogSection): String {
-            val rank = if (section == CatalogSection.LIVE) "0" else "CASE WHEN language = ANY(?) THEN 0 ELSE 1 END"
             val table = section.itemTable
             val id = section.idColumn
+            if (section == CatalogSection.LIVE) {
+                // Le Direct : première de la source ; le nombre du groupe (toutes les entrées) est écrit sur l'entrée affichée,
+                // 1 sur les autres, et seuls les groupes de plus d'une entrée sont touchés (`RECOUNT_VARIANTS` de la box).
+                return "UPDATE $table t SET is_primary = (r.rn = 1), variant_count = CASE WHEN r.rn = 1 THEN r.n ELSE 1 END FROM (" +
+                    "SELECT $id AS rid, row_number() OVER (PARTITION BY category_id, variant_key ORDER BY position) AS rn, " +
+                    "count(*) OVER (PARTITION BY category_id, variant_key) AS n " +
+                    "FROM $table WHERE source_id = ? AND variant_key IS NOT NULL) r " +
+                    "WHERE t.source_id = ? AND t.$id = r.rid AND r.n > 1"
+            }
             return "UPDATE $table t SET is_primary = false FROM (" +
-                "SELECT $id AS rid, row_number() OVER (PARTITION BY category_id, variant_key ORDER BY $rank, position) AS rn " +
+                "SELECT $id AS rid, row_number() OVER (PARTITION BY category_id, variant_key " +
+                "ORDER BY CASE WHEN language = ANY(?) THEN 0 ELSE 1 END, position) AS rn " +
                 "FROM $table WHERE source_id = ? AND variant_key IS NOT NULL) r " +
                 "WHERE t.source_id = ? AND t.$id = r.rid AND r.rn > 1"
         }
