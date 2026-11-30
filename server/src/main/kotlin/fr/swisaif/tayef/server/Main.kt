@@ -70,8 +70,6 @@ fun main(args: Array<String>) {
         refreshMs = config.catalogRefreshHours * 60L * 60 * 1000,
     )
     subscriptions.attach(catalog)
-    // Suppression d'un compte (#216) : sa synchronisation s'arrête d'abord, comme au changement d'abonnement.
-    auth.attach(catalog)
     catalog.startScheduler()
     // Reprise et favoris partagés avec la box (#170), rangés sous la source de l'abonnement du compte.
     val sync = SyncService(subscriptions::sourceId, SyncStore(dataSource), clock)

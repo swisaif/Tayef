@@ -113,7 +113,6 @@ class CatalogTestEnv(
         )
         catalog = CatalogSync(subscriptions::source, CatalogStore(ds), syncHttp, clock, batchSize = batchSize, onBatchWritten = onBatchWritten)
         subscriptions.attach(catalog)
-        auth.attach(catalog)
         seriesInfo = SeriesInfoService(subscriptions::source, CatalogStore(ds), SeriesInfoStore(ds), seriesHttp, clock, expiryMs = seriesExpiryMs)
     }
 

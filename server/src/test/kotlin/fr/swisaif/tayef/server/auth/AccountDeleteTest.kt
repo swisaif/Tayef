@@ -71,7 +71,8 @@ class AccountDeleteTest {
     private fun flow(env: CatalogTestEnv, block: suspend ApplicationTestBuilder.() -> Unit) {
         try {
             testApplication {
-                application { tayefModule(env.dataSource, env.auth, origin) }
+                // Comme `main` : le module reçoit la synchronisation du catalogue, arrêtée avant une suppression.
+                application { tayefModule(env.dataSource, env.auth, origin, catalog = env.catalog) }
                 block()
             }
         } finally {
@@ -241,10 +242,36 @@ class AccountDeleteTest {
     }
 
     @Test
+    fun `two admins deleting each other at the same time leave exactly one`() {
+        val (_, dataSource) = fr.swisaif.tayef.server.TestDatabase.fresh()
+        fr.swisaif.tayef.server.Database.migrate(dataSource)
+        val store = AccountStore(dataSource)
+        val auth = AuthService(store, PasswordHasher(Argon2Params(64, 1, 1)), LoginThrottle(TestClock()), TestClock())
+        var survivor = auth.bootstrapAdmin("admin0@example.invalid", adminPassword)!!
+        repeat(10) { round ->
+            val other = auth.bootstrapAdmin("admin${round + 1}@example.invalid", adminPassword)!!
+            val barrier = java.util.concurrent.CyclicBarrier(2)
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+            try {
+                // Chacun supprime l'autre au même moment : les administrateurs actifs sont verrouillés, l'un attend l'autre.
+                val results = listOf(survivor to other, other to survivor).map { (_, target) ->
+                    pool.submit<Decision> { barrier.await(); store.delete(target) }
+                }.map { it.get(30, java.util.concurrent.TimeUnit.SECONDS) }
+                assertEquals("tour $round : $results", setOf(Decision.DONE, Decision.LAST_ADMIN), results.toSet())
+            } finally {
+                pool.shutdownNow()
+            }
+            val admins = runBlocking { auth.accounts(AccountStatus.ACTIVE).items.filter { it.role == AccountRole.ADMIN } }
+            assertEquals("tour $round", 1, admins.size)
+            survivor = admins.single().id
+        }
+    }
+
+    @Test
     fun `a slow catalog sync is stopped first, the deletion is not held up`() {
         // Délais très longs : seul l'arrêt de la synchronisation peut libérer la ligne de l'abonnement avant 20 s.
         val env = env(GuardedClient(TestResolver, allowLoopback = true, readTimeoutMs = 60_000, callTimeoutMs = 120_000))
-        flow(env) {
+        val logs = captureLogs { flow(env) {
             env.auth.bootstrapAdmin("admin@example.invalid", adminPassword)!!
             val admin = client.login("admin@example.invalid", adminPassword)
             val (friend, source) = filled(env, "ami@example.invalid")
@@ -261,6 +288,9 @@ class AccountDeleteTest {
             assertTrue("suppression rapide : $elapsedMs ms", elapsedMs < 5_000)
             assertFalse(env.catalog.isRunning(friend))
             assertTrue(counts(env, friend, source).toString(), counts(env, friend, source).values.all { it == 0 })
-        }
+        } }
+        // La synchronisation coupée ne laisse aucune trace : ni échec, ni adresse e-mail ; seulement la ligne de requête.
+        assertTrue(logs.toString(), logs.any { Regex("^DELETE /api/admin/accounts/\\d+ -> 204$").matches(it) })
+        assertTrue(logs.toString(), logs.none { it.contains("Synchronisation du catalogue") || it.contains("@example.invalid") })
     }
 }

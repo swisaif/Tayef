@@ -55,9 +55,6 @@ class AuthService(
     private val requestSlots = Semaphore(maxConcurrentRequests)
     private val recentRequests = ArrayDeque<Long>()
 
-    @Volatile
-    private var listener: SubscriptionChangeListener? = null
-
     /** Empreinte d'un mot de passe aléatoire, calculée une fois au démarrage : vérifiée pour une adresse inconnue. */
     private val decoy: String = hasher.hash(Base64.getEncoder().encodeToString(ByteArray(24).also(random::nextBytes)))
 
@@ -105,18 +102,14 @@ class AuthService(
     suspend fun decide(id: Long, status: AccountStatus): Decision = withContext(io) { store.decide(id, status, clock.nowMs()) }
 
     /**
-     * Supprime le compte [id] et tout ce qui lui est lié (#216). La synchronisation du catalogue en cours du compte
-     * s'arrête d'abord : elle tient des verrous sur la ligne de l'abonnement, que la suppression attendrait sinon. Un refus
-     * (dernier administrateur) peut donc avoir arrêté une synchronisation : la planification la relance plus tard.
+     * Supprime le compte [id] et tout ce qui lui est lié (#216). La synchronisation du catalogue en cours du compte ([sync])
+     * s'arrête d'abord : elle tient des verrous sur la ligne de l'abonnement, que la suppression attendrait sinon (en gardant
+     * verrouillés les administrateurs actifs). Un refus (dernier administrateur) peut donc avoir arrêté une synchronisation :
+     * la planification la relance plus tard.
      */
-    suspend fun deleteAccount(id: Long): Decision {
-        listener?.beforeChange(id)
+    suspend fun deleteAccount(id: Long, sync: SubscriptionChangeListener?): Decision {
+        sync?.beforeChange(id)
         return withContext(io) { store.delete(id) }
-    }
-
-    /** Branche la synchronisation du catalogue (#164), arrêtée avant la suppression d'un compte ; appelé une fois au démarrage. */
-    fun attach(listener: SubscriptionChangeListener) {
-        this.listener = listener
     }
 
     suspend fun revokeSessions(id: Long): Int? = withContext(io) { store.byId(id)?.let { store.revokeAll(it.id, clock.nowMs()) } }
