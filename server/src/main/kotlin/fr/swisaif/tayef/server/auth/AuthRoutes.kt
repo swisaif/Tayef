@@ -122,6 +122,17 @@ fun Route.authRoutes(auth: AuthService, publicOrigin: String, guard: ClientGuard
             post("/{id}/approve") { call.decide(auth, publicOrigin, AccountStatus.ACTIVE) }
             post("/{id}/refuse") { call.decide(auth, publicOrigin, AccountStatus.REFUSED) }
             post("/{id}/suspend") { call.decide(auth, publicOrigin, AccountStatus.SUSPENDED) }
+            // Suppression du compte (#216) : réponse vide, aucune donnée du compte supprimé.
+            delete("/{id}") {
+                if (!call.sameOrigin(publicOrigin)) return@delete call.forbidden()
+                call.admin(auth) ?: return@delete
+                val id = call.parameters["id"]?.toLongOrNull() ?: return@delete call.notFound()
+                when (auth.deleteAccount(id)) {
+                    Decision.DONE -> call.respond(HttpStatusCode.NoContent)
+                    Decision.NOT_FOUND -> call.notFound()
+                    Decision.LAST_ADMIN -> call.respond(HttpStatusCode.Conflict, ErrorBody("last_admin"))
+                }
+            }
             post("/{id}/sessions/revoke") {
                 if (!call.sameOrigin(publicOrigin)) return@post call.forbidden()
                 call.admin(auth) ?: return@post
