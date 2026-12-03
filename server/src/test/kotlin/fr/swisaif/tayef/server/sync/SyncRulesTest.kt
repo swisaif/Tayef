@@ -43,6 +43,8 @@ class SyncRulesTest {
             ok.copy(durationMs = SyncRules.MAX_MEDIA_MS + 1),
             ok.copy(updatedAt = -1),
             ok.copy(title = "t".repeat(SyncRules.MAX_TITLE + 1)),
+            ok.copy(title = "A\u0000B"),
+            ok.copy(image = "https://example.invalid/a\u0000.jpg"),
             ok.copy(image = "javascript:alert(1)"),
             ok.copy(image = "ftp://example.invalid/a.jpg"),
             ok.copy(image = "https://example.invalid/a b.jpg"),
@@ -59,6 +61,7 @@ class SyncRulesTest {
         assertTrue(SyncRules.valid(FavoriteChange(ContentType.LIVE, "5", "beIN SPORTS 1", updatedAt = now)))
         assertTrue(SyncRules.valid(FavoriteChange(ContentType.MOVIE, "5", "", updatedAt = now, deleted = true)))
         assertFalse(SyncRules.valid(FavoriteChange(ContentType.MOVIE, "5", " ", updatedAt = now)))
+        assertFalse("caractère nul refusé par PostgreSQL (#234)", SyncRules.valid(FavoriteChange(ContentType.MOVIE, "5", "F\u0000", updatedAt = now)))
         assertFalse(SyncRules.valid(FavoriteChange(ContentType.SERIES, "5 6", "Série", updatedAt = now)))
         assertFalse(SyncRules.valid(FavoriteChange(ContentType.SERIES, "5", "Série", image = "data:image/png;base64,AA", updatedAt = now)))
     }

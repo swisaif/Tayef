@@ -213,6 +213,8 @@ class TayefAccountApiTest {
         assertEquals("titre coupé", SyncLimits.MAX_TITLE, sent(record.copy(title = "T".repeat(400)))?.title?.length)
         val emoji = "T".repeat(SyncLimits.MAX_TITLE - 1) + "\uD83C\uDFAC" + "fin"
         assertEquals("jamais un caractère coupé en deux", "T".repeat(SyncLimits.MAX_TITLE - 1), sent(record.copy(title = emoji))?.title)
+        assertEquals("caractère nul retiré du titre (#234)", "AB", sent(record.copy(title = "A\u0000B"))?.title)
+        assertNull("affiche avec un caractère nul", sent(record.copy(image = "https://example.invalid/a\u0000.jpg"))?.image)
         assertNull("saison hors limites retirée", sent(record.copy(season = -1))?.season)
         assertNull("épisode suivant hors limites retiré", sent(record.copy(next = EpisodeRef("a b", 1, 2)))?.next)
         assertNull("identifiant hors limites : pas envoyé", sent(record.copy(contentId = "a/b")))
@@ -223,6 +225,8 @@ class TayefAccountApiTest {
         assertNull("affiche relative", TayefFavoriteChange.forUpload(favorite)?.image)
         assertEquals(SyncLimits.MAX_TITLE, TayefFavoriteChange.forUpload(favorite.copy(title = "F".repeat(500)))?.title?.length)
         assertNull("favori sans titre : pas envoyé", TayefFavoriteChange.forUpload(favorite.copy(title = " ")))
+        assertEquals("F", TayefFavoriteChange.forUpload(favorite.copy(title = "F\u0000"))?.title)
+        assertNull("titre fait seulement de caractères nuls : pas envoyé", TayefFavoriteChange.forUpload(favorite.copy(title = "\u0000")))
         assertNotNull("retrait sans titre : envoyé", TayefFavoriteChange.forUpload(favorite.copy(title = "", deleted = true)))
         assertNull("identifiant hors limites : pas envoyé", TayefFavoriteChange.forUpload(favorite.copy(id = "9 bis")))
     }
