@@ -772,7 +772,7 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
  * Réessayer) : quand l'état change, la ligne focalisée reste la même et le focus ne se perd jamais.
  */
 @Composable
-private fun TayefAccountDetail(
+internal fun TayefAccountDetail(
     state: TayefAccountUiState,
     syncStatus: TayefSyncStatus,
     onLink: () -> Unit,

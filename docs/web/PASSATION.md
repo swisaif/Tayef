@@ -107,7 +107,7 @@ tickets peut avoir changé : le vérifier avec `gh` avant d'agir.
 - **Serveur** (sans VPS) : #163 abonnement vérifié chez le fournisseur + SSRF + identifiant de source → #170 reprise et
   favoris, #164 → #165 catalogue, #166 recherche, #168 images, #167 navigation, #169 relais vidéo ; #161 pagination →
   #162 limite par IP ; #171 connexion de la box par code.
-- **Box** : #172 « Compte Tayef » (après #170 et #171).
+- **Box** : #172 « Compte Tayef » fait (ADR-171-01) ; l'écran n'apparaît que dans une compilation avec `-PtayefServerBaseUrl=https://…` (domaine #182).
 - **Déploiement et mesure** : #174 (Docker Compose, Caddy, sauvegarde) ; #175 étape 1 = script de mesure à lancer **le jour
   où le VPS arrive** (le fournisseur accepte-t-il l'adresse du VPS ? une réponse « non » change le relais).
 - **Web** : #176 à #181, **après la mesure** (#175) : choix de la technologie (ADR), puis connexion, tableau de bord
