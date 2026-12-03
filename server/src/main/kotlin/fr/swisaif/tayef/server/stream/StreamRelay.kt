@@ -54,7 +54,15 @@ class StreamRelay(
     private val http: GuardedClient,
     private val limiter: PlaybackLimiter,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /**
+     * Pendant le relais, la session de la requête est revérifiée toutes les [recheckMs] (#226) : une suspension, une
+     * suppression du compte, une coupure des sessions ou une déconnexion arrêtent la lecture au plus tard à ce moment.
+     */
+    val recheckMs: Long = 10_000,
 ) {
+    init {
+        require(recheckMs > 0) { "recheckMs doit être positif" }
+    }
 
     suspend fun open(accountId: Long, kind: StreamKind, id: String, range: String?): RelayResult {
         if (!ID.matches(id)) return RelayResult.NotFound
