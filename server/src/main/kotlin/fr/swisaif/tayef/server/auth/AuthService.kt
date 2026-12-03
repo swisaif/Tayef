@@ -1,6 +1,7 @@
 package fr.swisaif.tayef.server.auth
 
 import fr.swisaif.tayef.domain.Clock
+import fr.swisaif.tayef.server.subscription.SubscriptionChangeListener
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
@@ -99,6 +100,17 @@ class AuthService(
     suspend fun account(id: Long): Account? = withContext(io) { store.byId(id) }
 
     suspend fun decide(id: Long, status: AccountStatus): Decision = withContext(io) { store.decide(id, status, clock.nowMs()) }
+
+    /**
+     * Supprime le compte [id] et tout ce qui lui est lié (#216). La synchronisation du catalogue en cours du compte ([sync])
+     * s'arrête d'abord : elle tient des verrous sur la ligne de l'abonnement, que la suppression attendrait sinon (en gardant
+     * verrouillés les administrateurs actifs). Un refus (dernier administrateur) peut donc avoir arrêté une synchronisation :
+     * la planification la relance plus tard.
+     */
+    suspend fun deleteAccount(id: Long, sync: SubscriptionChangeListener?): Decision {
+        sync?.beforeChange(id)
+        return withContext(io) { store.delete(id) }
+    }
 
     suspend fun revokeSessions(id: Long): Int? = withContext(io) { store.byId(id)?.let { store.revokeAll(it.id, clock.nowMs()) } }
 

@@ -6,7 +6,10 @@ package fr.swisaif.tayef.server.subscription
  * fin), et repartir **après**.
  */
 interface SubscriptionChangeListener {
-    /** Avant `put` ou `delete` : arrête la synchronisation en cours du compte et attend qu'elle ait rendu ses verrous. */
+    /**
+     * Avant `put` ou `delete` de l'abonnement, ou la suppression du compte (#216) : arrête la synchronisation en cours du
+     * compte et attend qu'elle ait rendu ses verrous.
+     */
     suspend fun beforeChange(accountId: Long)
 
     /** Après un enregistrement : lance une synchronisation (regroupée avec une éventuelle synchronisation en cours). */

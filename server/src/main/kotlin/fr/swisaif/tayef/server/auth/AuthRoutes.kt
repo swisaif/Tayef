@@ -1,6 +1,7 @@
 package fr.swisaif.tayef.server.auth
 
 import fr.swisaif.tayef.server.ErrorBody
+import fr.swisaif.tayef.server.subscription.SubscriptionChangeListener
 import io.ktor.http.Cookie
 import io.ktor.http.CookieEncoding
 import io.ktor.http.HttpHeaders
@@ -46,7 +47,7 @@ const val SESSION_COOKIE = "__Host-tayef_session"
  * de [publicOrigin] (en-tête `Origin`) quand elle porte le cookie de session ; sans cookie (demande de compte, connexion),
  * une origine présente et différente est refusée aussi. Avec le cookie `SameSite=Strict` et le corps JSON obligatoire.
  */
-fun Route.authRoutes(auth: AuthService, publicOrigin: String, guard: ClientGuard? = null) {
+fun Route.authRoutes(auth: AuthService, publicOrigin: String, guard: ClientGuard? = null, catalog: SubscriptionChangeListener? = null) {
     route("/api") {
         post("/accounts") {
             if (!call.sameOrigin(publicOrigin)) return@post call.forbidden()
@@ -122,6 +123,17 @@ fun Route.authRoutes(auth: AuthService, publicOrigin: String, guard: ClientGuard
             post("/{id}/approve") { call.decide(auth, publicOrigin, AccountStatus.ACTIVE) }
             post("/{id}/refuse") { call.decide(auth, publicOrigin, AccountStatus.REFUSED) }
             post("/{id}/suspend") { call.decide(auth, publicOrigin, AccountStatus.SUSPENDED) }
+            // Suppression du compte (#216) : réponse vide, aucune donnée du compte supprimé.
+            delete("/{id}") {
+                if (!call.sameOrigin(publicOrigin)) return@delete call.forbidden()
+                call.admin(auth) ?: return@delete
+                val id = call.parameters["id"]?.toLongOrNull() ?: return@delete call.notFound()
+                when (auth.deleteAccount(id, catalog)) {
+                    Decision.DONE -> call.respond(HttpStatusCode.NoContent)
+                    Decision.NOT_FOUND -> call.notFound()
+                    Decision.LAST_ADMIN -> call.respond(HttpStatusCode.Conflict, ErrorBody("last_admin"))
+                }
+            }
             post("/{id}/sessions/revoke") {
                 if (!call.sameOrigin(publicOrigin)) return@post call.forbidden()
                 call.admin(auth) ?: return@post

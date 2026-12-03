@@ -116,7 +116,8 @@ fun Application.tayefModule(
         }
     }
     routing {
-        authRoutes(auth, publicOrigin, clientGuard)
+        // La synchronisation du catalogue d'un compte s'arrête avant sa suppression (#216).
+        authRoutes(auth, publicOrigin, clientGuard, catalog)
         subscriptions?.let { subscriptionRoutes(auth, it, publicOrigin) }
         catalog?.let { catalogRoutes(auth, it, publicOrigin) }
         sync?.let { syncRoutes(auth, it, publicOrigin) }
