@@ -51,6 +51,11 @@ class DataStoreFavoritesRepository(
     private val store: DataStore<Preferences>,
     private val json: Json,
     private val clock: Clock = SystemWallClock,
+    /**
+     * Journal de synchronisation tenu (#231) : faux quand la compilation n'a pas d'adresse de serveur Tayef. Dépend de la
+     * compilation et non de la liaison : un retrait fait entre deux liaisons doit encore partir au serveur.
+     */
+    private val recordSyncChanges: Boolean = true,
 ) : FavoritesRepository {
 
     private val serializer = ListSerializer(FavoriteItem.serializer())
@@ -229,6 +234,12 @@ class DataStoreFavoritesRepository(
         raw?.let { runCatching { json.decodeFromString(syncSerializer, it) }.getOrNull() } ?: emptyList()
 
     private fun writeSyncChange(prefs: MutablePreferences, change: FavoriteSyncChange) {
+        if (!recordSyncChanges) {
+            // Sans serveur, le journal ne sert pas ; celui d'une compilation précédente deviendrait faux (un favori retiré
+            // resterait « à envoyer » et reviendrait à une future liaison) : effacé dans la même écriture.
+            prefs.remove(FavoritesSyncPreferenceKey)
+            return
+        }
         val original = decodeSync(prefs[FavoritesSyncPreferenceKey])
         writeSyncChanges(prefs, original.filterNot { it.favoriteKey == change.favoriteKey } + change)
     }
