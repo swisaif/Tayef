@@ -124,10 +124,7 @@ class AccountStore(private val dataSource: DataSource) {
      */
     fun decide(id: Long, status: AccountStatus, nowMs: Long): Decision = dataSource.connection.use { c ->
         c.transaction {
-            val activeAdmins = c.prepareStatement("SELECT id FROM account WHERE role = 'admin' AND status = 'active' FOR UPDATE").use { st ->
-                st.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getLong(1)) } }
-            }
-            if (status != AccountStatus.ACTIVE && activeAdmins == listOf(id)) return@transaction Decision.LAST_ADMIN
+            if (status != AccountStatus.ACTIVE && lockActiveAdmins(c) == listOf(id)) return@transaction Decision.LAST_ADMIN
             val updated = c.prepareStatement("UPDATE account SET status = ?, decided_at = ? WHERE id = ?").use { st ->
                 st.setString(1, status.db)
                 st.setTimestamp(2, Timestamp(nowMs))
@@ -178,6 +175,28 @@ class AccountStore(private val dataSource: DataSource) {
     }
 
     /** Coupe toutes les sessions du compte ; rend leur nombre. */
+    /**
+     * Supprime le compte [id] (#216) et, par les clés étrangères (`ON DELETE CASCADE`), tout ce qui lui est lié : sessions,
+     * abonnement chiffré et copie du catalogue de sa source, box reliées et codes de liaison validés, reprise, favoris.
+     * Même règle que [decide] : le dernier administrateur actif ne peut pas être supprimé (administrateurs actifs verrouillés).
+     */
+    fun delete(id: Long): Decision = dataSource.connection.use { c ->
+        c.transaction {
+            if (lockActiveAdmins(c) == listOf(id)) return@transaction Decision.LAST_ADMIN
+            val deleted = c.prepareStatement("DELETE FROM account WHERE id = ?").use { st ->
+                st.setLong(1, id)
+                st.executeUpdate()
+            }
+            if (deleted == 0) Decision.NOT_FOUND else Decision.DONE
+        }
+    }
+
+    /** Administrateurs actifs, verrouillés jusqu'à la fin de la transaction : deux décisions simultanées s'attendent. */
+    private fun lockActiveAdmins(c: Connection): List<Long> =
+        c.prepareStatement("SELECT id FROM account WHERE role = 'admin' AND status = 'active' FOR UPDATE").use { st ->
+            st.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getLong(1)) } }
+        }
+
     fun revokeAll(accountId: Long, nowMs: Long): Int = dataSource.connection.use { c -> revokeAll(c, accountId, nowMs) }
 
     private fun revokeAll(c: Connection, accountId: Long, nowMs: Long): Int =
