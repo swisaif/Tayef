@@ -138,6 +138,32 @@ class AccountFlowTest {
     }
 
     @Test
+    fun `an address with a null or control character is refused, never a server error`() = flow { server ->
+        // PostgreSQL refuse le caractère nul dans un texte : sans garde, la demande et la connexion donnaient une erreur 500 (#221).
+        // Les chaînes ci-dessous sont des séquences JSON (`\u0000`) : le serveur reçoit bien le caractère.
+        val odd = listOf(
+            """a\u0000b@example.invalid""", """\u0000@example.invalid""", """ami@exam\u0000ple.invalid""", """ami@example.invalid\u0000""",
+            """a\u0001b@example.invalid""", """a\u007fb@example.invalid""", """a\u0085b@example.invalid""",
+        )
+        odd.forEach { raw ->
+            val answer = client.json("/api/accounts", """{"email":"$raw","password":"$password"}""")
+            assertEquals(raw, HttpStatusCode.BadRequest, answer.status)
+            assertEquals("""{"error":"invalid_account_request"}""", answer.bodyAsText())
+        }
+        assertEquals("aucun compte n'a été créé", 0, server.auth.accounts(null).items.size)
+
+        // Connexion : même réponse qu'une adresse inconnue (aucun indice), avec le même calcul d'empreinte (aucune différence de durée).
+        val before = server.verifications()
+        val unknown = client.login("inconnu@example.invalid", password)
+        odd.forEach { raw ->
+            val answer = client.login(raw, password)
+            assertEquals(raw, HttpStatusCode.Unauthorized, answer.status)
+            assertEquals(unknown.bodyAsText(), answer.bodyAsText())
+        }
+        assertEquals("un calcul de mot de passe pour chaque tentative, comme pour une adresse inconnue", 1 + odd.size, server.verifications() - before)
+    }
+
+    @Test
     fun `a suspended account loses its live session at once, and the last admin stays`() = flow { server ->
         val admin = adminToken(server)
         client.json("/api/accounts", """{"email":"ami@example.invalid","password":"$password"}""")
