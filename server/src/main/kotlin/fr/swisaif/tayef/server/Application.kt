@@ -120,7 +120,7 @@ fun Application.tayefModule(
         authRoutes(auth, publicOrigin, clientGuard, catalog)
         subscriptions?.let { subscriptionRoutes(auth, it, publicOrigin) }
         catalog?.let { catalogRoutes(auth, it, publicOrigin) }
-        sync?.let { syncRoutes(auth, it, publicOrigin) }
+        sync?.let { syncRoutes(auth, it, publicOrigin, devices) }
         images?.let { imageRoutes(auth, it) }
         search?.let { searchRoutes(auth, it) }
         browse?.let { browseRoutes(auth, it) }

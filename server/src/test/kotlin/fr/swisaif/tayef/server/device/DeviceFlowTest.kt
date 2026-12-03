@@ -317,6 +317,21 @@ class DeviceFlowTest {
     }
 
     @Test
+    fun `a box can unlink itself without a browser session`() = flow { server ->
+        val (accountId, session) = activeUser(server, "ami@example.invalid")
+        val token = connect(session)
+
+        val removed = client.delete("/api/device/me") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+        }
+
+        assertEquals(HttpStatusCode.NoContent, removed.status)
+        assertEquals(HttpStatusCode.Unauthorized, me(token).status)
+        assertTrue(server.devices.devices(accountId).isEmpty())
+        assertEquals(HttpStatusCode.Unauthorized, client.delete("/api/device/me").status)
+    }
+
+    @Test
     fun `codes, pending codes and bearer calls are limited`() {
         flow(newServer(maxCodesPerWindow = 3)) { _ ->
             repeat(3) { newCode() }
@@ -435,7 +450,6 @@ class DeviceFlowTest {
         assertTrue("0O1I".none { it in DeviceService.USER_CODE_ALPHABET })
     }
 }
-
 
 
 

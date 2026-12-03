@@ -6,9 +6,14 @@ import fr.swisaif.tayef.server.auth.forbidden
 import fr.swisaif.tayef.server.auth.sameOrigin
 import fr.swisaif.tayef.server.auth.sessionToken
 import fr.swisaif.tayef.server.auth.unauthorized
+import fr.swisaif.tayef.server.device.DeviceAuth
+import fr.swisaif.tayef.server.device.DeviceService
+import fr.swisaif.tayef.server.device.bearerToken
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receive
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -27,34 +32,55 @@ const val SYNC_MAX_BODY_BYTES = 1024L * 1024
  * - `GET /api/me/progress?after=<curseur>&limit=<1..200>` / `PUT /api/me/progress` (`{"items":[…]}`) ;
  * - `GET /api/me/favorites?after=…` / `PUT /api/me/favorites`.
  *
- * Session obligatoire (compte actif) ; une écriture vient de l'origine du site seulement. Sans abonnement → 409
- * `no_subscription`. L'accès par jeton de box (#171) sera branché ici une fois ce ticket fusionné.
+ * Session web **ou jeton de box** (`Authorization: Bearer`, ticket #171) obligatoire, compte actif ; une écriture vient de
+ * l'origine du site seulement quand elle porte le cookie de session (la box n'a pas d'en-tête `Origin`). Un jeton de box
+ * présent prime sur le cookie. Sans abonnement → 409 `no_subscription`.
  */
-fun Route.syncRoutes(auth: AuthService, sync: SyncService, publicOrigin: String) {
+fun Route.syncRoutes(auth: AuthService, sync: SyncService, publicOrigin: String, devices: DeviceService? = null) {
     route("/api/me/progress") {
         get {
-            val account = auth.current(call.sessionToken()) ?: return@get call.unauthorized()
+            val accountId = call.accountId(auth, devices) ?: return@get
             val (after, limit) = call.cursor() ?: return@get call.badRequest("invalid_cursor")
-            call.answer(sync.progress(account.id, after, limit))
+            call.answer(sync.progress(accountId, after, limit))
         }
         put {
             if (!call.sameOrigin(publicOrigin)) return@put call.forbidden()
-            val account = auth.current(call.sessionToken()) ?: return@put call.unauthorized()
-            call.answer(sync.putProgress(account.id, call.receive<ProgressBatch>().items))
+            val accountId = call.accountId(auth, devices) ?: return@put
+            call.answer(sync.putProgress(accountId, call.receive<ProgressBatch>().items))
         }
     }
     route("/api/me/favorites") {
         get {
-            val account = auth.current(call.sessionToken()) ?: return@get call.unauthorized()
+            val accountId = call.accountId(auth, devices) ?: return@get
             val (after, limit) = call.cursor() ?: return@get call.badRequest("invalid_cursor")
-            call.answer(sync.favorites(account.id, after, limit))
+            call.answer(sync.favorites(accountId, after, limit))
         }
         put {
             if (!call.sameOrigin(publicOrigin)) return@put call.forbidden()
-            val account = auth.current(call.sessionToken()) ?: return@put call.unauthorized()
-            call.answer(sync.putFavorites(account.id, call.receive<FavoriteBatch>().items))
+            val accountId = call.accountId(auth, devices) ?: return@put
+            call.answer(sync.putFavorites(accountId, call.receive<FavoriteBatch>().items))
         }
     }
+}
+
+/**
+ * Compte de la requête : jeton de box (compte actif et box non révoquée, appels limités) ou, sans jeton, session web.
+ * Rend `null` après avoir répondu 401 (ou 429 pour trop d'appels d'un jeton).
+ */
+private suspend fun ApplicationCall.accountId(auth: AuthService, devices: DeviceService?): Long? {
+    val bearer = bearerToken()
+    if (bearer != null) {
+        val deviceService = devices ?: return null.also { unauthorized() }
+        return when (val result = deviceService.authenticate(bearer)) {
+            is DeviceAuth.Valid -> result.session.accountId
+            DeviceAuth.Invalid -> null.also { unauthorized() }
+            DeviceAuth.TooMany -> null.also {
+                response.header(HttpHeaders.RetryAfter, "60")
+                respond(HttpStatusCode.TooManyRequests, ErrorBody("too_many_requests"))
+            }
+        }
+    }
+    return auth.current(sessionToken())?.id ?: null.also { unauthorized() }
 }
 
 /** `after` (≥ 0, défaut 0) et `limit` (1 à 200, défaut 200) ; `null` si l'un est illisible. */

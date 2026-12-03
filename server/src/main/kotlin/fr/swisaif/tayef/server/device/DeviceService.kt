@@ -46,6 +46,12 @@ sealed interface DeviceAuth {
     data object TooMany : DeviceAuth
 }
 
+sealed interface DeviceUnlinkResult {
+    data object Revoked : DeviceUnlinkResult
+    data object Invalid : DeviceUnlinkResult
+    data object TooMany : DeviceUnlinkResult
+}
+
 /**
  * Connexion de la box par code affiché (ticket #171, ADR-171-01), sans dépendance au protocole HTTP.
  *
@@ -136,6 +142,16 @@ class DeviceService(
         return DeviceAuth.Valid(session)
     }
 
+    /** Révoque le jeton appelant lui-même : une box peut ainsi délier son propre appareil sans session navigateur. */
+    suspend fun unlink(token: String?): DeviceUnlinkResult = when (val auth = authenticate(token)) {
+        is DeviceAuth.Valid -> {
+            val revoked = withContext(io) { store.revoke(auth.session.accountId, auth.session.deviceId, clock.nowMs()) }
+            if (revoked) DeviceUnlinkResult.Revoked else DeviceUnlinkResult.Invalid
+        }
+        DeviceAuth.Invalid -> DeviceUnlinkResult.Invalid
+        DeviceAuth.TooMany -> DeviceUnlinkResult.TooMany
+    }
+
     suspend fun devices(accountId: Long): List<DeviceRow> = withContext(io) { store.devices(accountId) }
 
     suspend fun revoke(accountId: Long, deviceId: Long): Boolean = withContext(io) { store.revoke(accountId, deviceId, clock.nowMs()) }
@@ -171,4 +187,3 @@ class DeviceService(
         private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
     }
 }
-
