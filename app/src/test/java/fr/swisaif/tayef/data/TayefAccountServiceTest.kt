@@ -383,4 +383,157 @@ class TayefAccountServiceTest {
         assertEquals(listOf("f1"), favorites.observe(sourceA).first().map { it.id })
         assertNull(account.currentLink())
     }
+
+    @Test
+    fun `one record the server would refuse never freezes the sync, in either direction`() = runBlocking<Unit> {
+        val server = FakeTayefServer(nowMs = now)
+        val service = service(server)
+        linked(service, server)
+        // Valeurs possibles chez un vrai fournisseur (#230) : affiche avec une espace ou relative, titre trop long,
+        // identifiant hors limites, favori sans titre.
+        progress.upsertAll(
+            listOf(
+                movie("ok1", 10_000, now - 50).copy(image = "https://example.invalid/mon affiche.jpg", title = "T".repeat(400)),
+                movie("bad id", 20_000, now - 40),
+                movie("ok2", 30_000, now - 30),
+            ),
+        )
+        favorites.add(fav("f1").copy(image = "affiches/f1.jpg"))
+        favorites.add(FavoriteItem(ContentType.MOVIE, "f2", "", image = null, extension = null, sourceId = sourceA))
+        favorites.add(fav("f3"))
+        server.webWriteProgress(web("w1", 40_000, now - 20))
+        server.webWriteFavorite(TayefFavoriteChange(ContentType.MOVIE, "wf", "Du web", updatedAt = now - 10))
+
+        service.syncNow()
+
+        assertNull(service.syncStatus.value.errorCode)
+        assertEquals(10_000L, server.progressOf("ok1")?.positionMs)
+        assertNull("affiche refusée par le serveur : retirée de l'envoi", server.progressOf("ok1")?.image)
+        assertEquals(300, server.progressOf("ok1")?.title?.length)
+        assertEquals(30_000L, server.progressOf("ok2")?.positionMs)
+        assertNull("identifiant hors limites : jamais envoyé", server.progressOf("bad id"))
+        assertNotNull(server.favoriteOf("f1"))
+        assertNull(server.favoriteOf("f1")?.image)
+        assertNull("favori sans titre : jamais envoyé", server.favoriteOf("f2"))
+        assertNotNull(server.favoriteOf("f3"))
+        assertEquals("ce que le web a écrit arrive", 40_000L, local("w1")?.positionMs)
+        assertTrue(favorites.observe(sourceA).first().any { it.id == "wf" })
+        // La box garde ses propres données, même quand le serveur renvoie sa version nettoyée à la même heure.
+        assertEquals("https://example.invalid/mon affiche.jpg", local("ok1")?.image)
+        assertEquals(400, local("ok1")?.title?.length)
+        assertEquals("affiches/f1.jpg", favorites.observe(sourceA).first().single { it.id == "f1" }.image)
+
+        server.calls.clear()
+        service.syncNow()
+        assertFalse("rien ne repart en boucle : ${server.calls}", server.calls.any { it.startsWith("PUT") })
+    }
+
+    @Test
+    fun `a record refused anyway is isolated by halves and set aside, the rest goes through`() = runBlocking<Unit> {
+        val server = FakeTayefServer(nowMs = now).apply {
+            refuseProgress = { it.contentId == "m7" }
+            refuseFavorite = { it.id == "f2" }
+        }
+        val service = service(server)
+        linked(service, server)
+        progress.upsertAll((1..10).map { movie("m$it", it * 1_000L, now - 100 + it) })
+        listOf("f1", "f2", "f3").forEach { favorites.add(fav(it)) }
+        server.webWriteProgress(web("w1", 40_000, now - 5))
+
+        service.syncNow()
+
+        assertNull(service.syncStatus.value.errorCode)
+        assertEquals((1..10).filter { it != 7 }.map { "m$it" }, (1..10).mapNotNull { server.progressOf("m$it")?.contentId })
+        assertEquals(40_000L, local("w1")?.positionMs)
+        assertEquals(listOf("f1", "f3"), listOf("f1", "f2", "f3").filter { server.favoriteOf(it) != null })
+        // 10 éléments dont un refusé : 1 + 2 × 4 envois au plus (moitiés successives), jamais un par élément.
+        assertTrue("${server.progressBatches}", server.calls.count { it == "PUT progress" } <= 9)
+
+        server.calls.clear()
+        service.syncNow()
+        assertFalse("mis de côté : plus renvoyé tant qu'il ne change pas", server.calls.any { it.startsWith("PUT") })
+
+        server.refuseProgress = { false }
+        progress.upsertAll(listOf(movie("m7", 99_000, now)))
+        service.syncNow()
+        assertEquals("modifié ensuite : il retente sa chance", 99_000L, server.progressOf("m7")?.positionMs)
+    }
+
+    @Test
+    fun `isolation already done is kept when the network drops in the middle`() = runBlocking<Unit> {
+        val server = FakeTayefServer(nowMs = now).apply { refuseProgress = { it.contentId.removePrefix("m").toInt() % 2 == 0 } }
+        val service = service(server)
+        linked(service, server)
+        progress.upsertAll((1..8).map { movie("m$it", it * 1_000L, now - 100 + it) })
+        var puts = 0
+        server.onCall = { if (it == "PUT progress" && ++puts == 8) server.offline = true }
+
+        service.syncNow()
+
+        assertEquals(TayefAccountService.NETWORK_ERROR, service.syncStatus.value.errorCode)
+        assertEquals(listOf("m1", "m3"), (1..8).mapNotNull { server.progressOf("m$it")?.contentId })
+        server.offline = false
+        server.onCall = {}
+        server.progressBatches.clear()
+
+        service.syncNow()
+
+        assertNull(service.syncStatus.value.errorCode)
+        assertEquals(listOf("m1", "m3", "m5", "m7"), (1..8).mapNotNull { server.progressOf("m$it")?.contentId })
+        val resent = server.progressBatches.flatten().toSet()
+        assertFalse("déjà réglé avant la coupure (envoyé ou mis de côté) : pas renvoyé, $resent", resent.any { it in setOf("m1", "m2", "m3") })
+    }
+
+    @Test
+    fun `a send refused for another reason still lets what the web wrote come down, and says so`() = runBlocking<Unit> {
+        val server = FakeTayefServer(nowMs = now)
+        val service = service(server)
+        linked(service, server)
+        progress.upsertAll(listOf(movie("m1", 1_000, now - 10)))
+        favorites.add(fav("f1"))
+        server.webWriteProgress(web("w1", 40_000, now - 5))
+        server.webWriteFavorite(TayefFavoriteChange(ContentType.MOVIE, "wf", "Du web", updatedAt = now - 5))
+        server.putFailure = TayefApiException("http_error", 503)
+
+        service.syncNow()
+
+        assertEquals("http_error", service.syncStatus.value.errorCode)
+        assertEquals(40_000L, local("w1")?.positionMs)
+        assertTrue(favorites.observe(sourceA).first().any { it.id == "wf" })
+
+        server.putFailure = null
+        service.syncNow()
+        assertNull(service.syncStatus.value.errorCode)
+        assertEquals("pas mis de côté : renvoyé à la passe suivante", 1_000L, server.progressOf("m1")?.positionMs)
+        assertNotNull(server.favoriteOf("f1"))
+    }
+
+    @Test
+    fun `too many calls stops the whole sync at once`() = runBlocking<Unit> {
+        val server = FakeTayefServer(nowMs = now)
+        val service = service(server)
+        linked(service, server)
+        progress.upsertAll(listOf(movie("m1", 1_000, now - 10)))
+        server.putFailure = TayefApiException("too_many_requests", 429)
+
+        service.syncNow()
+
+        assertEquals("too_many_requests", service.syncStatus.value.errorCode)
+        assertEquals(listOf("PUT progress"), server.calls.toList())
+    }
+
+    @Test
+    fun `a send too large for the server is split until it fits, nothing is set aside`() = runBlocking<Unit> {
+        val server = FakeTayefServer(nowMs = now).apply { maxItemsPerSend = 3 }
+        val service = service(server)
+        linked(service, server)
+        progress.upsertAll((1..10).map { movie("m$it", it * 1_000L, now - 100 + it) })
+        (1..5).forEach { favorites.add(fav("f$it")) }
+
+        service.syncNow()
+
+        assertNull(service.syncStatus.value.errorCode)
+        assertEquals((1..10).map { "m$it" }, (1..10).mapNotNull { server.progressOf("m$it")?.contentId })
+        assertEquals((1..5).map { "f$it" }, (1..5).mapNotNull { server.favoriteOf("f$it")?.id })
+    }
 }

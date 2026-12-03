@@ -192,7 +192,9 @@ class DataStoreFavoritesRepository(
             remoteChanges.forEach { remote ->
                 require(remote.sourceId == sourceId)
                 val known = ledger.indexOfFirst { it.favoriteKey == remote.favoriteKey }
-                if (known >= 0 && ledger[known].updatedAt > remote.updatedAt) return@forEach
+                // Strictement plus récent seulement, comme le serveur : à la même heure, c'est notre propre envoi qui revient,
+                // peut-être nettoyé (affiche hors limites retirée, titre coupé, #230) ; la box garde le sien.
+                if (known >= 0 && ledger[known].updatedAt >= remote.updatedAt) return@forEach
                 val at = favorites.indexOfFirst { it.favoriteKey == remote.favoriteKey }
                 if (remote.deleted) {
                     if (at >= 0) favorites.removeAt(at)
