@@ -72,7 +72,9 @@ class AuthService(
         val key = keyOf(email.trim())
         val wait = throttle.waitMs(key)
         if (wait > 0) return LoginResult.TooManyAttempts(wait)
-        val account = withContext(io) { store.byEmailKey(key) }
+        // Une adresse qui ne peut pas être gardée (caractère nul : PostgreSQL le refuse, #221) n'est celle d'aucun compte : même chemin
+        // qu'une adresse inconnue (empreinte factice, même réponse, même limite), jamais une erreur 500.
+        val account = if (storable(key)) withContext(io) { store.byEmailKey(key) } else null
         val matches = withSlot(loginSlots) { hasher.verify(password, account?.passwordHash ?: decoy) } ?: return LoginResult.Busy
         if (account == null || !matches) {
             throttle.failure(key)
@@ -148,11 +150,15 @@ class AuthService(
         const val MAX_EMAIL = 254
         private const val TOKEN_BYTES = 32
         private const val MAX_TOKEN_LENGTH = 128
-        private val EMAIL = Regex("""^[^@\s]+@[^@\s]+\.[^@\s]+$""")
+        /** Ni espace, ni caractère de contrôle (le caractère nul compris : PostgreSQL le refuse, #221) dans une adresse. */
+        private val EMAIL = Regex("""^[^@\s\p{Cc}]+@[^@\s\p{Cc}]+\.[^@\s\p{Cc}]+$""")
 
         fun keyOf(email: String): String = email.trim().lowercase(Locale.ROOT)
 
         fun validEmail(email: String) = email.length <= MAX_EMAIL && EMAIL.matches(email)
+
+        /** Un texte reçu peut-il être écrit en base ? Pas s'il contient le caractère nul. */
+        private fun storable(text: String) = '\u0000' !in text
 
         fun validPassword(password: String) = password.length in MIN_PASSWORD..MAX_PASSWORD
 
