@@ -18,23 +18,26 @@ import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * `GET /stream/{live|movie|episode}/{id}` (ticket #169) : session obligatoire (compte actif). `Range` transmis au
  * fournisseur (une seule plage `bytes=début-fin`) ; réponse `200`, `206` ou `416` avec `Content-Length`, `Content-Range`,
  * `Accept-Ranges` et un `Content-Type` vidéo ; **aucun autre en-tête du fournisseur** (ni `Location`, ni `Server`, ni
- * cookie). Flux relayé au fil de l'eau, jamais gardé en mémoire ; arrêté dès que le navigateur coupe.
+ * cookie). Flux relayé au fil de l'eau, jamais gardé en mémoire ; arrêté dès que le navigateur coupe, ou dès que la
+ * session ne vaut plus (revérifiée toutes les [StreamRelay.recheckMs], #226).
  */
 fun Route.streamRoutes(auth: AuthService, relay: StreamRelay) {
     get("/stream/{kind}/{id}") {
-        val account = auth.current(call.sessionToken()) ?: return@get call.unauthorized()
+        val token = call.sessionToken()
+        val account = auth.current(token) ?: return@get call.unauthorized()
         val kind = StreamKind.of(call.parameters["kind"]) ?: return@get call.respond(HttpStatusCode.NotFound, ErrorBody("not_found"))
         val range = call.request.headers[HttpHeaders.Range]?.let { raw ->
             raw.trim().takeIf { RANGE.matches(it) } ?: return@get call.respond(HttpStatusCode.RequestedRangeNotSatisfiable, ErrorBody("invalid_range"))
         }
         when (val result = relay.open(account.id, kind, call.parameters["id"].orEmpty(), range)) {
-            is RelayResult.Open -> call.relay(result)
+            is RelayResult.Open -> call.relay(result, relay.recheckMs) { auth.current(token)?.id == account.id }
             RelayResult.NoSubscription -> call.respond(HttpStatusCode.Conflict, ErrorBody("no_subscription"))
             RelayResult.NotFound -> call.respond(HttpStatusCode.NotFound, ErrorBody("not_found"))
             RelayResult.TooManyPlaybacks -> call.respond(HttpStatusCode.TooManyRequests, ErrorBody("too_many_playbacks"))
@@ -51,8 +54,8 @@ fun Route.streamRoutes(auth: AuthService, relay: StreamRelay) {
     }
 }
 
-private suspend fun ApplicationCall.relay(open: RelayResult.Open) {
-    val content = RelayContent(open.upstream) { open.lease.release() }
+private suspend fun ApplicationCall.relay(open: RelayResult.Open, recheckMs: Long, stillAllowed: suspend () -> Boolean) {
+    val content = RelayContent(open.upstream, recheckMs, stillAllowed) { open.lease.release() }
     try {
         respond(content)
     } finally {
@@ -60,8 +63,18 @@ private suspend fun ApplicationCall.relay(open: RelayResult.Open) {
     }
 }
 
-/** Corps relayé : en-têtes choisis, flux copié par blocs, contre-pression du navigateur respectée. */
-private class RelayContent(private val upstream: Upstream, private val onClose: () -> Unit) : OutgoingContent.WriteChannelContent() {
+/**
+ * Corps relayé : en-têtes choisis, flux copié par blocs, contre-pression du navigateur respectée. Toutes les [recheckMs],
+ * [stillAllowed] revérifie la session (une requête en base par intervalle, pas par bloc) ; si elle ne vaut plus, le flux
+ * s'arrête : connexion au fournisseur fermée, place de lecture rendue.
+ */
+private class RelayContent(
+    private val upstream: Upstream,
+    recheckMs: Long,
+    private val stillAllowed: suspend () -> Boolean,
+    private val onClose: () -> Unit,
+) : OutgoingContent.WriteChannelContent() {
+    private val recheckNs = recheckMs * 1_000_000
     private val closed = AtomicBoolean(false)
 
     override val status: HttpStatusCode = HttpStatusCode.fromValue(upstream.status)
@@ -78,11 +91,20 @@ private class RelayContent(private val upstream: Upstream, private val onClose: 
             withContext(Dispatchers.IO) {
                 val input = upstream.body
                 val buffer = ByteArray(BUFFER)
+                var nextCheck = System.nanoTime() + recheckNs
                 while (true) {
                     val n = input.read(buffer)
                     if (n < 0) break
-                    channel.writeFully(buffer, 0, n) // attend que le navigateur lise : contre-pression
-                    channel.flush()
+                    try {
+                        channel.writeFully(buffer, 0, n) // attend que le navigateur lise : contre-pression
+                        channel.flush()
+                    } catch (e: IOException) {
+                        break // le navigateur est parti (chaîne changée, onglet fermé) : fin normale, pas une erreur interne
+                    }
+                    if (System.nanoTime() - nextCheck >= 0) {
+                        if (!stillAllowed()) break
+                        nextCheck = System.nanoTime() + recheckNs
+                    }
                 }
             }
         } finally {
