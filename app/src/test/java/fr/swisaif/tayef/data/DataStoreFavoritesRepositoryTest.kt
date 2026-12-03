@@ -296,6 +296,41 @@ class DataStoreFavoritesRepositoryTest {
         assertEquals("l'autre source n'est pas touchée", listOf("b1"), syncing.pendingSyncChanges(sourceB).map { it.id })
     }
 
+    private suspend fun hasSyncJournal(): Boolean = fixture.store.data.first().asMap().keys.any { it.name == "favorites_sync_changes" }
+
+    @Test
+    fun `without a Tayef server, adding and removing favorites keeps no sync journal`() = runBlocking<Unit> {
+        val local = DataStoreFavoritesRepository(fixture.store, json, Clock { 100L }, recordSyncChanges = false)
+        assertTrue(local.add(favorite("m1")))
+        assertTrue(local.add(favorite("m2")))
+        assertTrue(local.remove(favorite("m1").favoriteKey))
+
+        assertEquals(listOf("m2"), ids())
+        assertFalse("aucun journal sans serveur", hasSyncJournal())
+    }
+
+    @Test
+    fun `an old journal is dropped without a server, so a removed favorite never comes back at a later link`() = runBlocking<Unit> {
+        // Compilation avec serveur : journal tenu, deux ajouts « à envoyer ».
+        DataStoreFavoritesRepository(fixture.store, json, Clock { 100L }).apply {
+            add(favorite("m1"))
+            add(favorite("m2"))
+        }
+        assertTrue(hasSyncJournal())
+
+        // Compilation sans serveur : m1 retiré, le journal devenu faux disparaît dans la même écriture.
+        DataStoreFavoritesRepository(fixture.store, json, Clock { 200L }, recordSyncChanges = false).remove(favorite("m1").favoriteKey)
+        assertFalse(hasSyncJournal())
+
+        // Plus tard, liaison sur une compilation avec serveur : seul m2 part, avec l'heure 0 (inconnue), jamais m1.
+        val linked = DataStoreFavoritesRepository(fixture.store, json, Clock { 300L })
+        linked.markAllPending(sourceA)
+        val sent = linked.pendingSyncChanges(sourceA)
+        assertEquals(listOf("m2"), sent.map { it.id })
+        assertFalse(sent.single().deleted)
+        assertEquals(0L, sent.single().updatedAt)
+    }
+
     @Test
     fun `a corrupted list is read as empty and then replaced by the next write`() = runBlocking<Unit> {
         fixture.store.edit { it[FavoritesPreferenceKey] = "{pas du json" }

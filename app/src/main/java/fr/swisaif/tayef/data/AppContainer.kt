@@ -247,8 +247,14 @@ class AppContainer(context: Context) {
         .flatMapLatest { id -> if (id == null) flowOf(emptyMap()) else progress.observe(id) }
         .stateIn(appScope, SharingStarted.Eagerly, emptyMap())
 
-    /** Favoris (source + type + identifiant) : même DataStore « session » qu'avant, sans migration de fichier. */
-    private val favoritesStore = DataStoreFavoritesRepository(appContext.sessionDataStore, json, clock)
+    /** Client du compte Tayef (#172) : absent sans adresse de serveur à la compilation (`-PtayefServerBaseUrl=https://…`). */
+    private val tayefClient: TayefAccountClient? = TayefAccountApi.create(BuildConfig.TAYEF_SERVER_BASE_URL, json, httpClient)
+
+    /**
+     * Favoris (source + type + identifiant) : même DataStore « session » qu'avant, sans migration de fichier. Journal de
+     * synchronisation seulement si un serveur Tayef est configuré (#231).
+     */
+    private val favoritesStore = DataStoreFavoritesRepository(appContext.sessionDataStore, json, clock, recordSyncChanges = tayefClient != null)
     val favorites: FavoritesRepository = favoritesStore
 
     /** Entrées d'historique retirées par l'utilisateur ; la progression elle-même n'est jamais modifiée. */
@@ -272,7 +278,7 @@ class AppContainer(context: Context) {
      */
     val tayefAccount = TayefAccountService(
         scope = appScope,
-        client = TayefAccountApi.create(BuildConfig.TAYEF_SERVER_BASE_URL, json, httpClient),
+        client = tayefClient,
         store = TayefAccountStore(appContext, json),
         sourceIdFlow = repository.sourceIdFlow,
         currentSourceId = { repository.sourceId },
