@@ -521,4 +521,19 @@ class TayefAccountServiceTest {
         assertEquals("too_many_requests", service.syncStatus.value.errorCode)
         assertEquals(listOf("PUT progress"), server.calls.toList())
     }
+
+    @Test
+    fun `a send too large for the server is split until it fits, nothing is set aside`() = runBlocking<Unit> {
+        val server = FakeTayefServer(nowMs = now).apply { maxItemsPerSend = 3 }
+        val service = service(server)
+        linked(service, server)
+        progress.upsertAll((1..10).map { movie("m$it", it * 1_000L, now - 100 + it) })
+        (1..5).forEach { favorites.add(fav("f$it")) }
+
+        service.syncNow()
+
+        assertNull(service.syncStatus.value.errorCode)
+        assertEquals((1..10).map { "m$it" }, (1..10).mapNotNull { server.progressOf("m$it")?.contentId })
+        assertEquals((1..5).map { "f$it" }, (1..5).mapNotNull { server.favoriteOf("f$it")?.id })
+    }
 }

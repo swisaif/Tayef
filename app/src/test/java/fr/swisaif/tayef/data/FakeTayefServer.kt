@@ -44,6 +44,9 @@ class FakeTayefServer(
     /** Erreur rendue par tout envoi (`PUT`), lecture inchangée. */
     var putFailure: TayefApiException? = null
 
+    /** Au-delà, l'envoi est trop gros : `413 payload_too_large`, comme la limite de taille du vrai serveur. */
+    var maxItemsPerSend = Int.MAX_VALUE
+
     /** Identifiants de chaque envoi de reprise reçu, dans l'ordre. */
     val progressBatches: MutableList<List<String>> = Collections.synchronizedList(mutableListOf())
 
@@ -126,8 +129,9 @@ class FakeTayefServer(
     }
 
     /** Comme le vrai serveur (`SyncService`) : une seule valeur hors limites refuse tout l'envoi, rien n'est écrit. */
-    private fun refuseWholeSend(valid: Boolean) {
+    private fun refuseWholeSend(size: Int, valid: Boolean) {
         putFailure?.let { throw it }
+        if (size > maxItemsPerSend) throw TayefApiException("payload_too_large", 413)
         if (!valid) throw TayefApiException("invalid_item", 400)
     }
 
@@ -140,7 +144,7 @@ class FakeTayefServer(
     override suspend fun putProgress(token: String, items: List<TayefProgressChange>): TayefWriteResult {
         call("PUT progress", token)
         progressBatches += items.map { it.contentId }
-        refuseWholeSend(items.all { it.valid() })
+        refuseWholeSend(items.size, items.all { it.valid() })
         val accepted = items.count { writeProgress(it) }
         return TayefWriteResult(accepted, items.size - accepted)
     }
@@ -154,7 +158,7 @@ class FakeTayefServer(
 
     override suspend fun putFavorites(token: String, items: List<TayefFavoriteChange>): TayefWriteResult {
         call("PUT favorites", token)
-        refuseWholeSend(items.all { it.valid() })
+        refuseWholeSend(items.size, items.all { it.valid() })
         val accepted = items.count { writeFavorite(it) }
         return TayefWriteResult(accepted, items.size - accepted)
     }
