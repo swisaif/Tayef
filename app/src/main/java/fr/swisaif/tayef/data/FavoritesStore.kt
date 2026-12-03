@@ -16,8 +16,14 @@ import kotlinx.serialization.json.Json
 
 /** Clé de préférence de la liste des favoris : la même qu'avant l'identification par source (aucune migration de fichier). */
 internal val FavoritesPreferenceKey = stringPreferencesKey("favorites")
+
+/** Registre de synchronisation des favoris avec le compte Tayef (#172), dans le même DataStore que la liste. */
 private val FavoritesSyncPreferenceKey = stringPreferencesKey("favorites_sync_changes")
 
+/**
+ * Dernier état connu d'un favori pour la synchronisation : heure de l'appareil ([updatedAt], « la plus récente gagne »),
+ * suppression ([deleted], gardée jusqu'à l'envoi pour qu'elle se propage) et [pending] (pas encore reçu par le serveur).
+ */
 @kotlinx.serialization.Serializable
 data class FavoriteSyncChange(
     val sourceId: String,
@@ -119,8 +125,8 @@ class DataStoreFavoritesRepository(
     }
 
     /**
-     * Local changes waiting for upload. Favorites created before sync existed are sent with timestamp 0 (unknown),
-     * rather than assigning them an invented modification time.
+     * Changements de [sourceId] à envoyer au serveur (#172). Un favori enregistré avant la synchronisation part avec
+     * l'heure 0 (inconnue) plutôt qu'une date inventée : toute modification datée, d'un côté ou de l'autre, l'emporte.
      */
     suspend fun pendingSyncChanges(sourceId: String): List<FavoriteSyncChange> {
         var changes = emptyList<FavoriteSyncChange>()
@@ -141,6 +147,10 @@ class DataStoreFavoritesRepository(
         return changes
     }
 
+    /**
+     * Changements envoyés et reçus par le serveur (acceptés, ou ignorés parce qu'il a plus récent : sa version redescend
+     * ensuite). Un changement modifié depuis l'envoi reste à envoyer.
+     */
     suspend fun acknowledgeSyncChanges(sourceId: String, uploadedChanges: List<FavoriteSyncChange>) {
         require(uploadedChanges.all { it.sourceId == sourceId })
         if (uploadedChanges.isEmpty()) return
@@ -155,8 +165,20 @@ class DataStoreFavoritesRepository(
         }
     }
 
-    /** Merges server changes only when they are at least as recent as the local record. */
+    /** Nouvelle liaison à un compte : tout ce que la box sait de [sourceId] (suppressions comprises) repart au serveur. */
+    suspend fun markAllPending(sourceId: String) {
+        store.edit { prefs ->
+            val ledger = decodeSync(prefs[FavoritesSyncPreferenceKey])
+            writeSyncChanges(prefs, ledger.map { if (it.sourceId == sourceId) it.copy(pending = true) else it })
+        }
+    }
+
+    /**
+     * Changements reçus du serveur, appliqués seulement s'ils ne sont pas plus anciens que ce que la box sait (même règle
+     * que le serveur). Un favori déjà présent garde sa place dans la liste ; un nouveau arrive en tête.
+     */
     suspend fun mergeRemoteChanges(sourceId: String, remoteChanges: List<FavoriteSyncChange>) {
+        if (remoteChanges.isEmpty()) return
         store.edit { prefs ->
             val originalFavorites = decode(prefs[FavoritesPreferenceKey])
             val favorites = originalFavorites.toMutableList()
@@ -164,18 +186,18 @@ class DataStoreFavoritesRepository(
 
             remoteChanges.forEach { remote ->
                 require(remote.sourceId == sourceId)
-                val previous = ledger.firstOrNull { it.favoriteKey == remote.favoriteKey }
-                if (previous != null && previous.updatedAt > remote.updatedAt) return@forEach
-
-                favorites.removeAll { it.favoriteKey == remote.favoriteKey }
-                if (!remote.deleted) {
-                    favorites.add(
-                        0,
-                        FavoriteItem(remote.type, remote.id, remote.title, remote.image, remote.extension, sourceId),
-                    )
+                val known = ledger.indexOfFirst { it.favoriteKey == remote.favoriteKey }
+                if (known >= 0 && ledger[known].updatedAt > remote.updatedAt) return@forEach
+                val at = favorites.indexOfFirst { it.favoriteKey == remote.favoriteKey }
+                if (remote.deleted) {
+                    if (at >= 0) favorites.removeAt(at)
+                    if (known >= 0) ledger.removeAt(known)
+                } else {
+                    val item = FavoriteItem(remote.type, remote.id, remote.title, remote.image, remote.extension, sourceId)
+                    if (at >= 0) favorites[at] = item else favorites.add(0, item)
+                    val synced = remote.copy(pending = false)
+                    if (known >= 0) ledger[known] = synced else ledger += synced
                 }
-                ledger.removeAll { it.favoriteKey == remote.favoriteKey }
-                if (!remote.deleted) ledger += remote.copy(pending = false)
             }
 
             write(prefs, originalFavorites, favorites)

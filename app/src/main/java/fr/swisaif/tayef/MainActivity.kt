@@ -103,12 +103,13 @@ class MainActivity : ComponentActivity() {
         if (!recreated) ResumeIntents.tokenOf(intent)?.let { container.resumeInbox.offer(it) }
         // Ticket #54 : tant que Tayef est visible, vérification régulière de l'âge du catalogue (téléchargé si > 2 h).
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { container.periodicRefresh.run() } }
-        lifecycleScope.launch {
+        // Ticket #172 : compte Tayef synchronisé à l'ouverture puis toutes les 10 min tant que Tayef est visible (jamais
+        // pendant une lecture ; sans serveur configuré, rien).
+        if (container.tayefAccount.configured) lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                container.tayefAccount.syncNow()
                 while (true) {
+                    container.tayefAccount.requestSync()
                     delay(TAYEF_SYNC_INTERVAL_MS)
-                    container.tayefAccount.syncNow()
                 }
             }
         }

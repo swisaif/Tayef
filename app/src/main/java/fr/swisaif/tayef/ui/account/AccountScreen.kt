@@ -43,6 +43,7 @@ import fr.swisaif.tayef.data.ContentType
 import fr.swisaif.tayef.data.Category
 import androidx.compose.ui.res.pluralStringResource
 import fr.swisaif.tayef.data.AppContainer
+import fr.swisaif.tayef.data.TayefAccountService
 import fr.swisaif.tayef.data.TayefAccountUiState
 import fr.swisaif.tayef.data.TayefSyncStatus
 import fr.swisaif.tayef.data.StorageSnapshot
@@ -407,18 +408,6 @@ class AccountViewModel(private val container: AppContainer) : ViewModel() {
             onDone()
         }
     }
-
-    fun startTayefLink() {
-        viewModelScope.launch { container.tayefAccount.startLink() }
-    }
-
-    fun cancelTayefLink() {
-        viewModelScope.launch { container.tayefAccount.unlink() }
-    }
-
-    fun unlinkTayefAccount() {
-        viewModelScope.launch { container.tayefAccount.unlink() }
-    }
 }
 
 @Composable
@@ -447,7 +436,9 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
     val storage by vm.storage.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val firstDetailFocus = remember { FocusRequester() }
-    val navFocus = remember { List(SettingsPage.entries.size) { FocusRequester() } }
+    // « Compte Tayef » seulement si un serveur est configuré pour cette compilation (#172) : jamais de page sans action.
+    val pages = remember { SettingsPage.entries.filter { it != SettingsPage.TAYEF_ACCOUNT || container.tayefAccount.configured } }
+    val navFocus = remember { List(pages.size) { FocusRequester() } }
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var detailFocused by remember { mutableStateOf(false) }
     var confirmClearProgress by remember { mutableStateOf(false) }
@@ -479,7 +470,7 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             SectionTitle(stringResource(R.string.nav_settings))
-            SettingsPage.entries.forEachIndexed { index, page ->
+            pages.forEachIndexed { index, page ->
                 SettingsNavItem(
                     label = stringResource(page.title),
                     selected = index == selected,
@@ -501,8 +492,8 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
         ) {
             val on = stringResource(R.string.common_on)
             val off = stringResource(R.string.common_off)
-            SettingsPane(stringResource(SettingsPage.entries[selected].title), Modifier.weight(1f, fill = false)) {
-                when (SettingsPage.entries[selected]) {
+            SettingsPane(stringResource(pages[selected].title), Modifier.weight(1f, fill = false)) {
+                when (pages[selected]) {
                     SettingsPage.SOURCE -> {
                         SettingsInfoRow(stringResource(R.string.account_server), state.server)
                         SettingsInfoRow(stringResource(R.string.account_user), state.username)
@@ -654,7 +645,7 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
                         state = tayefAccountState,
                         syncStatus = tayefSyncStatus,
                         onLink = { confirmTayefLink = true },
-                        onCancel = vm::cancelTayefLink,
+                        onCancel = container.tayefAccount::cancelLink,
                         onUnlink = { confirmTayefUnlink = true },
                         firstFocus = firstDetailFocus,
                     )
@@ -757,7 +748,7 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
             onCancel = { confirmTayefLink = false },
             onConfirm = {
                 confirmTayefLink = false
-                vm.startTayefLink()
+                container.tayefAccount.startLink()
             },
         )
     }
@@ -770,12 +761,16 @@ fun AccountScreen(container: AppContainer, onLogout: () -> Unit, onRequestExit: 
             onCancel = { confirmTayefUnlink = false },
             onConfirm = {
                 confirmTayefUnlink = false
-                vm.unlinkTayefAccount()
+                container.tayefAccount.unlink()
             },
         )
     }
 }
 
+/**
+ * Page « Compte Tayef » (#172). Une seule ligne d'action, au même endroit dans tous les états (Lier, Annuler, Délier,
+ * Réessayer) : quand l'état change, la ligne focalisée reste la même et le focus ne se perd jamais.
+ */
 @Composable
 private fun TayefAccountDetail(
     state: TayefAccountUiState,
@@ -785,96 +780,83 @@ private fun TayefAccountDetail(
     onUnlink: () -> Unit,
     firstFocus: FocusRequester,
 ) {
-    val syncText = when {
-        syncStatus.running -> stringResource(R.string.tayef_account_sync_running)
-        syncStatus.errorCode != null -> stringResource(R.string.tayef_account_sync_error, accountErrorText(syncStatus.errorCode))
-        syncStatus.lastCompletedAtMs != null -> stringResource(R.string.tayef_account_sync_last, formatDateTime(syncStatus.lastCompletedAtMs))
-        else -> stringResource(R.string.tayef_account_sync_never)
-    }
+    val bidi = remember { BidiFormatter.getInstance() }
     when (state) {
-        TayefAccountUiState.Loading -> Text(
-            stringResource(R.string.tayef_account_linking),
-            style = MaterialTheme.typography.bodyMedium,
-            color = AppColors.TextMuted,
-        )
-        TayefAccountUiState.Unconfigured -> Text(
-            stringResource(R.string.tayef_account_unconfigured),
-            style = MaterialTheme.typography.bodyMedium,
-            color = AppColors.TextMuted,
-        )
+        TayefAccountUiState.Loading, TayefAccountUiState.Unconfigured -> Unit
         TayefAccountUiState.Unlinked -> {
-            Text(
-                stringResource(R.string.tayef_account_intro),
-                style = MaterialTheme.typography.bodyMedium,
-                color = AppColors.TextMuted,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-            )
-            if (syncStatus.errorCode != null) {
-                Text(
-                    stringResource(R.string.tayef_account_sync_error, accountErrorText(syncStatus.errorCode)),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AppColors.Error,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-            }
-            SettingsRow(
-                label = stringResource(R.string.tayef_account_link),
-                onClick = onLink,
-                modifier = Modifier.focusRequester(firstFocus),
-            )
+            TayefAccountNote(stringResource(R.string.tayef_account_intro))
+            syncStatus.errorCode?.let { TayefAccountNote(accountErrorText(it), error = true) }
         }
-        TayefAccountUiState.Linking -> SettingsRow(
-            label = stringResource(R.string.tayef_account_linking),
-            onClick = onCancel,
-            note = stringResource(R.string.tayef_account_cancel_link),
-            modifier = Modifier.focusRequester(firstFocus),
-        )
+        TayefAccountUiState.Linking -> TayefAccountNote(stringResource(R.string.tayef_account_linking))
         is TayefAccountUiState.Pairing -> {
-            SettingsInfoRow(stringResource(R.string.tayef_account_code), state.userCode)
-            SettingsInfoRow(stringResource(R.string.tayef_account_address), BidiFormatter.getInstance().unicodeWrap(state.serverAddress))
+            TayefAccountNote(stringResource(R.string.tayef_account_address_label))
             Text(
-                stringResource(R.string.tayef_account_waiting),
-                style = MaterialTheme.typography.bodyMedium,
-                color = AppColors.TextMuted,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                bidi.unicodeWrap(state.serverAddress),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
             )
-            SettingsRow(
-                label = stringResource(R.string.tayef_account_cancel_link),
-                onClick = onCancel,
-                modifier = Modifier.focusRequester(firstFocus),
+            TayefAccountNote(stringResource(R.string.tayef_account_code_label))
+            Text(
+                bidi.unicodeWrap(displayUserCode(state.userCode)),
+                style = MaterialTheme.typography.displaySmall,
+                color = AppColors.Marquee,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
             )
+            TayefAccountNote(stringResource(R.string.tayef_account_waiting))
         }
         is TayefAccountUiState.Linked -> {
-            if (state.email.isNotBlank()) SettingsInfoRow(stringResource(R.string.tayef_account_email), state.email)
+            if (state.email.isNotBlank()) SettingsInfoRow(stringResource(R.string.tayef_account_email), bidi.unicodeWrap(state.email))
             if (state.device.isNotBlank()) SettingsInfoRow(stringResource(R.string.tayef_account_device), state.device)
-            SettingsInfoRow(stringResource(R.string.tayef_account_sync), syncText)
-            SettingsRow(
-                label = stringResource(R.string.tayef_account_unlink),
-                onClick = onUnlink,
-                danger = true,
-                modifier = Modifier.focusRequester(firstFocus),
-            )
+            val syncText = when {
+                syncStatus.running -> stringResource(R.string.tayef_account_sync_running)
+                syncStatus.errorCode != null -> stringResource(R.string.tayef_account_sync_error, accountErrorText(syncStatus.errorCode))
+                syncStatus.lastCompletedAtMs != null -> stringResource(R.string.tayef_account_sync_last, formatDateTime(syncStatus.lastCompletedAtMs))
+                else -> stringResource(R.string.tayef_account_sync_never)
+            }
+            TayefAccountNote(syncText, error = syncStatus.errorCode != null && !syncStatus.running)
         }
-        is TayefAccountUiState.Failed -> {
-            Text(
-                stringResource(R.string.tayef_account_sync_error, accountErrorText(state.code)),
-                style = MaterialTheme.typography.bodyMedium,
-                color = AppColors.Error,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-            )
-            SettingsRow(
-                label = stringResource(R.string.tayef_account_link),
-                onClick = onLink,
-                modifier = Modifier.focusRequester(firstFocus),
-            )
-        }
+        is TayefAccountUiState.Failed -> TayefAccountNote(accountErrorText(state.code), error = true)
     }
+    val linked = state is TayefAccountUiState.Linked
+    val pending = state is TayefAccountUiState.Linking || state is TayefAccountUiState.Pairing
+    SettingsRow(
+        label = stringResource(
+            when {
+                linked -> R.string.tayef_account_unlink
+                pending -> R.string.tayef_account_cancel_link
+                state is TayefAccountUiState.Failed -> R.string.retry
+                else -> R.string.tayef_account_link
+            },
+        ),
+        onClick = when {
+            linked -> onUnlink
+            pending -> onCancel
+            else -> onLink
+        },
+        enabled = state !is TayefAccountUiState.Loading && state !is TayefAccountUiState.Unconfigured,
+        danger = linked,
+        modifier = Modifier.focusRequester(firstFocus),
+    )
 }
 
 @Composable
+private fun TayefAccountNote(text: String, error: Boolean = false) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (error) AppColors.Error else AppColors.TextMuted,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+    )
+}
+
+/** Code affiché en deux groupes de quatre (« ABCD-EFGH ») : le site accepte le tiret. */
+private fun displayUserCode(code: String): String = if (code.length == 8) code.substring(0, 4) + "-" + code.substring(4) else code
+
+@Composable
 private fun accountErrorText(code: String): String = stringResource(
-    when (code.removePrefix("unlink_")) {
-        "network_error" -> R.string.tayef_account_error_network
+    when (code) {
+        TayefAccountService.NETWORK_ERROR -> R.string.tayef_account_error_network
+        TayefAccountService.UNLINK_FAILED -> R.string.tayef_account_error_unlink
         "expired_token" -> R.string.tayef_account_error_expired
         "access_denied" -> R.string.tayef_account_error_denied
         "too_many_requests" -> R.string.tayef_account_error_rate_limit

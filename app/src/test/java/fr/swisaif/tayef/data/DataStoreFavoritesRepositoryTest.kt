@@ -234,7 +234,7 @@ class DataStoreFavoritesRepositoryTest {
 
         val pending = syncing.pendingSyncChanges(sourceA)
         assertEquals(listOf("m2"), pending.map { it.id })
-        assertEquals("After", syncing.observe(sourceA).first().single().title)
+        assertEquals("After", syncing.observe(sourceA).first().single { it.id == "m2" }.title)
     }
 
     @Test
@@ -258,6 +258,42 @@ class DataStoreFavoritesRepositoryTest {
         )
         assertEquals("Distant", syncing.observe(sourceA).first().single().title)
         assertTrue(syncing.pendingSyncChanges(sourceA).isEmpty())
+    }
+
+    @Test
+    fun `favorites echoed back by the server keep their place in the list`() = runBlocking<Unit> {
+        repo.add(favorite("m1"))
+        repo.add(favorite("m2"))
+        repo.add(favorite("m3"))
+        val sent = repo.pendingSyncChanges(sourceA)
+        repo.acknowledgeSyncChanges(sourceA, sent)
+
+        // Le serveur renvoie les trois dans son ordre d'écriture, puis un nouveau venu du web.
+        val echoed = sent.sortedBy { it.id }.map { it.copy(pending = false) } +
+            FavoriteSyncChange(sourceA, ContentType.MOVIE, "w1", "Du web", updatedAt = 50, deleted = false, pending = false)
+        repo.mergeRemoteChanges(sourceA, echoed)
+
+        assertEquals(listOf("w1", "m3", "m2", "m1"), ids())
+        assertTrue(repo.pendingSyncChanges(sourceA).isEmpty())
+    }
+
+    @Test
+    fun `a new link sends everything again, deletions included`() = runBlocking<Unit> {
+        var now = 100L
+        val syncing = DataStoreFavoritesRepository(fixture.store, json, Clock { now })
+        syncing.add(favorite("m1"))
+        syncing.add(favorite("m2"))
+        now = 200
+        syncing.remove(favorite("m2").favoriteKey)
+        syncing.add(favorite("b1", source = sourceB))
+        syncing.acknowledgeSyncChanges(sourceA, syncing.pendingSyncChanges(sourceA))
+        assertTrue(syncing.pendingSyncChanges(sourceA).isEmpty())
+
+        syncing.markAllPending(sourceA)
+
+        val again = syncing.pendingSyncChanges(sourceA)
+        assertEquals(setOf("m1" to false, "m2" to true), again.mapTo(HashSet()) { it.id to it.deleted })
+        assertEquals("l'autre source n'est pas touchée", listOf("b1"), syncing.pendingSyncChanges(sourceB).map { it.id })
     }
 
     @Test

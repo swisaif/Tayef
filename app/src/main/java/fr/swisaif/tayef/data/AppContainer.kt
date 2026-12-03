@@ -1,6 +1,7 @@
 package fr.swisaif.tayef.data
 
 import android.content.Context
+import fr.swisaif.tayef.BuildConfig
 import androidx.datastore.preferences.preferencesDataStore
 import coil.imageLoader
 import fr.swisaif.tayef.data.db.DatabaseMaintenance
@@ -113,7 +114,8 @@ class AppContainer(context: Context) {
     val playback = PlaybackQueue()
 
     /** Données utilisateur, séparées du catalogue : progression, préférences, instantané de session. */
-    val progress: ProgressRepository = DataStoreProgressRepository(appContext.progressDataStore, json)
+    private val progressStore = DataStoreProgressRepository(appContext.progressDataStore, json)
+    val progress: ProgressRepository = progressStore
     val settings = AppSettings(appContext.settingsDataStore)
 
     /** Bip de navigation (ticket #33), suit le réglage « Son de navigation ». */
@@ -264,27 +266,32 @@ class AppContainer(context: Context) {
         .map { list -> list.mapTo(HashSet()) { it.favoriteKey } }
         .stateIn(appScope, SharingStarted.Eagerly, emptySet())
 
-    val tayefAccountStore = TayefAccountStore(appContext, json)
+    /**
+     * Compte Tayef (#172) : adresse du serveur fixée à la compilation (`-PtayefServerBaseUrl=https://…`) ; sans elle,
+     * aucun appel et l'écran « Compte Tayef » est masqué.
+     */
     val tayefAccount = TayefAccountService(
         scope = appScope,
-        api = TayefAccountApi(json = json),
-        store = tayefAccountStore,
-        repository = repository,
-        progress = progress,
+        client = TayefAccountApi.create(BuildConfig.TAYEF_SERVER_BASE_URL, json, httpClient),
+        store = TayefAccountStore(appContext, json),
+        sourceIdFlow = repository.sourceIdFlow,
+        currentSourceId = { repository.sourceId },
+        progress = progressStore,
         favorites = favoritesStore,
         playbackActive = playbackActive,
         clock = clock,
     )
 
     init {
-        appScope.launch {
+        // Synchronisation après chaque lecture et à chaque changement de favori ; rien sans serveur configuré.
+        if (tayefAccount.configured) appScope.launch {
             var wasPlaying = playbackActive.value
             playbackActive.collect { active ->
                 if (wasPlaying && !active) tayefAccount.requestSync()
                 wasPlaying = active
             }
         }
-        appScope.launch {
+        if (tayefAccount.configured) appScope.launch {
             var previous = favoriteItems.value
             favoriteItems.collect { current ->
                 if (current != previous) {
@@ -411,7 +418,8 @@ class AppContainer(context: Context) {
         parental.lockedCategories.clearAll()
         searchHistory.clearAll()
         favorites.clearAll()
-        tayefAccount.unlink()
+        // Effacé ici tout de suite ; le serveur est prévenu en arrière-plan, jamais attendu.
+        tayefAccount.unlinkNow()
         withContext(Dispatchers.IO) { externalSubtitles.clear() }
         // Plus aucune carte à l'accueil système, plus aucune correspondance : un lien déjà publié se résout en « indisponible ».
         attempt { watchNext.clearAll() }

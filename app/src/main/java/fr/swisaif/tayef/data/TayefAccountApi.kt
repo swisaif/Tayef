@@ -1,37 +1,45 @@
 package fr.swisaif.tayef.data
 
-import fr.swisaif.tayef.BuildConfig
 import fr.swisaif.tayef.domain.progress.EpisodeRef
 import fr.swisaif.tayef.domain.progress.ProgressRecord
 import fr.swisaif.tayef.domain.progress.ProgressType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.concurrent.TimeUnit
 
 @Serializable
 data class DeviceCodeRequest(val name: String)
 
+/** Les deux codes sont des secrets de courte durée : jamais dans un journal. */
 @Serializable
-data class DeviceCodeResponse(val deviceCode: String, val userCode: String, val expiresIn: Int, val interval: Int)
+data class DeviceCodeResponse(val deviceCode: String, val userCode: String, val expiresIn: Int, val interval: Int) {
+    override fun toString(): String = "DeviceCodeResponse(<masqué>)"
+}
 
 @Serializable
-data class DeviceTokenRequest(val deviceCode: String)
+data class DeviceTokenRequest(val deviceCode: String) {
+    override fun toString(): String = "DeviceTokenRequest(<masqué>)"
+}
 
 @Serializable
-data class DeviceTokenResponse(val token: String)
+data class DeviceTokenResponse(val token: String) {
+    override fun toString(): String = "DeviceTokenResponse(<masqué>)"
+}
 
 @Serializable
 data class DeviceMeResponse(val accountId: Long, val email: String, val device: String)
 
+/** Une reprise échangée avec le serveur (format de `ProgressRecord` ; le serveur ignore [sourceId] et ne le renvoie pas). */
 @Serializable
 data class TayefProgressChange(
     val type: ProgressType,
@@ -49,6 +57,7 @@ data class TayefProgressChange(
     val next: EpisodeRef? = null,
     val sourceId: String? = null,
 ) {
+    /** Rangé sous la source **locale** de la box, quel que soit ce que le serveur a envoyé. */
     fun toRecord(sourceId: String) = ProgressRecord(
         sourceId, type, contentId, seriesId, season, episode, positionMs, durationMs, completed, updatedAt, title, image, extension, next,
     )
@@ -61,6 +70,7 @@ data class TayefProgressChange(
     }
 }
 
+/** Un favori échangé avec le serveur : champs de [FavoriteItem], heure de l'appareil et suppression. */
 @Serializable
 data class TayefFavoriteChange(
     val type: ContentType,
@@ -78,6 +88,7 @@ data class TayefFavoriteChange(
         )
     }
 
+    /** Rangé sous la source **locale** de la box. */
     fun toLocal(sourceId: String) = FavoriteSyncChange(
         sourceId, type, id, title, image, extension, updatedAt, deleted, pending = false,
     )
@@ -101,36 +112,60 @@ data class TayefWriteResult(val accepted: Int, val ignored: Int)
 @Serializable
 private data class TayefApiError(val error: String)
 
+/** Réponse refusée ou illisible : [code] est le code d'erreur du serveur (`no_subscription`…), jamais un secret. */
 data class TayefApiException(val code: String, val statusCode: Int? = null) : Exception(code) {
-    override fun toString(): String = "TayefApiException($code)"
+    override fun toString(): String = "TayefApiException($code, $statusCode)"
 }
 
 sealed interface DeviceTokenPoll {
-    data class Granted(val token: String) : DeviceTokenPoll
+    data class Granted(val token: String) : DeviceTokenPoll {
+        override fun toString(): String = "Granted(<masqué>)"
+    }
     data object Pending : DeviceTokenPoll
     data object SlowDown : DeviceTokenPoll
     data object Expired : DeviceTokenPoll
     data object Denied : DeviceTokenPoll
 }
 
-/** Client réseau dédié, à délais courts, pour que l'API du compte ne retarde jamais le lecteur Xtream. */
-class TayefAccountApi(
-    configuredBaseUrl: String = BuildConfig.TAYEF_SERVER_BASE_URL,
-    private val json: Json,
-    private val io: CoroutineDispatcher = Dispatchers.IO,
-) {
-    private val baseUrl = configuredBaseUrl.toTayefBaseUrl()
-    val serverAddress: String? = baseUrl?.toString()?.removeSuffix("/")
+/**
+ * Appels de la box au serveur Tayef (#171, #170, #203). Interface pour les tests : la vraie mise en œuvre est
+ * [TayefAccountApi]. Chaque appel lève [TayefApiException] (réponse refusée ou illisible) ou `IOException` (réseau).
+ */
+interface TayefAccountClient {
+    /** Adresse du site (origine `https://…`) à ouvrir sur un téléphone ou un ordinateur pour valider le code. */
+    val serverAddress: String
+    suspend fun createDeviceCode(): DeviceCodeResponse
+    suspend fun pollDeviceToken(deviceCode: String): DeviceTokenPoll
+    suspend fun deviceMe(token: String): DeviceMeResponse
+    suspend fun unlinkDevice(token: String)
+    suspend fun putProgress(token: String, records: List<ProgressRecord>): TayefWriteResult
+    suspend fun getProgress(token: String, after: Long): TayefProgressPage
+    suspend fun putFavorites(token: String, changes: List<FavoriteSyncChange>): TayefWriteResult
+    suspend fun getFavorites(token: String, after: Long): TayefFavoritePage
+}
 
-    private val client = OkHttpClient.Builder()
+/**
+ * Client réseau du compte Tayef, à délais courts, pour que le serveur ne retarde jamais l'application. Le client OkHttp
+ * est dérivé de celui de l'application (même réserve de connexions) ; aucun jeton ni code n'est journalisé.
+ */
+class TayefAccountApi private constructor(
+    private val baseUrl: HttpUrl,
+    private val json: Json,
+    baseClient: OkHttpClient,
+    private val io: CoroutineDispatcher,
+) : TayefAccountClient {
+
+    override val serverAddress: String = baseUrl.toString().removeSuffix("/")
+
+    private val client = baseClient.newBuilder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.SECONDS)
         .callTimeout(15, TimeUnit.SECONDS)
         .build()
 
-    suspend fun createDeviceCode(): DeviceCodeResponse {
-        val response = post("/api/device/code", DeviceCodeRequest("Tayef Android TV"))
+    override suspend fun createDeviceCode(): DeviceCodeResponse {
+        val response = post("/api/device/code", DeviceCodeRequest(DEVICE_NAME))
         response.requireSuccess()
         val code = decode<DeviceCodeResponse>(response.body)
         if (code.deviceCode.isBlank() || code.userCode.isBlank() || code.expiresIn !in 1..3600 || code.interval !in 1..60) {
@@ -139,7 +174,7 @@ class TayefAccountApi(
         return code
     }
 
-    suspend fun pollDeviceToken(deviceCode: String): DeviceTokenPoll {
+    override suspend fun pollDeviceToken(deviceCode: String): DeviceTokenPoll {
         val response = post("/api/device/token", DeviceTokenRequest(deviceCode))
         if (response.status in 200..299) {
             val token = decode<DeviceTokenResponse>(response.body).token
@@ -155,40 +190,36 @@ class TayefAccountApi(
         }
     }
 
-    suspend fun deviceMe(token: String): DeviceMeResponse {
+    override suspend fun deviceMe(token: String): DeviceMeResponse {
         val response = get("/api/device/me", token)
         response.requireSuccess()
         return decode(response.body)
     }
 
-    suspend fun unlinkDevice(token: String) {
-        val response = execute(
-            Request.Builder().url(url("/api/device/me")).header("Authorization", "Bearer $token").delete().build(),
-        )
-        response.requireSuccess()
+    override suspend fun unlinkDevice(token: String) {
+        execute(Request.Builder().url(url("/api/device/me")).header(AUTHORIZATION, "Bearer $token").delete().build())
+            .requireSuccess()
     }
 
-    suspend fun putProgress(token: String, records: List<ProgressRecord>): TayefWriteResult {
-        val body = TayefProgressBatch(records.map(TayefProgressChange::from))
-        val response = put("/api/me/progress", token, body)
+    override suspend fun putProgress(token: String, records: List<ProgressRecord>): TayefWriteResult {
+        val response = put("/api/me/progress", token, TayefProgressBatch(records.map(TayefProgressChange::from)))
         response.requireSuccess()
         return decode<TayefWriteResult>(response.body).validateWriteResult(records.size)
     }
 
-    suspend fun getProgress(token: String, after: Long): TayefProgressPage {
+    override suspend fun getProgress(token: String, after: Long): TayefProgressPage {
         val response = get("/api/me/progress", token, after)
         response.requireSuccess()
         return decode(response.body)
     }
 
-    suspend fun putFavorites(token: String, changes: List<FavoriteSyncChange>): TayefWriteResult {
-        val body = TayefFavoriteBatch(changes.map(TayefFavoriteChange::from))
-        val response = put("/api/me/favorites", token, body)
+    override suspend fun putFavorites(token: String, changes: List<FavoriteSyncChange>): TayefWriteResult {
+        val response = put("/api/me/favorites", token, TayefFavoriteBatch(changes.map(TayefFavoriteChange::from)))
         response.requireSuccess()
         return decode<TayefWriteResult>(response.body).validateWriteResult(changes.size)
     }
 
-    suspend fun getFavorites(token: String, after: Long): TayefFavoritePage {
+    override suspend fun getFavorites(token: String, after: Long): TayefFavoritePage {
         val response = get("/api/me/favorites", token, after)
         response.requireSuccess()
         return decode(response.body)
@@ -198,19 +229,16 @@ class TayefAccountApi(
         execute(Request.Builder().url(url(path)).post(encode(body)).build())
 
     private suspend inline fun <reified T> put(path: String, token: String, body: T): ResponseText =
-        execute(
-            Request.Builder().url(url(path)).header("Authorization", "Bearer $token")
-                .put(encode(body)).build(),
-        )
+        execute(Request.Builder().url(url(path)).header(AUTHORIZATION, "Bearer $token").put(encode(body)).build())
 
     private suspend fun get(path: String, token: String, after: Long? = null): ResponseText {
         val target = url(path).newBuilder().apply {
             after?.let {
                 addQueryParameter("after", it.toString())
-                addQueryParameter("limit", "200")
+                addQueryParameter("limit", PAGE_SIZE.toString())
             }
         }.build()
-        return execute(Request.Builder().url(target).header("Authorization", "Bearer $token").get().build())
+        return execute(Request.Builder().url(target).header(AUTHORIZATION, "Bearer $token").get().build())
     }
 
     private suspend fun execute(request: Request): ResponseText = withContext(io) {
@@ -219,17 +247,17 @@ class TayefAccountApi(
         }
     }
 
-    private fun url(path: String): HttpUrl =
-        (baseUrl ?: throw TayefApiException("not_configured")).newBuilder().addPathSegments(path.removePrefix("/")).build()
+    private fun url(path: String): HttpUrl = baseUrl.newBuilder().addPathSegments(path.removePrefix("/")).build()
 
-    private suspend inline fun <reified T> encode(value: T) = withContext(io) {
+    private inline fun <reified T> encode(value: T) =
         json.encodeToString(kotlinx.serialization.serializer<T>(), value).toRequestBody(JSON_MEDIA_TYPE)
-    }
 
     private suspend inline fun <reified T> decode(raw: String): T = withContext(io) {
         try {
             json.decodeFromString<T>(raw)
-        } catch (_: kotlinx.serialization.SerializationException) {
+        } catch (_: SerializationException) {
+            throw TayefApiException("invalid_response")
+        } catch (_: IllegalArgumentException) {
             throw TayefApiException("invalid_response")
         }
     }
@@ -241,10 +269,12 @@ class TayefAccountApi(
         return this
     }
 
-    private data class ResponseText(val status: Int, val body: String) {
+    private class ResponseText(val status: Int, val body: String) {
         fun errorCode(): String? = try {
-            kotlinx.serialization.json.Json.decodeFromString<TayefApiError>(body).error
-        } catch (_: kotlinx.serialization.SerializationException) {
+            ERROR_JSON.decodeFromString<TayefApiError>(body).error
+        } catch (_: SerializationException) {
+            null
+        } catch (_: IllegalArgumentException) {
             null
         }
 
@@ -256,7 +286,23 @@ class TayefAccountApi(
     }
 
     companion object {
+        /** Nom proposé au serveur, affiché à l'utilisateur au moment de valider le code. */
+        const val DEVICE_NAME = "Tayef Android TV"
+        const val PAGE_SIZE = 200
+        private const val AUTHORIZATION = "Authorization"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private val ERROR_JSON = Json { ignoreUnknownKeys = true }
+
+        /**
+         * `null` si [configuredBaseUrl] n'est pas une origine `https://` sans chemin ni identifiants (aucun serveur
+         * choisi pour cette compilation) : la box ne fait alors **aucun** appel et l'écran « Compte Tayef » est masqué.
+         */
+        fun create(
+            configuredBaseUrl: String,
+            json: Json,
+            baseClient: OkHttpClient,
+            io: CoroutineDispatcher = Dispatchers.IO,
+        ): TayefAccountApi? = configuredBaseUrl.toTayefBaseUrl()?.let { TayefAccountApi(it, json, baseClient, io) }
     }
 }
 

@@ -61,6 +61,36 @@ class DataStoreProgressRepository(
         }
     }
 
+    /**
+     * Synchronisation avec le compte Tayef (#172) : n'écrit que les enregistrements **plus récents** que ceux de la box
+     * (`updatedAt` strictement plus grand, même règle que le serveur), métadonnées connues gardées. La comparaison et
+     * l'écriture se font dans la même transaction : une position écrite par le lecteur entre-temps n'est jamais remplacée
+     * par une plus ancienne. Rend l'état, après fusion, de chaque clé reçue encore présente.
+     */
+    suspend fun upsertNewer(records: Collection<ProgressRecord>): Map<ProgressKey, ProgressRecord> {
+        val result = HashMap<ProgressKey, ProgressRecord>()
+        if (records.isEmpty()) return result
+        store.edit { prefs ->
+            result.clear()
+            records.groupBy { it.sourceId }.forEach { (sourceId, list) ->
+                val current = decode(prefs[prefKey(sourceId)]).toMutableMap()
+                var changed = false
+                list.forEach { record ->
+                    val key = storageKey(record.type, record.contentId)
+                    val previous = current[key]
+                    if (previous == null || record.updatedAt > previous.updatedAt) {
+                        current[key] = record.keepingKnownMetadata(previous)
+                        changed = true
+                    }
+                }
+                val kept = if (changed) prune(current) else current
+                if (changed) prefs[prefKey(sourceId)] = json.encodeToString(serializer, kept)
+                list.forEach { record -> kept[storageKey(record.type, record.contentId)]?.let { result[record.key] = it } }
+            }
+        }
+        return result
+    }
+
     override suspend fun remove(key: ProgressKey) {
         store.edit { prefs ->
             val current = decode(prefs[prefKey(key.sourceId)]).toMutableMap()
