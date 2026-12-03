@@ -303,7 +303,7 @@ class StreamRelayTest {
     fun `only contents of the account catalog are relayed, with a safe type`() {
         assertEquals(401, get("/stream/movie/21", session = null).use { it.code })
         assertEquals(409, get("/stream/movie/21", session = tokenWithoutSubscription).use { it.code })
-        listOf("/stream/movie/99", "/stream/live/21", "/stream/episode/21", "/stream/podcast/21", "/stream/movie/..%2F21", "/stream/movie/26").forEach { path ->
+        listOf("/stream/movie/99", "/stream/live/21", "/stream/episode/21", "/stream/podcast/21", "/stream/movie/..%2F21", "/stream/movie/26", "/stream/movie/21%00", "/stream/live/%0011", "/stream/episode/3%001").forEach { path ->
             assertEquals(path, 404, get(path).use { it.code })
         }
         // Rien de tout cela n'atteint le fournisseur : ni contenu inconnu, ni extension illisible recopiée dans l'adresse.

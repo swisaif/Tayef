@@ -170,7 +170,7 @@ class SeriesInfoTest {
     @Test
     fun `an unknown series makes no call, and neither does a suspended account`() {
         val (env, id) = env()
-        listOf("999", "", " ", "1; DROP TABLE series", "x".repeat(200)).forEach { assertSame(it, SeriesInfoResult.UnknownSeries, get(env, id, it)) }
+        listOf("999", "", " ", "1; DROP TABLE series", "x".repeat(200), "1\u0000", "\u00001", "a\u0000b").forEach { assertSame(it, SeriesInfoResult.UnknownSeries, get(env, id, it)) }
         assertEquals(0, provider.calls("get_series_info"))
         runBlocking { env.auth.decide(id, AccountStatus.SUSPENDED) }
         assertSame(SeriesInfoResult.NoSubscription, get(env, id))

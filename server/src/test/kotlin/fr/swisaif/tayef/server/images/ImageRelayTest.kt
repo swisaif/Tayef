@@ -184,6 +184,28 @@ class ImageRelayTest {
     }
 
     @Test
+    fun `a crafted reference with a null character is a plain 404, never a server error`() {
+        // PostgreSQL refuse le caractère nul dans un texte ; aucune source n'en produit (`clean`), donc un tel identifiant n'existe pas (#218).
+        val s = setup()
+        val (id, email) = account(s)
+        provider.categories(1)
+        provider.movies(movies(1))
+        png("/pics/m1.png")
+        s.env.subscribe(id)
+        val token = session(s, id, email)
+        serve(s) {
+            listOf("m:1\u0000", "m:\u0000", "l:a\u0000b", "s:\u00001").forEach { raw ->
+                val crafted = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(raw.toByteArray(Charsets.UTF_8))
+                val r = client.image(token, 160, crafted)
+                assertEquals(raw.replace("\u0000", "<NUL>"), HttpStatusCode.NotFound, r.status)
+                assertEquals("""{"error":"not_found"}""", r.bodyAsText())
+            }
+            assertEquals("la vraie image reste servie", HttpStatusCode.OK, client.image(token, 160, ref(1)).status)
+            assertEquals("rien n'est demandé au fournisseur pour une référence fabriquée", 1, pictureHits("/pics/m1.png"))
+        }
+    }
+
+    @Test
     fun `a reference is only valid in the catalogue of the account, and two accounts with the same item id get their own picture`() {
         val s = setup()
         val (a, emailA) = account(s, "a@example.invalid")

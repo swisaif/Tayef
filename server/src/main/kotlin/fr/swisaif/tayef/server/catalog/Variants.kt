@@ -55,8 +55,6 @@ class VariantsService(
 ) {
     suspend fun variants(accountId: Long, section: CatalogSection, id: String): VariantsResult = withContext(io) {
         val sourceId = store.activeSourceId(accountId) ?: return@withContext VariantsResult.NoSubscription
-        // Un identifiant de la source ne contient jamais le caractère nul (`clean`) : il n'existe pas, et PostgreSQL refuse ce caractère dans un texte.
-        if ('\u0000' in id) return@withContext VariantsResult.NotFound
         val hits = store.variants(sourceId, section, id, Visibility.versions(section, languages)) ?: return@withContext VariantsResult.NotFound
         VariantsResult.Found(hits.map { hit -> view(section, hit) })
     }
