@@ -426,6 +426,33 @@ class DataStoreProgressRepositoryTest {
     }
 
     /** DataStore de lecture seule qui rejoue des états de préférences déjà capturés. */
+    // --- Ticket #172 : fusion des reprises reçues du compte Tayef (même règle que le serveur) ---
+
+    @Test
+    fun `a received record replaces the box only when strictly newer, keeping known metadata`() = runBlocking<Unit> {
+        repo.upsert(movie("m1", position = 10_000, updatedAt = 2_000).copy(title = "Titre local", image = "img-local"))
+        repo.upsert(movie("m2", position = 20_000, updatedAt = 2_000))
+        repo.upsert(movie("m3", position = 30_000, updatedAt = 2_000))
+
+        val merged = repo.upsertNewer(
+            listOf(
+                movie("m1", position = 99_000, updatedAt = 3_000), // plus récent, sans titre ni affiche
+                movie("m2", position = 99_000, updatedAt = 1_000), // plus ancien : ignoré
+                movie("m3", position = 99_000, updatedAt = 2_000), // même heure : la box garde le sien
+                movie("m4", position = 40_000, updatedAt = 500), // inconnu de la box : ajouté
+            ),
+        )
+
+        val stored = repo.observe(sourceA).first().values.associateBy { it.contentId }
+        assertEquals(99_000L, stored.getValue("m1").positionMs)
+        assertEquals("Titre local", stored.getValue("m1").title)
+        assertEquals("img-local", stored.getValue("m1").image)
+        assertEquals(20_000L, stored.getValue("m2").positionMs)
+        assertEquals(30_000L, stored.getValue("m3").positionMs)
+        assertEquals(40_000L, stored.getValue("m4").positionMs)
+        assertEquals("l'état après fusion de chaque clé reçue", stored.values.associateBy { it.key }, merged)
+    }
+
     private class ReplayStore(private val states: List<Preferences>) : DataStore<Preferences> {
         override val data: Flow<Preferences> = states.asFlow()
 
