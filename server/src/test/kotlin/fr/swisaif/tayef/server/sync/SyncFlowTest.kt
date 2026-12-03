@@ -300,6 +300,16 @@ class SyncFlowTest {
         assertEquals(HttpStatusCode.BadRequest, client.send("/api/me/favorites", box, """{"items":[{"type":"PODCAST","id":"1"}]}""").status)
         val badFavorite = client.send("/api/me/favorites", box, items("""{"type":"MOVIE","id":"9","title":"Film","updatedAt":1}""", """{"type":"MOVIE","id":"x y","title":"Film","updatedAt":1}"""))
         assertEquals("""{"error":"invalid_item"}""", badFavorite.bodyAsText())
+        // Caractère nul : PostgreSQL le refuse (erreur 500 avant #234) ; c'est un refus propre, rien n'est écrit.
+        listOf(
+            "/api/me/progress" to """{"type":"MOVIE","contentId":"1","updatedAt":1,"title":"A\u0000B"}""",
+            "/api/me/progress" to """{"type":"MOVIE","contentId":"1","updatedAt":1,"image":"https://example.invalid/a\u0000.jpg"}""",
+            "/api/me/favorites" to """{"type":"MOVIE","id":"9","title":"F\u0000","updatedAt":1}""",
+        ).forEach { (path, item) ->
+            val nul = client.send(path, box, items(item))
+            assertEquals(path, HttpStatusCode.BadRequest, nul.status)
+            assertEquals("""{"error":"invalid_item"}""", nul.bodyAsText())
+        }
         val tooManyFavorites = (0..SyncRules.MAX_ITEMS).map { """{"type":"MOVIE","id":"$it","title":"Film","updatedAt":1}""" }
         assertEquals("""{"error":"too_many_items"}""", client.send("/api/me/favorites", box, items(*tooManyFavorites.toTypedArray())).bodyAsText())
         assertEquals("""{"error":"invalid_cursor"}""", client.read("/api/me/favorites?after=-5", box).bodyAsText())

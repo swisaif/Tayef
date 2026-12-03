@@ -75,14 +75,14 @@ data class TayefProgressChange(
 
         /**
          * Ce qui part au serveur (#230) : affiche, extension, saison, épisode ou épisode suivant hors limites retirés de
-         * l'envoi (la box garde les siens), titre coupé ; `null` si la reprise elle-même ne peut pas partir (identifiant,
+         * l'envoi (la box garde les siens), titre sans caractère nul et coupé ; `null` si la reprise elle-même ne peut pas partir (identifiant,
          * position, durée ou heure hors limites). Aucune valeur n'est inventée ni ramenée dans les limites.
          */
         fun forUpload(record: ProgressRecord): TayefProgressChange? = from(record).let { raw ->
             raw.copy(
                 season = raw.season?.takeIf { SyncLimits.number(it) },
                 episode = raw.episode?.takeIf { SyncLimits.number(it) },
-                title = raw.title?.let(SyncLimits::clipTitle),
+                title = raw.title?.let(SyncLimits::cleanTitle),
                 image = raw.image?.takeIf { SyncLimits.image(it) },
                 extension = raw.extension?.takeIf { SyncLimits.extension(it) },
                 next = raw.next?.takeIf { SyncLimits.next(it) },
@@ -112,12 +112,12 @@ data class TayefFavoriteChange(
         )
 
         /**
-         * Ce qui part au serveur (#230) : affiche ou extension hors limites retirées de l'envoi, titre coupé ; `null` si le
-         * favori ne peut pas partir (identifiant hors limites, favori sans titre).
+         * Ce qui part au serveur (#230) : affiche ou extension hors limites retirées de l'envoi, titre sans caractère nul et
+         * coupé ; `null` si le favori ne peut pas partir (identifiant hors limites, favori sans titre).
          */
         fun forUpload(change: FavoriteSyncChange): TayefFavoriteChange? = from(change).let { raw ->
             raw.copy(
-                title = SyncLimits.clipTitle(raw.title),
+                title = SyncLimits.cleanTitle(raw.title),
                 image = raw.image?.takeIf { SyncLimits.image(it) },
                 extension = raw.extension?.takeIf { SyncLimits.extension(it) },
             )

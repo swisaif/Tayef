@@ -16,6 +16,7 @@ object SyncLimits {
 
     private val ID = Regex("^[A-Za-z0-9._-]{1,64}$")
     private val EXTENSION = Regex("^[A-Za-z0-9]{1,10}$")
+    private const val NUL = '\u0000'
 
     fun progress(
         contentId: String,
@@ -35,7 +36,7 @@ object SyncLimits {
             title(title) && image(image) && extension(extension) && (next == null || next(next))
 
     fun favorite(id: String, title: String, deleted: Boolean, updatedAt: Long, image: String?, extension: String?): Boolean =
-        id(id) && title.length <= MAX_TITLE && (deleted || title.isNotBlank()) && updatedAt >= 0 && image(image) && extension(extension)
+        id(id) && title(title) && (deleted || title.isNotBlank()) && updatedAt >= 0 && image(image) && extension(extension)
 
     fun id(value: String): Boolean = ID.matches(value)
 
@@ -43,15 +44,22 @@ object SyncLimits {
 
     fun media(value: Long): Boolean = value in 0..MAX_MEDIA_MS
 
-    fun title(value: String?): Boolean = value == null || value.length <= MAX_TITLE
+    /** Titre borné, sans caractère nul : PostgreSQL le refuse dans un texte (erreur 500, #218, #234). */
+    fun title(value: String?): Boolean = value == null || (value.length <= MAX_TITLE && NUL !in value)
 
     fun extension(value: String?): Boolean = value == null || EXTENSION.matches(value)
 
-    /** Affiche : adresse http ou https sans espace, bornée ; jamais une autre forme. */
+    /** Affiche : adresse http ou https sans espace ni caractère nul, bornée ; jamais une autre forme. */
     fun image(value: String?): Boolean = value == null ||
-        (value.length <= MAX_IMAGE && (value.startsWith("http://") || value.startsWith("https://")) && value.none { it.isWhitespace() })
+        (value.length <= MAX_IMAGE && (value.startsWith("http://") || value.startsWith("https://")) && value.none { it.isWhitespace() || it == NUL })
 
     fun next(ref: EpisodeRef): Boolean = id(ref.contentId) && ref.season in 0..MAX_NUMBER && ref.number in 0..MAX_NUMBER
+
+    /**
+     * Titre tel qu'envoyé par la box : caractère nul retiré (il n'a pas de sens dans un titre), puis ramené à [MAX_TITLE]
+     * caractères sans couper un caractère en deux (paire de substitution : emoji…).
+     */
+    fun cleanTitle(value: String): String = clipTitle(if (NUL in value) value.replace(NUL.toString(), "") else value)
 
     /** Titre ramené à [MAX_TITLE] caractères sans couper un caractère en deux (paire de substitution : emoji…). */
     fun clipTitle(value: String): String {
