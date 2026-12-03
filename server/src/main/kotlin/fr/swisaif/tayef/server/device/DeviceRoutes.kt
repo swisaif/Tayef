@@ -120,6 +120,17 @@ fun Route.deviceRoutes(auth: AuthService, devices: DeviceService, publicOrigin: 
                 }
             }
         }
+        delete("/me") {
+            call.noStore()
+            when (devices.unlink(call.bearerToken())) {
+                DeviceUnlinkResult.Revoked -> call.respond(HttpStatusCode.NoContent)
+                DeviceUnlinkResult.Invalid -> call.unauthorized()
+                DeviceUnlinkResult.TooMany -> {
+                    call.response.header(HttpHeaders.RetryAfter, "60")
+                    call.respond(HttpStatusCode.TooManyRequests, ErrorBody("too_many_requests"))
+                }
+            }
+        }
     }
     route("/api/me/devices") {
         get {
@@ -147,4 +158,3 @@ internal fun ApplicationCall.bearerToken(): String? {
 private fun ApplicationCall.noStore() = response.header(HttpHeaders.CacheControl, "no-store")
 
 private fun iso(ms: Long) = Instant.ofEpochMilli(ms).toString()
-
