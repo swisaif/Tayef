@@ -1,6 +1,9 @@
 package fr.swisaif.tayef.data
 
+import fr.swisaif.tayef.domain.progress.EpisodeRef
+import fr.swisaif.tayef.domain.progress.ProgressRecord
 import fr.swisaif.tayef.domain.progress.ProgressType
+import fr.swisaif.tayef.domain.sync.SyncLimits
 import fr.swisaif.tayef.testutil.DataStoreFixture
 import fr.swisaif.tayef.testutil.Fixtures
 import kotlinx.coroutines.Dispatchers
@@ -116,13 +119,13 @@ class TayefAccountApiTest {
         answer(204)
 
         val record = Fixtures.progressRecord(contentId = "m1", positionMs = 30_000, updatedAt = 1_000)
-        assertEquals(TayefWriteResult(1, 0), api.putProgress(token, listOf(record)))
+        assertEquals(TayefWriteResult(1, 0), api.putProgress(token, listOf(TayefProgressChange.from(record))))
         val page = api.getProgress(token, after = 41)
         assertEquals(42L, page.next)
         assertEquals(ProgressType.EPISODE, page.items.single().type)
         assertEquals("rangé sous la source locale", Fixtures.SOURCE_B, page.items.single().toRecord(Fixtures.SOURCE_B).sourceId)
         val change = FavoriteSyncChange(Fixtures.SOURCE_A, ContentType.MOVIE, "9", "Film", updatedAt = 5, deleted = false, pending = true)
-        assertEquals(TayefWriteResult(0, 1), api.putFavorites(token, listOf(change)))
+        assertEquals(TayefWriteResult(0, 1), api.putFavorites(token, listOf(TayefFavoriteChange.from(change))))
         assertTrue(api.getFavorites(token, after = 0).items.single().deleted)
         api.unlinkDevice(token)
 
@@ -156,8 +159,8 @@ class TayefAccountApiTest {
         val record = Fixtures.progressRecord()
         assertEquals(TayefApiException("no_subscription", 409), failure { api.getProgress(token, 0) })
         assertEquals(401, failure { api.getFavorites(token, 0) }.statusCode)
-        assertEquals("too_many_requests", failure { api.putProgress(token, listOf(record)) }.code)
-        assertEquals("compte rendu incohérent", "invalid_response", failure { api.putProgress(token, listOf(record)) }.code)
+        assertEquals("too_many_requests", failure { api.putProgress(token, listOf(TayefProgressChange.from(record))) }.code)
+        assertEquals("compte rendu incohérent", "invalid_response", failure { api.putProgress(token, listOf(TayefProgressChange.from(record))) }.code)
         val unreadable = failure { api.deviceMe(token) }
         assertEquals("invalid_response", unreadable.code)
         assertFalse(unreadable.toString().contains(token))
@@ -182,5 +185,45 @@ class TayefAccountApiTest {
         assertTrue(store.progressKnown().isEmpty())
         assertFalse(TayefAccountLink(token, Fixtures.SOURCE_A).toString().contains(token))
         assertFalse(store.toString().contains(token))
+    }
+
+    @Test
+    fun `a send refused for its content gives the server's exact code`() = runBlocking<Unit> {
+        answer(400, """{"error":"invalid_item"}""")
+        answer(413, """{"error":"payload_too_large"}""")
+        val change = TayefProgressChange.from(Fixtures.progressRecord())
+
+        val invalid = runCatching { api.putProgress(token, listOf(change)) }.exceptionOrNull()
+        assertEquals(TayefApiException("invalid_item", 400), invalid)
+        val tooLarge = runCatching { api.putFavorites(token, listOf(TayefFavoriteChange(ContentType.MOVIE, "9", "Film", updatedAt = 1))) }.exceptionOrNull()
+        assertEquals(413, (tooLarge as TayefApiException).statusCode)
+    }
+
+    @Test
+    fun `values the server would refuse are cleaned or held back before sending, one case at a time`() {
+        val record = Fixtures.progressRecord(contentId = "m1", updatedAt = 1_000)
+            .copy(title = "Film", image = "https://example.invalid/a.jpg", extension = "mkv")
+        assertEquals(TayefProgressChange.from(record), TayefProgressChange.forUpload(record))
+
+        fun sent(change: ProgressRecord) = TayefProgressChange.forUpload(change)
+        assertNull("affiche avec une espace", sent(record.copy(image = "https://example.invalid/mon affiche.jpg"))?.image)
+        assertNull("affiche relative", sent(record.copy(image = "affiches/a.jpg"))?.image)
+        assertNull("affiche trop longue", sent(record.copy(image = "https://example.invalid/" + "a".repeat(SyncLimits.MAX_IMAGE)))?.image)
+        assertNull("extension inconnue", sent(record.copy(extension = "m k v"))?.extension)
+        assertEquals("titre coupé", SyncLimits.MAX_TITLE, sent(record.copy(title = "T".repeat(400)))?.title?.length)
+        val emoji = "T".repeat(SyncLimits.MAX_TITLE - 1) + "\uD83C\uDFAC" + "fin"
+        assertEquals("jamais un caractère coupé en deux", "T".repeat(SyncLimits.MAX_TITLE - 1), sent(record.copy(title = emoji))?.title)
+        assertNull("saison hors limites retirée", sent(record.copy(season = -1))?.season)
+        assertNull("épisode suivant hors limites retiré", sent(record.copy(next = EpisodeRef("a b", 1, 2)))?.next)
+        assertNull("identifiant hors limites : pas envoyé", sent(record.copy(contentId = "a/b")))
+        assertNull("série hors limites : pas envoyé", sent(record.copy(seriesId = "../77")))
+        assertNull("position impossible : pas envoyé", sent(record.copy(positionMs = SyncLimits.MAX_MEDIA_MS + 1)))
+
+        val favorite = FavoriteSyncChange(Fixtures.SOURCE_A, ContentType.MOVIE, "9", "Film", image = "affiche.jpg", extension = "mp4", updatedAt = 5, deleted = false, pending = true)
+        assertNull("affiche relative", TayefFavoriteChange.forUpload(favorite)?.image)
+        assertEquals(SyncLimits.MAX_TITLE, TayefFavoriteChange.forUpload(favorite.copy(title = "F".repeat(500)))?.title?.length)
+        assertNull("favori sans titre : pas envoyé", TayefFavoriteChange.forUpload(favorite.copy(title = " ")))
+        assertNotNull("retrait sans titre : envoyé", TayefFavoriteChange.forUpload(favorite.copy(title = "", deleted = true)))
+        assertNull("identifiant hors limites : pas envoyé", TayefFavoriteChange.forUpload(favorite.copy(id = "9 bis")))
     }
 }

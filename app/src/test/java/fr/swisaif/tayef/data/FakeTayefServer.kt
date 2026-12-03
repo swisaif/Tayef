@@ -1,6 +1,6 @@
 package fr.swisaif.tayef.data
 
-import fr.swisaif.tayef.domain.progress.ProgressRecord
+import fr.swisaif.tayef.domain.sync.SyncLimits
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
@@ -8,7 +8,8 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Serveur Tayef en mémoire pour les tests de la box (#172), avec les règles du vrai serveur (#170, #171, #203) :
  * la plus récente gagne (`updatedAt` strictement plus grand), heure plus de 5 min dans le futur ramenée à [nowMs],
- * curseur = numéro d'écriture, pages de [pageSize], `sourceId` envoyé ignoré et jamais renvoyé.
+ * curseur = numéro d'écriture, pages de [pageSize], `sourceId` envoyé ignoré et jamais renvoyé, envoi entier refusé
+ * (`400 invalid_item`) dès qu'une valeur sort des limites partagées ([SyncLimits], #230).
  */
 class FakeTayefServer(
     var nowMs: Long = 1_000_000L,
@@ -32,6 +33,19 @@ class FakeTayefServer(
     var polls: MutableList<DeviceTokenPoll> = mutableListOf()
     var offline = false
     var failDeviceMe = false
+
+    /**
+     * Refus plus strict que la règle partagée (#230) : un élément pour lequel il rend vrai fait refuser **tout** l'envoi,
+     * comme un serveur dont les limites auraient changé.
+     */
+    var refuseProgress: (TayefProgressChange) -> Boolean = { false }
+    var refuseFavorite: (TayefFavoriteChange) -> Boolean = { false }
+
+    /** Erreur rendue par tout envoi (`PUT`), lecture inchangée. */
+    var putFailure: TayefApiException? = null
+
+    /** Identifiants de chaque envoi de reprise reçu, dans l'ordre. */
+    val progressBatches: MutableList<List<String>> = Collections.synchronizedList(mutableListOf())
 
     /** Appelé au début de chaque appel (pour déclencher une lecture en plein milieu, par exemple). */
     var onCall: (String) -> Unit = {}
@@ -111,10 +125,24 @@ class FakeTayefServer(
         validTokens -= token
     }
 
-    override suspend fun putProgress(token: String, records: List<ProgressRecord>): TayefWriteResult {
+    /** Comme le vrai serveur (`SyncService`) : une seule valeur hors limites refuse tout l'envoi, rien n'est écrit. */
+    private fun refuseWholeSend(valid: Boolean) {
+        putFailure?.let { throw it }
+        if (!valid) throw TayefApiException("invalid_item", 400)
+    }
+
+    private fun TayefProgressChange.valid() = !refuseProgress(this) &&
+        SyncLimits.progress(contentId, seriesId, season, episode, positionMs, durationMs, updatedAt, title, image, extension, next)
+
+    private fun TayefFavoriteChange.valid() =
+        !refuseFavorite(this) && SyncLimits.favorite(id, title, deleted, updatedAt, image, extension)
+
+    override suspend fun putProgress(token: String, items: List<TayefProgressChange>): TayefWriteResult {
         call("PUT progress", token)
-        val accepted = records.count { writeProgress(TayefProgressChange.from(it)) }
-        return TayefWriteResult(accepted, records.size - accepted)
+        progressBatches += items.map { it.contentId }
+        refuseWholeSend(items.all { it.valid() })
+        val accepted = items.count { writeProgress(it) }
+        return TayefWriteResult(accepted, items.size - accepted)
     }
 
     override suspend fun getProgress(token: String, after: Long): TayefProgressPage {
@@ -124,10 +152,11 @@ class FakeTayefServer(
         return TayefProgressPage(page.map { it.value }, page.lastOrNull()?.seq ?: after, rows.size > page.size)
     }
 
-    override suspend fun putFavorites(token: String, changes: List<FavoriteSyncChange>): TayefWriteResult {
+    override suspend fun putFavorites(token: String, items: List<TayefFavoriteChange>): TayefWriteResult {
         call("PUT favorites", token)
-        val accepted = changes.count { writeFavorite(TayefFavoriteChange.from(it)) }
-        return TayefWriteResult(accepted, changes.size - accepted)
+        refuseWholeSend(items.all { it.valid() })
+        val accepted = items.count { writeFavorite(it) }
+        return TayefWriteResult(accepted, items.size - accepted)
     }
 
     override suspend fun getFavorites(token: String, after: Long): TayefFavoritePage {

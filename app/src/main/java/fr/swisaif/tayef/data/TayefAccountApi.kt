@@ -3,6 +3,7 @@ package fr.swisaif.tayef.data
 import fr.swisaif.tayef.domain.progress.EpisodeRef
 import fr.swisaif.tayef.domain.progress.ProgressRecord
 import fr.swisaif.tayef.domain.progress.ProgressType
+import fr.swisaif.tayef.domain.sync.SyncLimits
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -62,11 +63,31 @@ data class TayefProgressChange(
         sourceId, type, contentId, seriesId, season, episode, positionMs, durationMs, completed, updatedAt, title, image, extension, next,
     )
 
+    /** Dans les limites du serveur ([SyncLimits]) : sinon il refuse **tout** l'envoi qui le contient (#230). */
+    fun withinLimits(): Boolean =
+        SyncLimits.progress(contentId, seriesId, season, episode, positionMs, durationMs, updatedAt, title, image, extension, next)
+
     companion object {
         fun from(record: ProgressRecord) = TayefProgressChange(
             record.type, record.contentId, record.seriesId, record.season, record.episode, record.positionMs, record.durationMs,
             record.completed, record.updatedAt, record.title, record.image, record.extension, record.next, record.sourceId,
         )
+
+        /**
+         * Ce qui part au serveur (#230) : affiche, extension, saison, épisode ou épisode suivant hors limites retirés de
+         * l'envoi (la box garde les siens), titre coupé ; `null` si la reprise elle-même ne peut pas partir (identifiant,
+         * position, durée ou heure hors limites). Aucune valeur n'est inventée ni ramenée dans les limites.
+         */
+        fun forUpload(record: ProgressRecord): TayefProgressChange? = from(record).let { raw ->
+            raw.copy(
+                season = raw.season?.takeIf { SyncLimits.number(it) },
+                episode = raw.episode?.takeIf { SyncLimits.number(it) },
+                title = raw.title?.let(SyncLimits::clipTitle),
+                image = raw.image?.takeIf { SyncLimits.image(it) },
+                extension = raw.extension?.takeIf { SyncLimits.extension(it) },
+                next = raw.next?.takeIf { SyncLimits.next(it) },
+            )
+        }.takeIf { it.withinLimits() }
     }
 }
 
@@ -82,10 +103,25 @@ data class TayefFavoriteChange(
     val deleted: Boolean = false,
     val sourceId: String? = null,
 ) {
+    /** Dans les limites du serveur ([SyncLimits]) : sinon il refuse **tout** l'envoi qui le contient (#230). */
+    fun withinLimits(): Boolean = SyncLimits.favorite(id, title, deleted, updatedAt, image, extension)
+
     companion object {
         fun from(change: FavoriteSyncChange) = TayefFavoriteChange(
             change.type, change.id, change.title, change.image, change.extension, change.updatedAt, change.deleted, change.sourceId,
         )
+
+        /**
+         * Ce qui part au serveur (#230) : affiche ou extension hors limites retirées de l'envoi, titre coupé ; `null` si le
+         * favori ne peut pas partir (identifiant hors limites, favori sans titre).
+         */
+        fun forUpload(change: FavoriteSyncChange): TayefFavoriteChange? = from(change).let { raw ->
+            raw.copy(
+                title = SyncLimits.clipTitle(raw.title),
+                image = raw.image?.takeIf { SyncLimits.image(it) },
+                extension = raw.extension?.takeIf { SyncLimits.extension(it) },
+            )
+        }.takeIf { it.withinLimits() }
     }
 
     /** Rangé sous la source **locale** de la box. */
@@ -138,9 +174,9 @@ interface TayefAccountClient {
     suspend fun pollDeviceToken(deviceCode: String): DeviceTokenPoll
     suspend fun deviceMe(token: String): DeviceMeResponse
     suspend fun unlinkDevice(token: String)
-    suspend fun putProgress(token: String, records: List<ProgressRecord>): TayefWriteResult
+    suspend fun putProgress(token: String, items: List<TayefProgressChange>): TayefWriteResult
     suspend fun getProgress(token: String, after: Long): TayefProgressPage
-    suspend fun putFavorites(token: String, changes: List<FavoriteSyncChange>): TayefWriteResult
+    suspend fun putFavorites(token: String, items: List<TayefFavoriteChange>): TayefWriteResult
     suspend fun getFavorites(token: String, after: Long): TayefFavoritePage
 }
 
@@ -201,10 +237,10 @@ class TayefAccountApi private constructor(
             .requireSuccess()
     }
 
-    override suspend fun putProgress(token: String, records: List<ProgressRecord>): TayefWriteResult {
-        val response = put("/api/me/progress", token, TayefProgressBatch(records.map(TayefProgressChange::from)))
+    override suspend fun putProgress(token: String, items: List<TayefProgressChange>): TayefWriteResult {
+        val response = put("/api/me/progress", token, TayefProgressBatch(items))
         response.requireSuccess()
-        return decode<TayefWriteResult>(response.body).validateWriteResult(records.size)
+        return decode<TayefWriteResult>(response.body).validateWriteResult(items.size)
     }
 
     override suspend fun getProgress(token: String, after: Long): TayefProgressPage {
@@ -213,10 +249,10 @@ class TayefAccountApi private constructor(
         return decode(response.body)
     }
 
-    override suspend fun putFavorites(token: String, changes: List<FavoriteSyncChange>): TayefWriteResult {
-        val response = put("/api/me/favorites", token, TayefFavoriteBatch(changes.map(TayefFavoriteChange::from)))
+    override suspend fun putFavorites(token: String, items: List<TayefFavoriteChange>): TayefWriteResult {
+        val response = put("/api/me/favorites", token, TayefFavoriteBatch(items))
         response.requireSuccess()
-        return decode<TayefWriteResult>(response.body).validateWriteResult(changes.size)
+        return decode<TayefWriteResult>(response.body).validateWriteResult(items.size)
     }
 
     override suspend fun getFavorites(token: String, after: Long): TayefFavoritePage {

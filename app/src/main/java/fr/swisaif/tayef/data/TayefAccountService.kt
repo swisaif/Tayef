@@ -253,9 +253,18 @@ class TayefAccountService(
                 val me = api.deviceMe(link.token)
                 changeLink { store.updateAccount(link.token, me.email, me.device) }
             }
-            if (syncProgress(api, link, sourceId) && syncFavorites(api, link, sourceId)) {
-                next = TayefSyncStatus(lastCompletedAtMs = clock.nowMs())
+            // Une section refusée par le serveur (hors 401 et 429) n'empêche pas l'autre ; l'erreur est montrée ensuite.
+            var refused: TayefApiException? = null
+            suspend fun section(block: suspend () -> Boolean): Boolean = try {
+                block()
+            } catch (e: TayefApiException) {
+                if (e.stopsSync()) throw e
+                refused = refused ?: e
+                true
             }
+            val completed = section { syncProgress(api, link, sourceId) } && section { syncFavorites(api, link, sourceId) }
+            refused?.let { throw it }
+            if (completed) next = TayefSyncStatus(lastCompletedAtMs = clock.nowMs())
         } catch (e: CancellationException) {
             throw e
         } catch (e: TayefApiException) {
@@ -281,13 +290,22 @@ class TayefAccountService(
         known.keys.retainAll(local.mapTo(HashSet()) { it.syncKey })
         var cursor = store.progressCursor()
 
+        // Ce que le serveur refuserait de toute façon (identifiant hors limites…) ne part pas (#230).
         val pending = local.filter { known[it.syncKey] != it.updatedAt }.sortedBy { it.updatedAt }
-        for (batch in pending.chunked(TayefAccountApi.PAGE_SIZE)) {
-            if (!stillCurrent(link, sourceId)) return false
-            val result = api.putProgress(link.token, batch)
-            batch.forEach { known[it.syncKey] = it.updatedAt }
+            .mapNotNull { record -> TayefProgressChange.forUpload(record)?.let { record to it } }
+        val sent = Upload<Pair<ProgressRecord, TayefProgressChange>>()
+        var sendRefused: TayefApiException? = null
+        try {
+            val going = upload(pending, sent, { stillCurrent(link, sourceId) }) { batch -> api.putProgress(link.token, batch.map { it.second }) }
+            if (!going) return false
+        } catch (e: TayefApiException) {
+            if (e.stopsSync()) throw e
+            sendRefused = e // la lecture continue : ce que le web a écrit arrive quand même
+        } finally {
+            // Envoyé ou mis de côté : plus renvoyé tant qu'il ne change pas, même si un appel a échoué ensuite.
+            sent.settled.forEach { (record, _) -> known[record.syncKey] = record.updatedAt }
             // Ignoré = le serveur a plus récent : relire depuis le début pour que sa version redescende.
-            if (result.ignored > 0) cursor = 0L
+            if (sent.ignored > 0) cursor = 0L
             store.saveProgressState(link.token, cursor, known)
         }
 
@@ -308,15 +326,25 @@ class TayefAccountService(
             cursor = page.next
             store.saveProgressState(link.token, cursor, known)
         } while (page.more)
+        sendRefused?.let { throw it }
         return true
     }
 
     private suspend fun syncFavorites(api: TayefAccountClient, link: TayefAccountLink, sourceId: String): Boolean {
-        for (batch in favorites.pendingSyncChanges(sourceId).chunked(TayefAccountApi.PAGE_SIZE)) {
-            if (!stillCurrent(link, sourceId)) return false
-            val result = api.putFavorites(link.token, batch)
-            favorites.acknowledgeSyncChanges(sourceId, batch)
-            if (result.ignored > 0) store.saveFavoritesCursor(link.token, 0L)
+        // Favori sans titre ou à l'identifiant hors limites : ne part pas (#230).
+        val pending = favorites.pendingSyncChanges(sourceId)
+            .mapNotNull { change -> TayefFavoriteChange.forUpload(change)?.let { change to it } }
+        val sent = Upload<Pair<FavoriteSyncChange, TayefFavoriteChange>>()
+        var sendRefused: TayefApiException? = null
+        try {
+            val going = upload(pending, sent, { stillCurrent(link, sourceId) }) { batch -> api.putFavorites(link.token, batch.map { it.second }) }
+            if (!going) return false
+        } catch (e: TayefApiException) {
+            if (e.stopsSync()) throw e
+            sendRefused = e
+        } finally {
+            favorites.acknowledgeSyncChanges(sourceId, sent.settled.map { it.first })
+            if (sent.ignored > 0) store.saveFavoritesCursor(link.token, 0L)
         }
 
         var cursor = store.favoritesCursor()
@@ -329,8 +357,57 @@ class TayefAccountService(
             cursor = page.next
             store.saveFavoritesCursor(link.token, cursor)
         } while (page.more)
+        sendRefused?.let { throw it }
         return true
     }
+
+    /** Ce qu'un envoi a réglé : parti (accepté ou ignoré par le serveur) ou mis de côté (refusé seul). */
+    private class Upload<T> {
+        val settled = ArrayList<T>()
+        var ignored = 0
+    }
+
+    /**
+     * Envoie [items] par lots de [TayefAccountApi.PAGE_SIZE]. Un lot refusé pour son contenu (`400 invalid_item` : une
+     * valeur hors des limites du serveur ; `413` : trop gros) est coupé en deux jusqu'à isoler l'élément refusé, mis de
+     * côté (#230) : le reste passe, rien n'est renvoyé en boucle. Faux si la synchronisation doit s'arrêter (lecture,
+     * source ou liaison changées) ; ce qui est réglé reste dans [out] même si un appel lève.
+     */
+    private suspend fun <T> upload(
+        items: List<T>,
+        out: Upload<T>,
+        current: () -> Boolean,
+        put: suspend (List<T>) -> TayefWriteResult,
+    ): Boolean = items.chunked(TayefAccountApi.PAGE_SIZE).all { batch -> uploadIsolating(batch, out, current, put) }
+
+    private suspend fun <T> uploadIsolating(
+        batch: List<T>,
+        out: Upload<T>,
+        current: () -> Boolean,
+        put: suspend (List<T>) -> TayefWriteResult,
+    ): Boolean {
+        if (!current()) return false
+        val result = try {
+            put(batch)
+        } catch (e: TayefApiException) {
+            if (!e.refusesContent()) throw e
+            if (batch.size == 1) {
+                out.settled += batch
+                return true
+            }
+            val half = batch.size / 2
+            return uploadIsolating(batch.subList(0, half), out, current, put) &&
+                uploadIsolating(batch.subList(half, batch.size), out, current, put)
+        }
+        out.settled += batch
+        out.ignored += result.ignored
+        return true
+    }
+
+    private fun TayefApiException.refusesContent() = (statusCode == 400 && code == "invalid_item") || statusCode == 413
+
+    /** Box déliée (401) ou trop d'appels (429) : plus aucun appel dans cette synchronisation. */
+    private fun TayefApiException.stopsSync() = statusCode == 401 || statusCode == 429
 
     private fun stillCurrent(link: TayefAccountLink, sourceId: String): Boolean =
         !playbackActive.value && currentSourceId() == sourceId && linkState.value?.token == link.token
