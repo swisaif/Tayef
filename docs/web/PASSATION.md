@@ -9,8 +9,9 @@ tickets peut avoir changé : le vérifier avec `gh` avant d'agir.
   Dépôt `swisaif/Tayef`. L'app ne fournit aucun contenu : chaque utilisateur ajoute son propre abonnement.
 - Le propriétaire écrit en **français**, souvent vite et sans accents : répondre en français, simplement, sans jargon.
   **La performance est sa priorité.** Il teste lui-même sur la box et envoie des photos d'écran.
-- Mots du propriétaire : « prend » / « prend les autres tickets » = prendre des tickets ; **« merge » = seule autorisation
-  de fusionner**, PR par PR. Ne jamais fusionner sans ce mot.
+- Mots du propriétaire : « prend » / « prend les autres tickets » = prendre des tickets ; « merge » = fusionner.
+- **Depuis le 03/12/2026 (#222)** : une session Claude **fusionne elle-même ses PR vérifiées** et **prend aussitôt le
+  ticket suivant** faisable sans le propriétaire. Conditions et exceptions : `CLAUDE.md`, section Git.
 
 ## 2. Règles à respecter (en plus de `CLAUDE.md` et `.github/copilot-instructions.md`)
 
@@ -38,8 +39,8 @@ tickets peut avoir changé : le vérifier avec `gh` avant d'agir.
   10 s dans la suite complète, jamais seuls. Une seule relance ; le dire dans la PR, ne pas l'ignorer.
 - GitHub : **GraphQL bloqué** dans les sessions cloud → `gh api repos/swisaif/Tayef/…` (REST) pour tout : tickets,
   étiquettes (`DELETE …/labels/<nom encodé>` puis `POST …/labels`), commentaires, PR. Passer une PR en « prête » :
-  `POST repos/swisaif/Tayef/pulls/N/ccr/ready_for_review`. Fusion (sur « merge » seulement) :
-  `PUT …/pulls/N/merge` avec le `sha` de la tête.
+  `POST repos/swisaif/Tayef/pulls/N/ccr/ready_for_review`. Fusion (conditions de `CLAUDE.md`) :
+  `PUT …/pulls/N/merge` avec `merge_method=merge` et le `sha` de la tête vérifiée.
 - Le tableau de bord #16 et les corps de tickets se modifient avec `gh api -X PATCH … -F body=@fichier` après relecture.
 
 ## 4. État au 28/11/2026
@@ -123,8 +124,8 @@ version **vérifiée** (page officielle), jamais inventée.
 - **Session de développement** (modèle rapide) : prend un ticket à la fois, suit ce document et les règles. Elle n'a
   **pas** l'outil advisor (constaté le 28/11) : les décisions importantes et la relecture passent par une session du
   modèle le plus fort.
-- **Avis d'architecture et relecture** (modèle le plus fort) : décisions de #151, relecture des PR avant que le
-  propriétaire dise « merge ».
+- **Avis d'architecture et relecture** (modèle le plus fort) : décisions de #151, relecture des PR ; chaque
+  session fusionne elle-même les siennes une fois vérifiées (#222).
 - Une seule session écrit sur une branche donnée à la fois.
 - **Plusieurs agents en parallèle** (sessions Claude, GitHub Copilot) : le propriétaire confie à Copilot les tickets
   étiquetés `prêt pour Copilot`. Avant de prendre un ticket, vérifier son étiquette `statut : en cours` et les PR
