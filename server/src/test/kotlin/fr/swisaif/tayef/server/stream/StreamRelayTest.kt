@@ -66,6 +66,9 @@ class StreamRelayTest {
     @Volatile
     private var liveClosed = false
 
+    @Volatile
+    private var slowFilmClosed = false
+
     private lateinit var dataSource: DataSource
     private lateinit var auth: AuthService
     private lateinit var limiter: PlaybackLimiter
@@ -96,6 +99,8 @@ class StreamRelayTest {
             dataSource = ds,
             http = GuardedClient(TestResolver, allowLoopback = true, readTimeoutMs = 10_000, callTimeoutMs = 0, maxConcurrent = 16),
             limiter = limiter,
+            // Session revérifiée toutes les 200 ms pendant le relais (#226), au lieu de 10 s.
+            recheckMs = 200,
         )
         fake.handler = { provider() }
         relayServer = embeddedServer(Netty, port = 0, host = "127.0.0.1") { tayefModule(ds, auth, origin, stream = relay) }.start(wait = false)
@@ -133,7 +138,8 @@ class StreamRelayTest {
             st.executeUpdate(
                 "INSERT INTO vod_stream (source_id, stream_id, position, name, extension) VALUES ('src-1', '21', 0, 'Film', 'mkv'), " +
                     "('src-1', '22', 1, 'Film lent', 'mp4'), ('src-1', '23', 2, 'Film redirigé dehors', 'avi'), " +
-                    "('src-1', '24', 3, 'Film redirigé', NULL), ('src-1', '25', 4, 'Film refusé', 'mp4'), ('src-1', '26', 5, 'Extension étrange', 'mkv/../x')",
+                    "('src-1', '24', 3, 'Film redirigé', NULL), ('src-1', '25', 4, 'Film refusé', 'mp4'), ('src-1', '26', 5, 'Extension étrange', 'mkv/../x'), " +
+                    "('src-1', '27', 6, 'Film très lent', 'mp4')",
             )
             st.executeUpdate("INSERT INTO series_info (source_id, series_id, fetched_at, expires_at) VALUES ('src-1', '77', now(), now() + interval '1 day')")
             st.executeUpdate("INSERT INTO series_episode (source_id, series_id, episode_id, position, extension) VALUES ('src-1', '77', '31', 0, 'mp4')")
@@ -163,6 +169,18 @@ class StreamRelayTest {
                 respondText("refusé ${FakeXtream.USER} ${FakeXtream.PASSWORD}", status = HttpStatusCode.Forbidden)
             }
             path == "/series${prefix}31.mp4" -> respondBytes(file.copyOf(1000), ContentType.Text.Html)
+            // Film de taille connue, envoyé lentement (16 Kio toutes les 10 ms) : sa lecture dure plus d'une minute.
+            path == "/movie${prefix}27.mp4" -> respondOutputStream(ContentType.parse("video/mp4"), contentLength = SLOW_FILM_BYTES) {
+                try {
+                    repeat(SLOW_FILM_CHUNKS) {
+                        write(file, 0, CHUNK)
+                        flush()
+                        Thread.sleep(10)
+                    }
+                } catch (e: IOException) {
+                    slowFilmClosed = true
+                }
+            }
             path.startsWith("/live$prefix") && path.endsWith(".ts") -> respondOutputStream(ContentType.parse("video/mp2t")) {
                 val chunk = ByteArray(16 * 1024) { 0x47 }
                 try {
@@ -270,9 +288,102 @@ class StreamRelayTest {
 
     @Test
     fun `the provider connection is closed as soon as the browser stops`() {
+        val logs = captureLogs {
+            val live = get("/stream/live/12")
+            assertEquals("video/mp2t", live.header("Content-Type"))
+            assertEquals(100_000, live.body.source().readByteArray(100_000).size)
+            assertFalse(liveClosed)
+            live.close()
+            waitUntil { liveClosed }
+            // Place rendue (fin du relais), puis le temps que la ligne de requête soit écrite.
+            clock.now += 30_000
+            waitUntil { limiter.count(accountId) == 0 }
+            Thread.sleep(300)
+        }
+        // Un navigateur qui part (chaîne changée, onglet fermé) est une fin normale, pas une erreur interne.
+        assertTrue(logs.toString(), logs.none { "Erreur interne" in it || "-> 500" in it })
+    }
+
+    /** Une nouvelle session du compte (réactivé s'il a été suspendu). */
+    private fun session(): String = runBlocking {
+        auth.decide(accountId, AccountStatus.ACTIVE)
+        (auth.login("ami@example.invalid", "fixture_account_password_not_real") as LoginResult.Success).token
+    }
+
+    /**
+     * Lit le flux jusqu'à sa fin ou sa coupure ; échoue s'il coule encore après [limitMs]. Rend le nombre d'octets lus.
+     * Sans revérification de la session, un Direct ne s'arrête jamais : c'est la limite qui fait échouer l'essai.
+     */
+    private fun readUntilCut(response: Response, limitMs: Long = 5_000): Long {
+        val start = System.currentTimeMillis()
+        val source = response.body.source()
+        val buffer = okio.Buffer()
+        var total = 0L
+        try {
+            while (true) {
+                val n = source.read(buffer, 64L * 1024)
+                if (n < 0) break
+                total += n
+                buffer.clear()
+                if (System.currentTimeMillis() - start > limitMs) throw AssertionError("le flux coule encore après $limitMs ms")
+            }
+        } catch (e: IOException) {
+            // Connexion coupée par le serveur : le flux est arrêté.
+        } finally {
+            response.close()
+        }
+        return total
+    }
+
+    @Test
+    fun `a playback in progress stops once the session no longer counts`() {
+        // Chaque cas : un Direct en cours (le fournisseur ne s'arrête jamais), puis la session cesse de valoir.
+        val cuts = listOf<Pair<String, suspend (String) -> Unit>>(
+            "compte suspendu" to { _ -> auth.decide(accountId, AccountStatus.SUSPENDED) },
+            "sessions coupées par l'administrateur" to { _ -> auth.revokeSessions(accountId) },
+            "déconnexion" to { session -> auth.logout(session) },
+            "compte supprimé" to { _ -> auth.deleteAccount(accountId, null) },
+        )
+        val logs = captureLogs {
+            cuts.forEach { (name, cut) ->
+                val session = session()
+                liveClosed = false
+                val live = get("/stream/live/11", session = session)
+                assertEquals(name, 200, live.code)
+                assertEquals(name, 100_000, live.body.source().readByteArray(100_000).size)
+                runBlocking { cut(session) }
+                readUntilCut(live)
+                // La connexion au fournisseur est fermée et la place de lecture rendue.
+                waitUntil { liveClosed }
+                clock.now += 30_000
+                waitUntil { limiter.count(accountId) == 0 }
+            }
+        }
+        // Rien de nouveau dans le journal : seulement les lignes de requête.
+        assertTrue(logs.toString(), logs.filter { "/stream/" in it }.all { Regex("^GET /stream/live/11 -> 200$").matches(it) })
+        assertTrue(logs.toString(), logs.none { "Exception" in it || "rror" in it })
+    }
+
+    @Test
+    fun `a film of known length stops too, mid-way`() {
+        val session = session()
+        val film = get("/stream/movie/27", session = session)
+        assertEquals(200, film.code)
+        assertEquals(SLOW_FILM_BYTES.toString(), film.header("Content-Length"))
+        assertEquals(100_000, film.body.source().readByteArray(100_000).size)
+        runBlocking { auth.decide(accountId, AccountStatus.SUSPENDED) }
+        assertTrue("coupé avant la fin", readUntilCut(film) < SLOW_FILM_BYTES - 100_000)
+        waitUntil { slowFilmClosed }
+    }
+
+    @Test
+    fun `an active account keeps playing across many checks`() {
         val live = get("/stream/live/12")
-        assertEquals("video/mp2t", live.header("Content-Type"))
-        assertEquals(100_000, live.body.source().readByteArray(100_000).size)
+        val source = live.body.source()
+        val end = System.currentTimeMillis() + 1_500 // plus de 7 vérifications de 200 ms
+        var total = 0L
+        while (System.currentTimeMillis() < end) total += source.readByteArray(16 * 1024).size
+        assertTrue("le flux coule toujours : $total octets", total > 500_000)
         assertFalse(liveClosed)
         live.close()
         waitUntil { liveClosed }
@@ -380,5 +491,11 @@ class StreamRelayTest {
             if (System.currentTimeMillis() > end) throw AssertionError("condition jamais remplie")
             Thread.sleep(20)
         }
+    }
+
+    private companion object {
+        const val CHUNK = 16 * 1024
+        const val SLOW_FILM_CHUNKS = 6_000
+        const val SLOW_FILM_BYTES = SLOW_FILM_CHUNKS.toLong() * CHUNK
     }
 }
