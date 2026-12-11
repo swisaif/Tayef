@@ -88,7 +88,7 @@ tickets peut avoir changé : le vérifier avec `gh` avant d'agir.
 - **Base** : **PostgreSQL dès le départ** (décidé par le propriétaire le 28/11), un seul point d'accès à
   la base, migrations numérotées, recherche isolée. Données : comptes, abonnements chiffrés, reprise (**même format que
   la box**), favoris, historique ; le catalogue est une copie rafraîchie ; aucune vidéo stockée.
-- **Hébergement : pas encore choisi.** Visé : un VPS en Europe (France de préférence), au mois pour l'essai, Ubuntu LTS.
+- **Hébergement** : VPS OVHcloud VPS-2 (4 vCPU, 8 Go, 75 Go) au Royaume-Uni (Erith), Ubuntu 24.04, au mois ; serveur installé le 11/12/2026 (`docs/web/DEPLOIEMENT.md`, HTTPS par Caddy). Le fournisseur IPTV y **refuse la lecture vidéo** : lecture directe sur l'appareil, par une page de lecture http à part (VLC en secours) (ADR-151-12, #238).
   OVHcloud VPS-1 puis VPS-2 à Gravelines étaient en rupture le 28/11 (le configurateur proposait le Canada : refusé,
   la vidéo traverserait l'Atlantique). Repli possible : Hetzner (Allemagne). Hostinger seulement après une mesure
   réussie (prix intéressant contre 24 mois payés d'avance). Docker Compose, **Caddy** (HTTPS automatique), un seul domaine avec
