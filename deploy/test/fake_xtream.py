@@ -1,9 +1,11 @@
 """Faux serveur Xtream local pour essayer `deploy/measure.sh` (ticket #175), sans aucun vrai fournisseur.
 
 Identifiants de test seulement : fixture_user / fixture_password_not_real. Modes : `ok` (défaut), `blocked` (page HTML
-403, comme un fournisseur qui refuse les adresses de centres de données).
+403, comme un fournisseur qui refuse les adresses de centres de données), `m3u8only` (Direct refusé en `.ts`, lu en
+`.m3u8`), `noplay` (abonnement et catalogue acceptés, mais toute lecture refusée avec un message qui contient une
+adresse IP, une URL et les identifiants : le script doit les retirer, #236).
 
-    python3 fake_xtream.py --port 18080 [--tls-port 18443 --cert c.pem --key k.pem] [--mode ok|blocked]
+    python3 fake_xtream.py --port 18080 [--tls-port 18443 --cert c.pem --key k.pem] [--mode ok|blocked|m3u8only|noplay]
 """
 import argparse
 import json
@@ -29,6 +31,9 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def version_string(self):   # en-tête Server ; en mode noplay, avec une adresse IP que le script doit retirer
+        return "FakeXtream/1.0 (203.0.113.9)" if ARGS.mode == "noplay" else "FakeXtream/1.0"
+
     def send(self, code, body, ctype="application/json", headers=None):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
@@ -50,6 +55,13 @@ class Handler(BaseHTTPRequestHandler):
         kind, user, password, rest = m.groups()
         if urllib.parse.unquote(user) != USER or urllib.parse.unquote(password) != PASSWORD:
             return self.send(401, b"", "text/plain")
+        if ARGS.mode == "noplay" and kind == "movie":
+            page = (f"<html><head><style>body {{ color: red }}</style></head><body><h1>Access denied</h1><p>Client "
+                    f"203.0.113.9 ({USER}) refused: see http://127.0.0.1:{ARGS.port}/help or write to admin@example.invalid, "
+                    f"panel iptv.example.invalid, password {PASSWORD}</p></body></html>")
+            return self.send(404, page.encode(), "text/html")
+        if ARGS.mode == "noplay" and kind == "live":
+            return self.send(511, b"Your IP 2001:db8::7 is not allowed (country GB)", "text/plain")
         if kind == "movie":   # redirection vers le même hôte, comme un répartiteur de charge
             return self.send(302, b"", "text/plain", {"Location": f"/lb/movie/{user}/{password}/{rest}"})
         if kind == "lb/movie":
@@ -61,8 +73,10 @@ class Handler(BaseHTTPRequestHandler):
         stream_id, ext = rest.split(".", 1)
         if stream_id == "1":     # première chaîne hors service : le script doit passer à la suivante
             return self.send(404, b"", "text/plain")
-        if stream_id == "4" and ext == "ts":   # chaîne qui répond 200 sans rien envoyer : ce n'est pas un succès
+        if stream_id == "4":   # chaîne qui répond 200 sans rien envoyer (ni .ts ni .m3u8) : ce n'est pas un succès
             return self.send(200, b"", "video/mp2t")
+        if ARGS.mode == "m3u8only" and ext == "ts":   # abonnement limité au HLS : le .ts est refusé
+            return self.send(511, b"", "text/plain")
         if ext == "m3u8":
             playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg/1.ts\n#EXTINF:4,\nseg/2.ts\n"
             return self.send(200, playlist.encode(), "application/vnd.apple.mpegurl", {})
@@ -75,7 +89,8 @@ class Handler(BaseHTTPRequestHandler):
         if action is None:
             body = {
                 "user_info": {"username": USER, "password": PASSWORD, "auth": 1, "status": "Active",
-                              "exp_date": str(int(time.time()) + 30 * 86400), "max_connections": "1", "active_cons": "0"},
+                              "exp_date": str(int(time.time()) + 30 * 86400), "max_connections": "1", "active_cons": "0",
+                              "allowed_output_formats": ["m3u8"] if ARGS.mode == "m3u8only" else ["m3u8", "ts"]},
                 "server_info": {"url": "127.0.0.1", "port": str(ARGS.port), "https_port": str(ARGS.tls_port or ""),
                                 "server_protocol": "http"},
             }
@@ -122,7 +137,7 @@ def main():
     parser.add_argument("--tls-port", type=int)
     parser.add_argument("--cert")
     parser.add_argument("--key")
-    parser.add_argument("--mode", default="ok", choices=["ok", "blocked"])
+    parser.add_argument("--mode", default="ok", choices=["ok", "blocked", "m3u8only", "noplay"])
     ARGS = parser.parse_args()
     if ARGS.tls_port:
         tls = ThreadingHTTPServer(("127.0.0.1", ARGS.tls_port), Handler)
