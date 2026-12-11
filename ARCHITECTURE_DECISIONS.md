@@ -551,5 +551,5 @@ Demande : (1) l'action Favoris doit toujours exister dans une fiche ouverte depu
   - une seule connexion pour l'abonnement : la box **ou** l'appareil ;
   - hors de la maison, le fournisseur peut refuser comme il refuse le VPS : non mesuré ;
   - le propriétaire ajoute un enregistrement DNS pour le sous-domaine ; rien de visible tant que les pages du site (#176, #177, #179) n'existent pas.
-- **Vérifié** (11/12/2026, sur le VPS) : le VPS a IPv6, mais le nom du fournisseur n'a **aucune adresse IPv6** : la mesure est passée en IPv4, IPv6 n'est pas la cause du refus. HSTS du site sans `includeSubDomains` (`deploy/Caddyfile`).
+- **Vérifié** (11/12/2026, sur le VPS) : le VPS a IPv6, mais le nom du fournisseur n'a **aucune adresse IPv6** : la mesure est passée en IPv4, IPv6 n'est pas la cause du refus. HSTS du site sans `includeSubDomains` (`deploy/Caddyfile`). Le cookie de session est `__Host-tayef_session` (`AuthRoutes.kt` : `Secure`, `HttpOnly`, `SameSite=Strict`, sans domaine) : il n'est jamais envoyé au sous-domaine ni en http.
 - **Non vérifié** : la même mesure lancée **depuis la maison** ; la lecture réelle dans Safari, Chrome et VLC avec ce fournisseur ; la part de `.mkv` et de `.mp4` dans les films.
