@@ -543,4 +543,5 @@ Demande : (1) l'action Favoris doit toujours exister dans une fiche ouverte depu
     - box : interrogation seulement **au premier plan** et liée, toutes les ~5 s (bien sous la limite de 120 appels par minute et par jeton), un 429 n'arrête pas la synchronisation ; **mêmes verrous** que la navigation (code PIN #86, catégories masquées #85) ; invite « Lire » / « Ignorer » au focus défini.
   - Tickets touchés après validation : #176 (critère vidéo retiré), #179 (bouton « Lire sur la box »), #180 (lecteur web remplacé par l'envoi à la box et l'affichage de la reprise).
 - **Conséquences** : le web ne permet pas de regarder hors de la maison ; avec une seule connexion, la box reste de toute façon le seul lecteur à la fois. Rien de visible pour le propriétaire tant que les pages web (#176, #179) n'existent pas.
-- **Non vérifié** : la même mesure lancée **depuis la maison** (seule la box a été essayée) ; le chemin IPv6 / IPv4 entre le VPS et le fournisseur.
+- **Vérifié** (11/12/2026, sur le VPS) : le VPS a IPv6, mais le nom du fournisseur n'a **aucune adresse IPv6** : la mesure est passée en IPv4, IPv6 n'est pas la cause du refus.
+- **Non vérifié** : la même mesure lancée **depuis la maison** (seule la box a été essayée).
