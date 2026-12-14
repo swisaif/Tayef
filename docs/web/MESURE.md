@@ -35,7 +35,8 @@ depuis un ordinateur à la maison (Linux, macOS, ou Windows avec WSL) : **OUI à
 fournisseur refuse ce VPS. La ligne « Conclusion » du résumé distingue les cas : adresse mal saisie (nom introuvable),
 pas de réponse, refus (page HTML, 401/403), identifiants refusés.
 
-Serveur déjà installé (dépôt dans `~/tayef`) : relancer la mesure avec la dernière version du script, sans rien copier :
+Serveur déjà installé (dépôt dans `~/tayef`, passé sur la branche `version-web` : `DEPLOIEMENT.md`, étape 7) : relancer
+la mesure avec la dernière version du script, sans rien copier :
 
 ```bash
 git -C ~/tayef pull && bash ~/tayef/deploy/measure.sh
