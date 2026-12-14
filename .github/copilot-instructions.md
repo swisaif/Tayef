@@ -6,6 +6,7 @@ L'app ne fournit aucun contenu : l'utilisateur ajoute sa propre source.
 ## Méthode (rapide et économe)
 
 - Une tâche = un ticket GitHub = une branche `claude/…` ou `copilot/…` = une pull request. Jamais de travail direct sur `main`.
+- Version web (`server/`, `deploy/`, `docs/web/`) : seulement sur la branche `version-web`, en pause ; une PR web vise `version-web`, jamais `main` (voir `CLAUDE.md`).
 - **Statut du ticket, toujours à jour** (tableau de bord #16) :
   - prendre une tâche → **immédiatement** `gh issue edit N --add-label "statut : en cours" --remove-label "statut : à faire"`, puis pousser la branche et ouvrir une **PR brouillon** « Closes #N » ;
   - PR prête → `gh issue edit N --add-label "statut : en revue" --remove-label "statut : en cours"` et passer la PR en « Ready for review » ;

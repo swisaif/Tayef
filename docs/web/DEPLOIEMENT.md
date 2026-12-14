@@ -75,7 +75,7 @@ Sur GitHub : dépôt → *Settings* → *Deploy keys* → *Add deploy key*, coll
 « Allow write access ». Puis :
 
 ```bash
-GIT_SSH_COMMAND='ssh -i ~/.ssh/tayef_deploy' git clone git@github.com:swisaif/Tayef.git ~/tayef
+GIT_SSH_COMMAND='ssh -i ~/.ssh/tayef_deploy' git clone --branch version-web git@github.com:swisaif/Tayef.git ~/tayef
 ```
 
 ```bash
@@ -141,6 +141,14 @@ Le mot de passe (10 à 128 caractères) est demandé au clavier, caché. Il n'ap
 journal.
 
 ## 7. Mettre à jour
+
+La version web est sur la branche `version-web` : la branche `main` ne contient plus que la box (#240).
+Pour un serveur installé **avant le 14/12/2026**, passer une seule fois sur `version-web` **avant tout `git pull`**.
+Les conteneurs continuent de tourner, et `deploy/.env` n'est pas touché :
+
+```bash
+git -C ~/tayef remote set-branches --add origin version-web && git -C ~/tayef fetch origin && git -C ~/tayef switch version-web
+```
 
 Faire une sauvegarde (étape 8), puis :
 
