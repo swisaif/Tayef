@@ -9,8 +9,7 @@
   elle-même, sans attendre « merge », quand **tout** est vrai :
   1. PR prête (pas brouillon), sections **Modifié · Vérifié · Non vérifié · Suite** remplies ;
   2. `main` fusionnée dans la branche juste avant, puis vérification complète relancée sur ce résultat, **code de sortie 0**
-     (serveur : `bash ./gradlew -p server test` ; box : `testDebugUnitTest lintDebug assembleDebug` ; les deux si `shared`
-     change). PR **sans code** (documents seulement) : relecture du diff complet, pas de compilation, et le dire dans
+     (box : `testDebugUnitTest lintDebug assembleDebug`). PR **sans code** (documents seulement) : relecture du diff complet, pas de compilation, et le dire dans
      « Vérifié » ;
   3. sur GitHub : PR fusionnable sans conflit, aucune vérification en échec, aucun commentaire de revue sans réponse ;
   4. juste avant la fusion, `git fetch origin main` : si `main` a bougé depuis la vérification, la fusionner dans la
@@ -23,6 +22,14 @@
   instructions, workflows), sauf si le propriétaire a demandé ce changement lui-même ; ticket qui demande une décision ou
   un essai du propriétaire avant la fusion (box, VPS, textes à valider…) ; vérification impossible à lancer ou en échec.
 - Jamais de push forcé ni de réécriture de l'historique de `main`.
+- **Version web à part** (décision du propriétaire, 14/12/2026) : `main` ne contient que la box (`app`, `shared`).
+  Le serveur, le déploiement et les documents web (`server/`, `deploy/`, `docs/web/`) vivent sur la branche
+  **`version-web`**, en pause jusqu'à une nouvelle décision du propriétaire.
+  - Une PR web vise `version-web`, jamais `main`. Ne pas prendre de ticket web (lot 7) tant que le propriétaire ne l'a pas
+    relancé.
+  - Pour garder `version-web` à jour, y fusionner `main` (pas l'inverse). Fusionner `version-web` dans `main` est une
+    décision du propriétaire.
+  - « Closes #N » ne ferme pas un ticket depuis une PR qui ne vise pas `main` : le fermer à la main après la fusion.
 - **Ticket suivant automatique** : après une fusion, prendre aussitôt le ticket suivant, sans attendre, dans l'ordre du
   tableau de bord #16 (lot en cours d'abord) : statut « à faire », personne d'assigné, dépendances fusionnées, aucune PR
   ouverte dessus, pas les mêmes fichiers qu'un travail en cours d'une autre session, et faisable sans le propriétaire (ni
