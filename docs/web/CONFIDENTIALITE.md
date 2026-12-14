@@ -11,7 +11,7 @@ Version du [À COMPLÉTER : date].
 
 ### Qui est responsable
 [À COMPLÉTER : nom du responsable du service et adresse de contact.] Le service est hébergé sur un serveur loué en Europe
-([À COMPLÉTER : hébergeur et pays]).
+(OVHcloud, Royaume-Uni).
 
 ### Ce qui est gardé, et pourquoi
 | Donnée | Pourquoi | Combien de temps |
@@ -47,7 +47,7 @@ envoyé seulement en https, jamais à un autre site). Aucun autre cookie, aucun 
 ### Qui d'autre reçoit des données
 - **Votre fournisseur IPTV** : le serveur l'interroge à votre place avec **votre** abonnement (vérification, catalogue,
   vidéo). Il voit l'adresse du serveur Tayef, pas la vôtre. Ses propres conditions s'appliquent.
-- **L'hébergeur** du serveur ([À COMPLÉTER]), qui ne fait que l'héberger.
+- **L'hébergeur** du serveur (OVHcloud), qui ne fait que l'héberger.
 - Personne d'autre : aucune donnée n'est vendue ni partagée.
 
 ### Vos droits
